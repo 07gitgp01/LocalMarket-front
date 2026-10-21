@@ -1,0 +1,97 @@
+# Déploiement de production sur un serveur (VPS) : images publiées, HTTPS
+# automatique (Caddy + Let's Encrypt), sauvegardes PostgreSQL quotidiennes.
+#
+#   cp .env.prod.example .env   # renseigner domaine, secrets, opérateurs
+#   docker compose -f docker-compose.prod.yml up -d
+#
+# Voir DEPLOYMENT.md.
+name: localmarket-prod
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  caddy:
+    <<: *restart
+    image: caddy:2.8-alpine
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN:?définir DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [web]
+
+  web:
+    <<: *restart
+    image: ${WEB_IMAGE:-ghcr.io/localmarket/localmarket-web:latest}
+    environment:
+      API_UPSTREAM: http://api:8000
+    depends_on:
+      api: { condition: service_healthy }
+
+  api:
+    <<: *restart
+    image: ${API_IMAGE:-ghcr.io/localmarket/localmarket-api:latest}
+    env_file: [.env]
+    environment:
+      ENVIRONMENT: production
+      LOG_JSON: "true"
+      SEED_DEMO_DATA: "false"
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      REDIS_URL: redis://redis:6379/0
+      FRONTEND_URL: https://${DOMAIN}
+      CORS_ORIGINS: https://${DOMAIN}
+    volumes:
+      - media:/app/media
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  db:
+    <<: *restart
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      retries: 10
+
+  redis:
+    <<: *restart
+    image: redis:7-alpine
+    command: ["redis-server", "--maxmemory", "512mb", "--maxmemory-policy", "allkeys-lru", "--save", ""]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      retries: 10
+
+  # Sauvegardes : quotidiennes, 7 jours / 4 semaines / 6 mois conservés dans ./backups
+  backup:
+    <<: *restart
+    image: prodrigestivill/postgres-backup-local:16
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      SCHEDULE: "@daily"
+      BACKUP_KEEP_DAYS: 7
+      BACKUP_KEEP_WEEKS: 4
+      BACKUP_KEEP_MONTHS: 6
+    volumes:
+      - ./backups:/backups
+    depends_on:
+      db: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  media:
+  caddy_data:
+  caddy_config:

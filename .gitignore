@@ -124,3 +124,6 @@ Desktop.ini
 .angular/ssr
 server.ts.js
 prerender.ts.js
+
+# Déploiement
+deploy/backups/
