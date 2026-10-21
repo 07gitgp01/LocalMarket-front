@@ -1,0 +1,88 @@
+import { Page } from '@playwright/test';
+import { expect, test } from './support/fixtures';
+
+const KEY_PAGES = ['/', '/products', '/products/2', '/cart', '/auth/login', '/vendors'];
+
+async function horizontalOverflow(page: Page): Promise<{ scrollWidth: number; clientWidth: number; offenders: string[] }> {
+    return page.evaluate(() => {
+        const root = document.documentElement;
+        const width = root.clientWidth;
+        const offenders = Array.from(document.querySelectorAll<HTMLElement>('body *'))
+            .filter(el => {
+                const rect = el.getBoundingClientRect();
+                const style = getComputedStyle(el);
+                return rect.width > 0 && rect.right > width + 1 && style.position !== 'fixed' && !el.closest('[aria-hidden="true"]');
+            })
+            .slice(0, 5)
+            .map(el => `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}`);
+        return { scrollWidth: root.scrollWidth, clientWidth: width, offenders };
+    });
+}
+
+test.describe('Mobile', () => {
+    test.beforeEach(({ isMobile }) => {
+        test.skip(!isMobile, 'Scénario propre au projet mobile (390×844)');
+    });
+
+    test('barre de navigation basse présente et fonctionnelle', async ({ page }) => {
+        await page.goto('/');
+        const nav = page.getByRole('navigation', { name: 'Navigation principale mobile' });
+        await expect(nav).toBeVisible();
+        await expect(nav.getByRole('link')).toHaveCount(5);
+        for (const label of ['Accueil', 'Catalogue', 'Panier', 'Favoris', 'Connexion']) {
+            await expect(nav.getByRole('link', { name: label, exact: true })).toBeVisible();
+        }
+        await expect(nav.getByRole('link', { name: 'Accueil' })).toHaveAttribute('aria-current', 'page');
+
+        // Barre fixée en bas de l'écran, cibles tactiles ≥ 44 px.
+        const box = (await nav.boundingBox())!;
+        expect(Math.round(box.y + box.height)).toBeGreaterThanOrEqual(844 - 1);
+        for (const link of await nav.getByRole('link').all()) {
+            expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        }
+
+        await nav.getByRole('link', { name: 'Catalogue' }).tap();
+        await expect(page).toHaveURL(/\/products$/);
+        await expect(nav.getByRole('link', { name: 'Catalogue' })).toHaveAttribute('aria-current', 'page');
+
+        // Ajout depuis le catalogue : le compteur du panier apparaît dans la barre.
+        await page.getByRole('button', { name: /^Ajouter .+ au panier$/ }).first().tap();
+        await expect(nav.getByRole('link', { name: 'Panier, 1 article(s)' })).toBeVisible();
+
+        await nav.getByRole('link', { name: /^Panier/ }).tap();
+        await expect(page).toHaveURL(/\/cart$/);
+        await expect(page.getByRole('heading', { level: 1, name: 'Mon panier' })).toBeVisible();
+
+        await nav.getByRole('link', { name: 'Connexion' }).tap();
+        await expect(page).toHaveURL(/\/auth\/login/);
+
+        await page.goto('/cart');
+        await nav.getByRole('link', { name: 'Accueil' }).tap();
+        await expect(page).toHaveURL(/\/$/);
+    });
+
+    test('connecté, le dernier onglet mène à l\'espace du rôle', async ({ pageAs }) => {
+        const page = await pageAs('customer');
+        await page.goto('/');
+        const nav = page.getByRole('navigation', { name: 'Navigation principale mobile' });
+        await nav.getByRole('link', { name: 'Compte' }).tap();
+        await expect(page).toHaveURL(/\/profile/);
+    });
+
+    for (const path of KEY_PAGES) {
+        test(`aucun débordement horizontal sur ${path}`, async ({ page }) => {
+            await page.goto(path);
+            await expect(page.getByRole('main')).toBeVisible();
+            await page.waitForLoadState('networkidle');
+            const result = await horizontalOverflow(page);
+            expect(result.scrollWidth, `éléments qui débordent : ${result.offenders.join(', ')}`).toBeLessThanOrEqual(result.clientWidth);
+        });
+    }
+});
+
+test('bureau : la barre basse est masquée', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Vérification propre au projet desktop');
+    await page.goto('/');
+    await expect(page.getByRole('navigation', { name: 'Navigation principale' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Navigation principale mobile' })).toBeHidden();
+});

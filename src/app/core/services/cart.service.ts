@@ -62,6 +62,11 @@ export class CartService {
             return;
         }
         const existing = this.itemsSignal().find(item => item.productId === product.id);
+        const max = maxQuantity(product);
+        if ((existing?.quantity ?? 0) + quantity > max) {
+            this.notification.warning(`Maximum ${max} disponible(s) pour ce produit`);
+            return;
+        }
         if (existing) {
             this.updateQuantity(existing.id, existing.quantity + quantity);
             this.notification.success(`${product.name} : quantité mise à jour`);
@@ -93,7 +98,7 @@ export class CartService {
         const snapshot = this.itemsSignal();
         const item = snapshot.find(i => i.id === itemId);
         if (!item) return;
-        const max = item.product ? Math.min(item.product.stock, item.product.maxOrder ?? Infinity) : Infinity;
+        const max = item.product ? maxQuantity(item.product) : Infinity;
         if (quantity > max) {
             this.notification.warning(`Maximum ${max} disponible(s) pour ce produit`);
             return;
@@ -176,6 +181,11 @@ export class CartService {
         if (this.auth.isAuthenticated()) return;
         storage()?.setItem(GUEST_KEY, JSON.stringify(this.itemsSignal()));
     }
+}
+
+/** Quantité maximale commandable : stock disponible, borné par `maxOrder` s'il est défini. */
+function maxQuantity(product: Product): number {
+    return Math.min(product.stock, product.maxOrder ?? Infinity);
 }
 
 function storage(): Storage | null {

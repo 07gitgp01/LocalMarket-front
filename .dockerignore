@@ -5,3 +5,8 @@ dist
 .github
 coverage
 *.md
+e2e
+playwright.config.ts
+karma.conf.js
+src/**/*.spec.ts
+src/testing

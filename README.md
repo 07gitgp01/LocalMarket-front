@@ -83,8 +83,74 @@ En développement, `ng serve` relaie `/api` vers `http://localhost:8000` (voir `
 |---|---|
 | `npm start` | Serveur de développement |
 | `npm run build` | Build de production (`dist/local-market/browser`) |
-| `npm test` | Tests unitaires (Karma) |
+| `npm test` | Tests unitaires (Karma, mode watch) |
+| `npm run e2e` | Tests de bout en bout (Playwright) |
 | `docker compose up --build` | Stack complète |
+
+## Tests
+
+### Tests unitaires (Karma + Jasmine)
+
+Prérequis : Google Chrome. Si Karma ne le trouve pas, indiquez son chemin dans `CHROME_BIN`
+(Windows : `C:\Program Files\Google\Chrome\Application\chrome.exe`).
+
+```bash
+npx ng test --no-watch --browsers=ChromeHeadless   # une passe, sans interface
+npm run test:ci                                     # idem avec ChromeHeadlessCI (--no-sandbox, pour la CI / Docker)
+npm test                                            # mode watch, navigateur visible
+```
+
+Les specs (`src/**/*.spec.ts`) couvrent le cœur applicatif, sans serveur (`HttpTestingController`) :
+
+| Spec | Ce qui est vérifié |
+|---|---|
+| `core/services/api.service.spec.ts` | `toHttpParams` (valeurs vides ignorées, tableaux joints), `isApiUrl` (jamais de domaine tiers) |
+| `core/interceptors/http.interceptor.spec.ts` | jeton envoyé seulement à l'API, 401 → refresh unique puis rejeu, échec du refresh (dont `token_reused`) → déconnexion, toasts et `SKIP_ERROR_TOAST`, `apiErrorMessage` (0, 429 + `Retry-After`, 5xx, message API) |
+| `core/services/auth.service.spec.ts` | stockage / restauration de session, session expirée nettoyée, refresh concurrent mutualisé, `/auth/logout`, `changePassword`, rôle jamais repris d'un cache falsifié |
+| `core/services/cart.service.spec.ts` | panier invité (localStorage), mises à jour optimistes + rollback, fusion à la connexion (`/cart/merge`), bornes de stock / `maxOrder` |
+| `shared/components/image-uploader` | type / taille / maximum, progression, `valueChange`, réordonnancement, suppression serveur des envois non enregistrés |
+| `shared/components/payment-flow` | OTP, échec et réessai, opérateur sans OTP, sondage Wave (arrêt sur succès, délai de 3 min, destruction) |
+
+Données de test partagées : `src/testing/auth-fixtures.ts`.
+
+### Tests de bout en bout (Playwright)
+
+Prérequis :
+
+- la **stack Docker lancée** avec la limitation de débit désactivée (les tests créent des comptes et se connectent souvent) :
+
+  ```bash
+  RATE_LIMIT_ENABLED=false docker compose up -d --build          # bash
+  $env:RATE_LIMIT_ENABLED='false'; docker compose up -d --build  # PowerShell
+  ```
+
+- Google Chrome installé (`channel: 'chrome'` : aucun navigateur Playwright à télécharger) ;
+- les données de démonstration (comptes ci-dessus, paiements en sandbox).
+
+```bash
+npm run e2e                                   # tous les scénarios, projets desktop (1366×900) et mobile (390×844)
+npx playwright test --project=mobile          # un seul projet
+npx playwright test e2e/checkout.spec.ts      # un seul fichier
+E2E_BASE_URL=https://recette.example npm run e2e   # autre environnement
+npm run e2e:report                            # rapport HTML (e2e/.report, ignoré par git)
+```
+
+Les sessions sont ouvertes par l'API (`/auth/login`, une fois par worker et par rôle) puis injectées dans le
+localStorage (`lm.accessToken`, `lm.refreshToken`, `lm.user`) : voir `e2e/support/fixtures.ts`. Chaque scénario crée
+ses propres données (client, boutique ou produit horodatés) et peut être rejoué indépendamment des autres.
+
+| Fichier | Scénario |
+|---|---|
+| `visitor.spec.ts` | recherche « mil » → fiche produit → panier invité, compteur du panier |
+| `checkout.spec.ts` | commande en 4 étapes avec paiement à la livraison → « Mes commandes » ; Orange Money avec OTP faux puis `123456` → commande payée |
+| `vendor-onboarding.spec.ts` | inscription vendeur → boutique en attente → approbation admin → boutique publique |
+| `vendor.spec.ts` | création d'un produit avec photo téléversée ; progression d'une commande jusqu'à « Livrée » |
+| `mobile.spec.ts` | barre de navigation basse, absence de débordement horizontal sur les pages clés |
+| `a11y.spec.ts` | audit axe (WCAG 2 A/AA) : aucune violation « serious » ou « critical » sur accueil, catalogue, fiche produit, connexion, panier |
+
+Effets de bord sur la base de démo : chaque passage crée des comptes `e2e.*@example.com`, une boutique
+« Boutique E2E … » et quelques commandes (le stock des produits du vendeur de démo baisse d'une unité par commande).
+`docker compose exec api python -m scripts.seed --reset` remet les données à zéro.
 
 ## Architecture du front
 

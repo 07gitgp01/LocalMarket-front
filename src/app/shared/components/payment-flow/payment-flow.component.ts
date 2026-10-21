@@ -290,7 +290,7 @@ export class PaymentFlowComponent implements OnInit {
     }
 
     private apply(payment: Payment): void {
-        this.payment.set(payment);
+        this.payment.set(this.withKnownLinks(payment));
         this.otp.reset('');
         switch (payment.status) {
             case 'succeeded':
@@ -340,16 +340,24 @@ export class PaymentFlowComponent implements OnInit {
 
     private onPolled(latest: Payment): void {
         if (latest.status === 'awaiting_confirmation' || latest.status === 'pending') {
-            // GET /payments/{id} ne renvoie pas le lien opérateur : on conserve celui de l'initiation.
-            const previous = this.payment();
-            this.payment.set({
-                ...latest,
-                redirectUrl: latest.redirectUrl ?? previous?.redirectUrl ?? null,
-                instructions: latest.instructions ?? previous?.instructions ?? null
-            });
+            this.payment.set(this.withKnownLinks(latest));
             return;
         }
         this.stopPolling();
         this.apply(latest);
+    }
+
+    /**
+     * GET /payments/{id} ne renvoie pas le lien opérateur ni les instructions : on conserve
+     * ceux de l'initiation (sinon « J'ai payé » sur Wave ferait disparaître le lien et le sondage).
+     */
+    private withKnownLinks(latest: Payment): Payment {
+        const previous = this.payment();
+        if (!previous || previous.id !== latest.id) return latest;
+        return {
+            ...latest,
+            redirectUrl: latest.redirectUrl ?? previous.redirectUrl ?? null,
+            instructions: latest.instructions ?? previous.instructions ?? null
+        };
     }
 }

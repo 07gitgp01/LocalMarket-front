@@ -169,7 +169,10 @@ export class AuthService {
     /** Recharge le profil depuis l'API (rôle, statut à jour). */
     reloadProfile(): Observable<User | null> {
         return this.api.get<User>('/auth/me', {}, { context: silent() }).pipe(
-            tap(user => this.setUser(user)),
+            // Déconnecté pendant la requête : ne pas « ressusciter » l'utilisateur.
+            tap(user => {
+                if (storage()?.getItem(REFRESH_KEY)) this.setUser(user);
+            }),
             catchError(() => of(null))
         );
     }
@@ -214,7 +217,11 @@ export class AuthService {
             return;
         }
         try {
-            this.currentUserSignal.set(JSON.parse(cached));
+            const user = JSON.parse(cached) as User;
+            // Le cache est modifiable à la main : en attendant /auth/me, le rôle retenu est
+            // celui du jeton émis par le serveur (le cache ne peut pas s'octroyer « admin »).
+            const tokenRole = decodeJwt(store.getItem(ACCESS_KEY) ?? '')?.role;
+            this.currentUserSignal.set(tokenRole && tokenRole !== user.role ? { ...user, role: tokenRole } : user);
         } catch {
             this.clearSession();
             return;

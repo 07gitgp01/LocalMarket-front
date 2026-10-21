@@ -15,6 +15,10 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      # Chrome est préinstallé sur les runners GitHub ; ChromeHeadlessCI = sans bac à sable (karma.conf.js).
+      - name: Tests unitaires
+        run: npm run test:ci
       - run: npm run build
       - name: Image Docker (front)
         run: docker build -t localmarket-web .
+      # Les tests de bout en bout (npm run e2e) demandent la stack complète : lancés à la main, voir README « Tests ».

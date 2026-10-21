@@ -38,8 +38,24 @@ export class ApiService {
         return this.http.delete<T>(this.url(path), options);
     }
 
+    /**
+     * Vrai seulement pour une URL de notre API (même origine et chemin sous `baseUrl`).
+     * Une URL tierce contenant « /api/v1/ » (https://autre-domaine/api/v1/…) n'en est pas une :
+     * le jeton ne doit jamais lui être envoyé.
+     */
     isApiUrl(url: string): boolean {
-        return url.startsWith(this.baseUrl) || url.includes(`${this.baseUrl}/`);
+        const origin = typeof location !== 'undefined' ? location.origin : 'http://localhost';
+        try {
+            const base = new URL(this.baseUrl, origin);
+            const target = new URL(url, origin);
+            const basePath = base.pathname.replace(/\/+$/, '');
+            return (
+                target.origin === base.origin &&
+                (target.pathname === basePath || target.pathname.startsWith(`${basePath}/`))
+            );
+        } catch {
+            return false;
+        }
     }
 
     private url(path: string): string {

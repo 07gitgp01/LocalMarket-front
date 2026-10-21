@@ -26,11 +26,13 @@ interface NavItem {
            routerLinkActive="is-active"
            [routerLinkActiveOptions]="{ exact: !!item.exact }"
            #rla="routerLinkActive"
-           [attr.aria-current]="rla.isActive ? 'page' : null">
+           [attr.aria-current]="rla.isActive ? 'page' : null"
+           [attr.aria-label]="item.badge && item.badge() > 0 ? item.label + ', ' + item.badge() + ' article(s)' : null">
           <span class="icon-wrap">
             <mat-icon aria-hidden="true">{{ item.icon }}</mat-icon>
             @if (item.badge && item.badge() > 0) {
-              <span class="badge-dot" [attr.aria-label]="item.badge() + ' article(s)'">{{ item.badge()! > 99 ? '99+' : item.badge() }}</span>
+              <!-- Compteur porté par le nom du lien (aria-label interdit sur un span sans rôle). -->
+              <span class="badge-dot" aria-hidden="true">{{ item.badge()! > 99 ? '99+' : item.badge() }}</span>
             }
           </span>
           <span class="label">{{ item.label }}</span>
