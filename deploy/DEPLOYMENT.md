@@ -26,23 +26,10 @@ docker compose -f docker-compose.prod.yml up -d
 docker compose -f docker-compose.prod.yml logs -f api      # migrations Alembic appliquées au démarrage
 ```
 
-Créer le premier compte administrateur :
+Créer le premier compte administrateur. Le mot de passe est demandé de manière masquée et doit faire 12 caractères minimum :
 
 ```bash
-docker compose -f docker-compose.prod.yml exec api python - <<'PY'
-import asyncio
-from app.core.database import SessionLocal
-from app.core.security import hash_password
-from app.modules.registry import import_models
-from app.modules.users.models import User
-import_models()
-async def main():
-    async with SessionLocal() as s:
-        s.add(User(email="admin@localmarket.bf", password_hash=hash_password("CHANGER-MOI-tout-de-suite"),
-                   first_name="Admin", last_name="LocalMarket", phone="+226 00 00 00 00", role="admin"))
-        await s.commit()
-asyncio.run(main())
-PY
+docker compose -f docker-compose.prod.yml exec api python -m scripts.create_admin --email admin@localmarket.bf
 ```
 
 ## 3. Opérateurs de paiement
