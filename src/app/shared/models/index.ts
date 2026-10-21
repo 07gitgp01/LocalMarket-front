@@ -8,3 +8,4 @@ export * from './region.model';
 export * from './review.model';
 export * from './notification.model';
 export * from './stats.model';
+export * from './media.model';

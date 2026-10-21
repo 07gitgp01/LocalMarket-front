@@ -1,7 +1,7 @@
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { Subject, catchError, debounceTime, distinctUntilChanged, forkJoin, map, of, startWith, switchMap } from 'rxjs';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
@@ -42,6 +42,25 @@ import { ErrorStateComponent } from '@shared/components/error-state/error-state.
       </dl>
     }
   </header>
+
+  <!-- Retour depuis l'opérateur (Wave : /orders?payment=success|error) -->
+  <div aria-live="polite">
+    @if (paymentReturn(); as ret) {
+      <div class="ol-banner" [attr.data-tone]="ret === 'success' ? 'success' : 'danger'" role="status">
+        <mat-icon aria-hidden="true">{{ ret === 'success' ? 'check_circle' : 'error_outline' }}</mat-icon>
+        <p>
+          @if (ret === 'success') {
+            <strong>Paiement transmis.</strong> La confirmation peut prendre quelques instants : le statut de votre commande sera mis à jour automatiquement.
+          } @else {
+            <strong>Le paiement n'a pas abouti.</strong> Ouvrez votre commande pour relancer le paiement.
+          }
+        </p>
+        <button type="button" class="btn btn-ghost btn-icon" (click)="dismissPaymentReturn()" aria-label="Fermer le message">
+          <mat-icon aria-hidden="true">close</mat-icon>
+        </button>
+      </div>
+    }
+  </div>
 
   <div class="ol-filters">
     <label class="ol-search">
@@ -144,6 +163,13 @@ import { ErrorStateComponent } from '@shared/components/error-state/error-state.
 </div>
     `,
     styles: [`
+.ol-banner { display: flex; align-items: flex-start; gap: var(--space-3); margin-bottom: var(--space-4); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4); border-radius: var(--radius-md); border: 1px solid var(--border); font-size: var(--text-sm); color: var(--text); }
+.ol-banner p { flex: 1; margin: 0; padding-top: var(--space-3); }
+.ol-banner > .mat-icon { flex-shrink: 0; margin-top: var(--space-3); }
+.ol-banner[data-tone='success'] { background: var(--success-soft); border-color: var(--success-soft); }
+.ol-banner[data-tone='success'] > .mat-icon { color: var(--success); }
+.ol-banner[data-tone='danger'] { background: var(--danger-soft); border-color: var(--danger-soft); }
+.ol-banner[data-tone='danger'] > .mat-icon { color: var(--danger); }
 /* Intégrée dans l'espace « Mon compte » : pas de double marge */
 :host-context(.acct-main) .ol-page { padding: 0; max-width: none; }
 .ol-stats { display: flex; gap: var(--space-2); margin: 0; }
@@ -199,6 +225,11 @@ import { ErrorStateComponent } from '@shared/components/error-state/error-state.
 export class OrderListComponent implements OnInit {
     private readonly orderService = inject(OrderService);
     private readonly destroyRef = inject(DestroyRef);
+    private readonly route = inject(ActivatedRoute);
+    private readonly router = inject(Router);
+
+    /** Bandeau de retour de paiement (redirection opérateur). */
+    readonly paymentReturn = signal<'success' | 'error' | null>(readPaymentReturn(this.route.snapshot.queryParamMap.get('payment')));
 
     readonly statusLabels = ORDER_STATUS_LABELS;
     readonly paymentMethodLabels = PAYMENT_METHOD_LABELS;
@@ -224,7 +255,15 @@ export class OrderListComponent implements OnInit {
 
     private readonly reload$ = new Subject<void>();
 
+    dismissPaymentReturn(): void {
+        this.paymentReturn.set(null);
+    }
+
     ngOnInit(): void {
+        if (this.paymentReturn()) {
+            // Retire le paramètre de l'URL : un rechargement n'affichera plus le bandeau.
+            this.router.navigate([], { relativeTo: this.route, queryParams: { payment: null }, queryParamsHandling: 'merge', replaceUrl: true });
+        }
         this.search.valueChanges
             .pipe(debounceTime(300), map(v => v.trim()), distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
             .subscribe(q => {
@@ -294,4 +333,8 @@ export class OrderListComponent implements OnInit {
     trackById(_: number, order: Order): number {
         return order.id;
     }
+}
+
+function readPaymentReturn(value: string | null): 'success' | 'error' | null {
+    return value === 'success' || value === 'error' ? value : null;
 }

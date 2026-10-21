@@ -1,4 +1,4 @@
-import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal, viewChildren } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -16,9 +16,12 @@ import { NotificationService } from '@core/services/notification.service';
 import { Vendor, VendorInput } from '@shared/models/product.model';
 import { Region } from '@shared/models/region.model';
 import { Category } from '@shared/models/category.model';
+import { ImageUploaderComponent } from '@shared/components/image-uploader/image-uploader.component';
 import { VendorShopStore } from '../vendor-shop.store';
 
-const URL_PATTERN = /^https?:\/\/\S+$/i;
+/** URL absolue (images externes) ou relative servie par l'API (`/media/…`). */
+const URL_PATTERN = /^(https?:\/\/|\/)\S+$/i;
+type ImageField = 'logo' | 'banner';
 const DAYS: { key: string; label: string }[] = [
   { key: 'monday', label: 'Lundi' },
   { key: 'tuesday', label: 'Mardi' },
@@ -34,7 +37,7 @@ const DAYS: { key: string; label: string }[] = [
   standalone: true,
   imports: [
     CommonModule, ReactiveFormsModule, RouterLink,
-    MatIconModule, MatFormFieldModule, MatInputModule, MatSelectModule
+    MatIconModule, MatFormFieldModule, MatInputModule, MatSelectModule, ImageUploaderComponent
   ],
   template: `
     <header class="page-header animate-in">
@@ -87,7 +90,7 @@ const DAYS: { key: string; label: string }[] = [
               <span class="bo-section-icon" aria-hidden="true"><mat-icon>store</mat-icon></span>
               <div>
                 <h2 id="vpf-shop">Informations de la boutique</h2>
-                <p class="bo-help">Nom, description et visuels visibles par vos clients. Utilisez des liens https vers des images.</p>
+                <p class="bo-help">Nom, description et visuels visibles par vos clients. Ajoutez votre logo et votre bannière depuis votre appareil.</p>
               </div>
             </div>
             <div class="bo-fields">
@@ -109,18 +112,29 @@ const DAYS: { key: string; label: string }[] = [
                   @for (c of categories(); track c.id) { <mat-option [value]="c.name">{{ c.name }}</mat-option> }
                 </mat-select>
               </mat-form-field>
-              <mat-form-field appearance="outline">
-                <mat-label>Logo (URL)</mat-label>
-                <input matInput formControlName="logo" type="url" inputmode="url" placeholder="https://…">
-                <mat-hint>Image carrée conseillée</mat-hint>
-                @if (form.controls.logo.invalid) { <mat-error>URL invalide</mat-error> }
-              </mat-form-field>
-              <mat-form-field appearance="outline">
-                <mat-label>Bannière (URL)</mat-label>
-                <input matInput formControlName="banner" type="url" inputmode="url" placeholder="https://…">
-                <mat-hint>Format paysage conseillé</mat-hint>
-                @if (form.controls.banner.invalid) { <mat-error>URL invalide</mat-error> }
-              </mat-form-field>
+              <app-image-uploader
+                label="Logo"
+                purpose="logo"
+                [max]="1"
+                [multiple]="false"
+                hint="Image carrée conseillée."
+                [value]="logoValue()"
+                (valueChange)="setImage('logo', $event)"
+                (uploadingChange)="setUploading('logo', $event)">
+              </app-image-uploader>
+              <app-image-uploader
+                label="Bannière"
+                purpose="banner"
+                [max]="1"
+                [multiple]="false"
+                hint="Format paysage conseillé."
+                [value]="bannerValue()"
+                (valueChange)="setImage('banner', $event)"
+                (uploadingChange)="setUploading('banner', $event)">
+              </app-image-uploader>
+              @if (form.controls.logo.invalid || form.controls.banner.invalid) {
+                <p class="bo-field-error bo-span-all" role="alert">Adresse d'image invalide.</p>
+              }
             </div>
           </section>
 
@@ -201,9 +215,9 @@ const DAYS: { key: string; label: string }[] = [
               {{ form.dirty ? 'Modifications non enregistrées' : 'Aucune modification en attente' }}
             </p>
             <button type="button" class="btn btn-ghost" (click)="resetForm(v)" [disabled]="saving() || form.pristine">Annuler</button>
-            <button type="submit" class="btn btn-primary" [disabled]="saving() || form.pristine">
-              <mat-icon aria-hidden="true">{{ saving() ? 'hourglass_empty' : 'save' }}</mat-icon>
-              {{ saving() ? 'Enregistrement…' : 'Enregistrer' }}
+            <button type="submit" class="btn btn-primary" [disabled]="saving() || form.pristine || uploading()">
+              <mat-icon aria-hidden="true">{{ saving() || uploading() ? 'hourglass_empty' : 'save' }}</mat-icon>
+              {{ saving() ? 'Enregistrement…' : uploading() ? 'Envoi de l'image…' : 'Enregistrer' }}
             </button>
           </div>
         </form>
@@ -248,6 +262,9 @@ export class VendorProfileComponent implements OnInit {
   readonly days = DAYS;
   readonly vendor = this.shop.vendor;
   readonly saving = signal(false);
+  private readonly uploadingFields = signal<ReadonlySet<ImageField>>(new Set());
+  readonly uploading = computed(() => this.uploadingFields().size > 0);
+  private readonly uploaders = viewChildren(ImageUploaderComponent);
 
   readonly regions = toSignal(
     inject(RegionService).getRegions().pipe(catchError(() => of([] as Region[]))),
@@ -275,6 +292,27 @@ export class VendorProfileComponent implements OnInit {
     whatsapp: [''],
     businessHours: this.fb.group(Object.fromEntries(DAYS.map(d => [d.key, this.fb.control('')])))
   });
+
+  private readonly logoUrl = toSignal(this.form.controls.logo.valueChanges, { initialValue: '' });
+  private readonly bannerUrl = toSignal(this.form.controls.banner.valueChanges, { initialValue: '' });
+  readonly logoValue = computed(() => toList(this.logoUrl()));
+  readonly bannerValue = computed(() => toList(this.bannerUrl()));
+
+  setImage(field: ImageField, urls: string[]): void {
+    const control = this.form.controls[field];
+    control.setValue(urls[0] ?? '');
+    control.markAsDirty();
+    control.markAsTouched();
+  }
+
+  setUploading(field: ImageField, busy: boolean): void {
+    this.uploadingFields.update(current => {
+      const next = new Set(current);
+      if (busy) next.add(field);
+      else next.delete(field);
+      return next;
+    });
+  }
 
   ngOnInit(): void {
     // La boutique est chargée par le shell (GET /vendors/me) ; on la recharge pour avoir l'état le plus récent.
@@ -312,7 +350,7 @@ export class VendorProfileComponent implements OnInit {
   }
 
   save(v: Vendor): void {
-    if (this.form.invalid) {
+    if (this.form.invalid || this.uploading()) {
       this.form.markAllAsTouched();
       return;
     }
@@ -346,7 +384,14 @@ export class VendorProfileComponent implements OnInit {
     ).subscribe(updated => {
       this.shop.set(updated);
       this.resetForm(updated);
+      // Les images téléversées sont désormais référencées : ne plus les supprimer au retrait.
+      this.uploaders().forEach(uploader => uploader.commit());
       this.notification.success('Boutique mise à jour');
     });
   }
+}
+
+function toList(url: string | null | undefined): string[] {
+  const value = (url ?? '').trim();
+  return value ? [value] : [];
 }

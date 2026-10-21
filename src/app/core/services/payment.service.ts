@@ -24,8 +24,9 @@ export class PaymentService {
         return this.api.post<Payment>(`/payments/${paymentId}/confirm`, { otp }, { context: silent() });
     }
 
-    getPayment(paymentId: number): Observable<Payment> {
-        return this.api.get<Payment>(`/payments/${paymentId}`);
+    /** `silent` : pas de toast d'erreur (sondage automatique du statut). */
+    getPayment(paymentId: number, options: { silent?: boolean } = {}): Observable<Payment> {
+        return this.api.get<Payment>(`/payments/${paymentId}`, {}, options.silent ? { context: silent() } : {});
     }
 
     getOrderPayments(orderId: number): Observable<Payment[]> {

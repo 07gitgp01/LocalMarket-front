@@ -27,10 +27,10 @@ import { PRODUCT_UNITS, Product, ProductInput, ProductUnit } from '@shared/model
 import { Category } from '@shared/models/category.model';
 import { ApiError } from '@shared/models/common.model';
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
+import { ImageUploaderComponent } from '@shared/components/image-uploader/image-uploader.component';
 
 const MAX_IMAGES = 10;
 const MAX_TAGS = 20;
-const URL_PATTERN = /^https?:\/\/\S+$/i;
 const ATTRIBUTE_SUGGESTIONS = ['origin', 'certification', 'variété', 'conditionnement', 'conservation'];
 
 /** maxOrder ≥ minOrder (même règle que l'API). */
@@ -53,7 +53,7 @@ interface ValidationDetail {
   imports: [
     CommonModule, ReactiveFormsModule, RouterLink,
 MatIconModule, MatFormFieldModule, MatInputModule, MatSelectModule, MatSlideToggleModule,
-ErrorStateComponent
+ErrorStateComponent, ImageUploaderComponent
   ],
   template: `
     <header class="page-header animate-in">
@@ -184,43 +184,22 @@ ErrorStateComponent
             <div class="bo-section-head">
               <span class="bo-section-icon" data-tone="info" aria-hidden="true"><mat-icon>photo_library</mat-icon></span>
               <div>
-                <h2 id="pf-images">Photos <span class="bo-count">{{ images.length }}/{{ maxImages }}</span></h2>
-                <p class="bo-help">Collez le lien (https) d'une photo nette, de préférence carrée. La première image est l'image principale.</p>
+                <h2 id="pf-images">Photos</h2>
+                <p class="bo-help">Ajoutez jusqu'à {{ maxImages }} photos depuis votre téléphone ou votre ordinateur. La première image est l'image principale.</p>
               </div>
             </div>
-            <div class="bo-inline">
-              <mat-form-field appearance="outline">
-                <mat-label>URL de l'image</mat-label>
-                <input matInput [formControl]="imageUrl" type="url" inputmode="url" placeholder="https://…" (keydown.enter)="$event.preventDefault(); addImage()">
-                @if (imageUrl.hasError('pattern')) { <mat-error>URL invalide (http(s)://…)</mat-error> }
-              </mat-form-field>
-              <button type="button" class="btn btn-secondary" (click)="addImage()" [disabled]="!imageUrl.value || imageUrl.invalid || images.length >= maxImages">
-                <mat-icon aria-hidden="true">add_photo_alternate</mat-icon> Ajouter
-              </button>
-            </div>
+            <app-image-uploader
+              label="Photos du produit"
+              purpose="product"
+              [max]="maxImages"
+              [multiple]="true"
+              capture="environment"
+              hint="Photo nette, de préférence carrée."
+              [value]="images.value"
+              (valueChange)="setImages($event)"
+              (uploadingChange)="uploading.set($event)">
+            </app-image-uploader>
             @if (form.controls.images.hasError('server')) { <p class="bo-field-error" role="alert">{{ form.controls.images.getError('server') }}</p> }
-            <ul class="bo-images" aria-live="polite">
-              @for (ctrl of images.controls; track ctrl; let i = $index) {
-                <li class="bo-image">
-                  <img [src]="ctrl.value" [alt]="'Photo ' + (i + 1) + ' du produit'" loading="lazy">
-                  @if (i === 0) { <span class="badge badge-primary">Principale</span> }
-                  <div class="bo-image-actions">
-                    @if (i > 0) {
-                      <button type="button" class="btn btn-outline btn-icon" (click)="moveImageFirst(i)"
-                        [attr.aria-label]="'Définir la photo ' + (i + 1) + ' comme principale'" title="Définir comme principale">
-                        <mat-icon aria-hidden="true">star</mat-icon>
-                      </button>
-                    }
-                    <button type="button" class="btn btn-outline btn-icon" (click)="removeImage(i)"
-                      [attr.aria-label]="'Retirer la photo ' + (i + 1)" title="Retirer">
-                      <mat-icon aria-hidden="true">close</mat-icon>
-                    </button>
-                  </div>
-                </li>
-              } @empty {
-                <li class="bo-dropzone"><mat-icon aria-hidden="true">image</mat-icon>Aucune photo</li>
-              }
-            </ul>
           </section>
 
           <!-- Étiquettes & caractéristiques -->
@@ -267,13 +246,15 @@ ErrorStateComponent
 
           <!-- Publication + enregistrement -->
           <div class="bo-savebar">
+            @if (uploading()) { <span id="pf-uploading" class="sr-only">Attendez la fin de l'envoi des photos pour enregistrer.</span> }
             <mat-slide-toggle formControlName="isActive" class="bo-savebar-info">
               {{ form.controls.isActive.value ? 'Visible dans le catalogue' : 'Masqué (brouillon)' }}
             </mat-slide-toggle>
             <a class="btn btn-ghost" routerLink="/vendor-dashboard/products">Annuler</a>
-            <button type="submit" class="btn btn-primary" [disabled]="saving()">
-              <mat-icon aria-hidden="true">{{ saving() ? 'hourglass_empty' : 'save' }}</mat-icon>
-              {{ saving() ? 'Enregistrement…' : (isEdit() ? 'Enregistrer' : 'Créer le produit') }}
+            <button type="submit" class="btn btn-primary" [disabled]="saving() || uploading()"
+                    [attr.aria-describedby]="uploading() ? 'pf-uploading' : null">
+              <mat-icon aria-hidden="true">{{ saving() || uploading() ? 'hourglass_empty' : 'save' }}</mat-icon>
+              {{ saving() ? 'Enregistrement…' : uploading() ? 'Envoi des photos…' : (isEdit() ? 'Enregistrer' : 'Créer le produit') }}
             </button>
           </div>
         </div>
@@ -353,7 +334,7 @@ export class ProductFormComponent implements OnInit {
   readonly saving = signal(false);
   readonly generalErrors = signal<string[]>([]);
 
-  readonly imageUrl = new FormControl('', { nonNullable: true, validators: Validators.pattern(URL_PATTERN) });
+  readonly uploading = signal(false);
 
   readonly form = this.fb.group({
     name: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(200)]],
@@ -457,26 +438,12 @@ export class ProductFormComponent implements OnInit {
   }
 
   // ── Images ───────────────────────────────────────────────────────────────
-  addImage(): void {
-    const url = this.imageUrl.value.trim();
-    if (!url || this.imageUrl.invalid || this.images.length >= MAX_IMAGES) return;
-    if (this.images.value.includes(url)) {
-      this.notification.warning('Cette image est déjà dans la liste');
-      return;
-    }
-    this.images.push(this.fb.control(url));
-    this.images.setErrors(null);
-    this.imageUrl.reset();
-  }
-
-  removeImage(index: number): void {
-    this.images.removeAt(index);
-  }
-
-  moveImageFirst(index: number): void {
-    const ctrl = this.images.at(index);
-    this.images.removeAt(index);
-    this.images.insert(0, ctrl);
+  /** Liste ordonnée renvoyée par le composant d'upload (la première est la principale). */
+  setImages(urls: string[]): void {
+    this.images.clear({ emitEvent: false });
+    urls.slice(0, MAX_IMAGES).forEach(url => this.images.push(this.fb.control(url), { emitEvent: false }));
+    this.images.updateValueAndValidity();
+    this.images.markAsDirty();
   }
 
   // ── Attributs ────────────────────────────────────────────────────────────
@@ -491,6 +458,7 @@ export class ProductFormComponent implements OnInit {
   // ── Enregistrement ───────────────────────────────────────────────────────
   submit(): void {
     this.generalErrors.set([]);
+    if (this.uploading()) return;
     if (this.form.invalid) {
       this.form.markAllAsTouched();
       return;

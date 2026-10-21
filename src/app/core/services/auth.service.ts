@@ -12,6 +12,17 @@ const ACCESS_KEY = 'lm.accessToken';
 const REFRESH_KEY = 'lm.refreshToken';
 const USER_KEY = 'lm.user';
 
+export interface LogoutOptions {
+    /** Rediriger vers la connexion (défaut : oui). */
+    redirect?: boolean;
+    /** Pas de toast « Vous êtes déconnecté ». */
+    silent?: boolean;
+    /** Révoquer la session côté serveur (défaut : oui). */
+    revoke?: boolean;
+    /** Message d'avertissement affiché à la place du toast par défaut. */
+    message?: string;
+}
+
 interface JwtPayload {
     sub: string;
     exp: number;
@@ -96,25 +107,59 @@ export class AuthService {
         );
     }
 
-    logout(options: { redirect?: boolean; silent?: boolean } = {}): void {
+    /**
+     * Déconnexion locale. Révoque d'abord la session côté serveur (`POST /auth/logout`)
+     * sans attendre ni bloquer : un échec réseau n'empêche jamais la déconnexion locale.
+     * `revoke: false` quand le jeton est déjà inutilisable (refresh refusé…).
+     */
+    logout(options: LogoutOptions = {}): void {
+        const refreshToken = storage()?.getItem(REFRESH_KEY);
+        if (options.revoke !== false && refreshToken) {
+            const context = silent().set(SKIP_AUTH_REFRESH, true);
+            this.api.post<ApiMessage>('/auth/logout', { refreshToken }, { context }).subscribe({ error: () => undefined });
+        }
         this.clearSession();
         this.logoutHandlers.forEach(handler => handler());
         if (options.redirect !== false) {
             this.router.navigate(['/auth/login']);
         }
-        if (!options.silent) {
+        if (options.message) {
+            this.notification.warning(options.message);
+        } else if (!options.silent) {
             this.notification.info('Vous êtes déconnecté');
         }
+    }
+
+    /** Ferme toutes les sessions de l'utilisateur (tous appareils), puis déconnecte localement. */
+    logoutEverywhere(): Observable<ApiMessage> {
+        return this.api.post<ApiMessage>('/auth/logout-all', {}, { context: silent() }).pipe(
+            tap(() => {
+                this.logout({ revoke: false, silent: true });
+                this.notification.success('Vous êtes déconnecté de tous les appareils');
+            })
+        );
     }
 
     forgotPassword(email: string): Observable<ApiMessage> {
         return this.api.post<ApiMessage>('/auth/forgot-password', { email });
     }
 
-    changePassword(currentPassword: string, newPassword: string): Observable<ApiMessage> {
+    /** Réinitialise le mot de passe à partir du lien reçu par e-mail (usage unique, 30 min). */
+    resetPassword(token: string, newPassword: string): Observable<ApiMessage> {
+        const context = silent().set(SKIP_AUTH_REFRESH, true);
+        return this.api.post<ApiMessage>('/auth/reset-password', { token, newPassword }, { context });
+    }
+
+    /**
+     * Change le mot de passe. Le serveur ferme les autres sessions et renvoie une nouvelle
+     * paire de jetons : elle remplace la session courante (sans redirection ni toast).
+     */
+    changePassword(currentPassword: string, newPassword: string): Observable<AuthResponse> {
         // 401 = mot de passe actuel incorrect, pas une session expirée : pas de refresh/déconnexion.
         const context = silent().set(SKIP_AUTH_REFRESH, true);
-        return this.api.post<ApiMessage>('/auth/change-password', { currentPassword, newPassword }, { context });
+        return this.api
+            .post<AuthResponse>('/auth/change-password', { currentPassword, newPassword }, { context })
+            .pipe(tap(response => this.storeSession(response)));
     }
 
     updateProfile(changes: UpdateProfileRequest): Observable<User> {

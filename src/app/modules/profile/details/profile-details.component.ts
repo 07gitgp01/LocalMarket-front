@@ -13,7 +13,8 @@ import { MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dial
 import { AuthService } from '@core/services/auth.service';
 import { NotificationService } from '@core/services/notification.service';
 import { apiErrorCode, apiErrorMessage } from '@core/interceptors/http.interceptor';
-import { User } from '@shared/models/user.model';
+import { AuthResponse, User } from '@shared/models/user.model';
+import { ConfirmDialogComponent, ConfirmDialogData } from '@shared/components/confirm-dialog/confirm-dialog.component';
 
 /** Même règle que le backend (`PHONE_PATTERN`). */
 const PHONE_PATTERN = /^\+?[0-9 ]{8,20}$/;
@@ -89,6 +90,7 @@ function passwordsMatchValidator(control: AbstractControl): ValidationErrors | n
 })
 export class ChangePasswordDialogComponent {
   private readonly dialogRef = inject<MatDialogRef<ChangePasswordDialogComponent, boolean>>(MatDialogRef);
+  // La session courante est renouvelée par AuthService (nouveaux jetons) ; les autres sont fermées.
   private readonly fb = inject(FormBuilder);
   private readonly authService = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
@@ -116,7 +118,7 @@ export class ChangePasswordDialogComponent {
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: () => this.dialogRef.close(true),
+        next: (_session: AuthResponse) => this.dialogRef.close(true),
         error: (err: unknown) => {
           if (apiErrorCode(err) === 'invalid_credentials') {
             this.form.controls.currentPassword.setErrors({ incorrect: true });
@@ -219,8 +221,21 @@ export class ChangePasswordDialogComponent {
             <span>Utilisez au moins 8 caractères</span>
           }
         </div>
-        <button type="button" class="btn btn-outline btn-sm" (click)="openChangePasswordDialog()">Changer</button>
+        <button type="button" class="btn btn-outline btn-sm pd-btn" (click)="openChangePasswordDialog()">Changer</button>
       </div>
+      <div class="pd-row pd-row-sep">
+        <span class="pd-ic pd-ic-danger" aria-hidden="true"><mat-icon>devices</mat-icon></span>
+        <div class="pd-row-txt">
+          <strong>Sessions actives</strong>
+          <span>Fermez votre compte sur tous les téléphones et ordinateurs, y compris celui-ci.</span>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm pd-btn pd-btn-danger" (click)="confirmLogoutEverywhere()"
+                [disabled]="isLoggingOutAll()" [attr.aria-busy]="isLoggingOutAll()">
+          <mat-icon aria-hidden="true">logout</mat-icon>
+          {{ isLoggingOutAll() ? 'Déconnexion…' : 'Se déconnecter de tous les appareils' }}
+        </button>
+      </div>
+      <p class="pd-error" role="alert" aria-live="assertive">{{ securityError() }}</p>
     </section>
   `,
     styles: [`
@@ -237,6 +252,13 @@ export class ChangePasswordDialogComponent {
     .pd-ic { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-md); background: var(--primary-tint); color: var(--primary); flex-shrink: 0; }
     .pd-row-txt { flex: 1; min-width: 160px; display: flex; flex-direction: column; }
     .pd-row-txt span { font-size: var(--text-sm); color: var(--text-muted); }
+    .pd-row-sep { margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--border); }
+    .pd-ic-danger { background: var(--danger-soft); color: var(--danger); }
+    .pd-btn { min-height: var(--tap-target); white-space: normal; text-align: left; }
+    .pd-btn-danger { color: var(--danger); }
+    .pd-btn-danger:hover:not(:disabled) { border-color: var(--danger); color: var(--danger); }
+    .pd-error { margin: var(--space-3) 0 0; color: var(--danger); font-size: var(--text-sm); }
+    .pd-error:empty { display: none; }
     @media (min-width: 640px) { .pd-grid { grid-template-columns: 1fr 1fr; } }
   `]
 })
@@ -250,6 +272,8 @@ export class ProfileDetailsComponent {
     readonly user = this.authService.currentUser;
     readonly isEditing = signal(false);
     readonly isLoading = signal(false);
+    readonly isLoggingOutAll = signal(false);
+    readonly securityError = signal('');
 
     readonly profileForm = this.fb.nonNullable.group({
         firstName: ['', [Validators.required, Validators.maxLength(100)]],
@@ -300,8 +324,36 @@ export class ProfileDetailsComponent {
         this.dialog.open<ChangePasswordDialogComponent, void, boolean>(ChangePasswordDialogComponent, { width: '420px', maxWidth: 'calc(100vw - 2rem)' })
             .afterClosed()
             .subscribe(changed => {
-                if (changed) this.notification.success('Mot de passe modifié avec succès');
+                if (changed) this.notification.success('Mot de passe modifié. Vos autres appareils ont été déconnectés.');
             });
+    }
+
+    confirmLogoutEverywhere(): void {
+        const data: ConfirmDialogData = {
+            title: 'Se déconnecter partout ?',
+            message: 'Toutes vos sessions seront fermées, sur cet appareil comme sur les autres. Vous devrez vous reconnecter.',
+            confirmText: 'Tout déconnecter',
+            confirmColor: 'warn',
+            icon: 'devices'
+        };
+        this.dialog.open<ConfirmDialogComponent, ConfirmDialogData, boolean>(ConfirmDialogComponent, { data, width: '440px', maxWidth: 'calc(100vw - 2rem)' })
+            .afterClosed()
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe(confirmed => {
+                if (confirmed) this.logoutEverywhere();
+            });
+    }
+
+    private logoutEverywhere(): void {
+        if (this.isLoggingOutAll()) return;
+        this.isLoggingOutAll.set(true);
+        this.securityError.set('');
+        this.authService.logoutEverywhere()
+            .pipe(
+                finalize(() => this.isLoggingOutAll.set(false)),
+                takeUntilDestroyed(this.destroyRef)
+            )
+            .subscribe({ error: (err: unknown) => this.securityError.set(apiErrorMessage(err)) });
     }
 
     private fillForm(user: User): void {

@@ -2,7 +2,7 @@ import { Component, DestroyRef, OnInit, computed, inject, input, output, signal 
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DecimalPipe } from '@angular/common';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Observable } from 'rxjs';
+import { EMPTY, Observable, Subscription, catchError, switchMap, take, timer } from 'rxjs';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -13,6 +13,10 @@ import { apiErrorMessage } from '@core/interceptors/http.interceptor';
 import { PAYMENT_METHOD_LABELS, Payment, PaymentMethod, PaymentMethodInfo } from '@shared/models/order.model';
 
 export const PHONE_PATTERN = /^\+?[0-9 ]{8,20}$/;
+
+/** Sondage du statut après redirection vers l'opérateur (Wave) : toutes les 4 s, 3 min au plus. */
+const POLL_INTERVAL_MS = 4_000;
+const POLL_MAX_ATTEMPTS = Math.ceil((3 * 60_000) / POLL_INTERVAL_MS);
 
 type FlowState = 'idle' | 'processing' | 'awaiting' | 'failed' | 'succeeded';
 
@@ -75,6 +79,32 @@ type FlowState = 'idle' | 'processing' | 'awaiting' | 'failed' | 'succeeded';
         </div>
       }
       @case ('awaiting') {
+        @if (payment()?.redirectUrl; as redirectUrl) {
+          <!-- Opérateur à redirection (Wave) : paiement dans l'application, statut vérifié automatiquement. -->
+          <div class="pf-instr">
+            <p class="pf-instr-title"><mat-icon aria-hidden="true">open_in_new</mat-icon> Finalisez le paiement dans {{ methodLabel() }}</p>
+            <p class="pf-instr-txt">{{ payment()?.instructions || 'Ouvrez ' + methodLabel() + ' pour valider le paiement, puis revenez sur cette page.' }}</p>
+          </div>
+          <a class="btn btn-primary btn-lg btn-block" [href]="redirectUrl" target="_blank" rel="noopener noreferrer">
+            <mat-icon aria-hidden="true">open_in_new</mat-icon> Ouvrir {{ methodLabel() }}
+            <span class="sr-only">(nouvel onglet)</span>
+          </a>
+          <p class="pf-poll" role="status">
+            @if (polling()) {
+              <mat-spinner diameter="16" aria-hidden="true"></mat-spinner>
+              Nous vérifions automatiquement votre paiement…
+            } @else {
+              <mat-icon aria-hidden="true">info_outline</mat-icon>
+              Vérification automatique terminée. Si vous avez payé, confirmez ci-dessous.
+            }
+          </p>
+          <button type="button" class="btn btn-outline btn-lg btn-block" (click)="confirm()">
+            <mat-icon aria-hidden="true">check</mat-icon> J'ai payé
+          </button>
+          @if (error()) {
+            <p class="pf-err" role="alert"><mat-icon aria-hidden="true">error_outline</mat-icon> {{ error() }}</p>
+          }
+        } @else {
         <div class="pf-instr">
           <p class="pf-instr-title"><mat-icon aria-hidden="true">phone_iphone</mat-icon> Validez sur votre téléphone</p>
           @if (payment()?.instructions) {
@@ -89,11 +119,6 @@ type FlowState = 'idle' | 'processing' | 'awaiting' | 'failed' | 'succeeded';
             </div>
           }
         </div>
-        @if (payment()?.redirectUrl) {
-          <a class="btn btn-outline btn-block" [href]="payment()?.redirectUrl" rel="noopener">
-            <mat-icon aria-hidden="true">open_in_new</mat-icon> Continuer chez l'opérateur
-          </a>
-        }
         @if (payment()?.requiresOtp) {
           <mat-form-field appearance="outline" class="pf-field pf-otp">
             <mat-label>Code de confirmation (6 chiffres)</mat-label>
@@ -113,6 +138,7 @@ type FlowState = 'idle' | 'processing' | 'awaiting' | 'failed' | 'succeeded';
         }
         @if (error()) {
           <p class="pf-err" role="alert"><mat-icon aria-hidden="true">error_outline</mat-icon> {{ error() }}</p>
+        }
         }
       }
       @case ('failed') {
@@ -180,6 +206,8 @@ type FlowState = 'idle' | 'processing' | 'awaiting' | 'failed' | 'succeeded';
 .is-failed .pf-state-txt { color: var(--danger); }
 .pf-err { display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-3); border-radius: var(--radius-md); background: var(--danger-soft); color: var(--danger); font-size: var(--text-sm); }
 .pf-err mat-icon { flex-shrink: 0; }
+.pf-poll { display: flex; align-items: center; justify-content: center; gap: var(--space-2); margin: 0; font-size: var(--text-sm); color: var(--text-secondary); text-align: center; }
+.pf-poll mat-icon { font-size: 18px; width: 18px; height: 18px; flex-shrink: 0; }
     `]
 })
 export class PaymentFlowComponent implements OnInit {
@@ -199,6 +227,8 @@ export class PaymentFlowComponent implements OnInit {
     readonly state = signal<FlowState>('idle');
     readonly payment = signal<Payment | null>(null);
     readonly error = signal<string | null>(null);
+    readonly polling = signal(false);
+    private pollSub: Subscription | null = null;
 
     readonly methodLabel = computed(() => this.methodInfo()?.label ?? PAYMENT_METHOD_LABELS[this.method()]);
     readonly needsPhone = computed(() => this.methodInfo()?.requiresPhone ?? this.method() !== PaymentMethod.CARD);
@@ -244,6 +274,7 @@ export class PaymentFlowComponent implements OnInit {
     }
 
     private run(request: Observable<Payment>): void {
+        this.stopPolling();
         this.state.set('processing');
         this.error.set(null);
         request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
@@ -251,7 +282,9 @@ export class PaymentFlowComponent implements OnInit {
             error: err => {
                 this.error.set(apiErrorMessage(err));
                 // Une erreur à la confirmation (OTP erroné…) laisse le paiement en attente.
-                this.state.set(this.payment()?.status === 'awaiting_confirmation' ? 'awaiting' : 'failed');
+                const stillAwaiting = this.payment()?.status === 'awaiting_confirmation';
+                this.state.set(stillAwaiting ? 'awaiting' : 'failed');
+                if (stillAwaiting) this.startPolling();
             }
         });
     }
@@ -267,10 +300,56 @@ export class PaymentFlowComponent implements OnInit {
             case 'awaiting_confirmation':
             case 'pending':
                 this.state.set('awaiting');
+                this.startPolling();
                 break;
             default:
                 this.error.set(payment.failureReason ?? 'Le paiement a échoué.');
                 this.state.set('failed');
         }
+    }
+
+    /**
+     * Après redirection vers l'opérateur, relit le paiement jusqu'à un statut final.
+     * Arrêt : succès, échec, délai de 3 min, nouvelle action de l'utilisateur ou destruction.
+     */
+    private startPolling(): void {
+        const payment = this.payment();
+        if (!payment?.redirectUrl || this.pollSub) return;
+        this.polling.set(true);
+        this.pollSub = timer(POLL_INTERVAL_MS, POLL_INTERVAL_MS)
+            .pipe(
+                take(POLL_MAX_ATTEMPTS),
+                // Erreur ponctuelle (réseau…) : on réessaie au tick suivant.
+                switchMap(() => this.paymentService.getPayment(payment.id, { silent: true }).pipe(catchError(() => EMPTY))),
+                takeUntilDestroyed(this.destroyRef)
+            )
+            .subscribe({
+                next: latest => this.onPolled(latest),
+                complete: () => {
+                    this.pollSub = null;
+                    this.polling.set(false);
+                }
+            });
+    }
+
+    private stopPolling(): void {
+        this.pollSub?.unsubscribe();
+        this.pollSub = null;
+        this.polling.set(false);
+    }
+
+    private onPolled(latest: Payment): void {
+        if (latest.status === 'awaiting_confirmation' || latest.status === 'pending') {
+            // GET /payments/{id} ne renvoie pas le lien opérateur : on conserve celui de l'initiation.
+            const previous = this.payment();
+            this.payment.set({
+                ...latest,
+                redirectUrl: latest.redirectUrl ?? previous?.redirectUrl ?? null,
+                instructions: latest.instructions ?? previous?.instructions ?? null
+            });
+            return;
+        }
+        this.stopPolling();
+        this.apply(latest);
     }
 }
