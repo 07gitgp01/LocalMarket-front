@@ -1,16 +1,29 @@
-/**
- * Interface représentant une région géographique
- */
+import { Coordinates } from './common.model';
+
 export interface Region {
     id: number;
     name: string;
+    code: string;
     capital: string;
-    population: number;
-    area: number; // km²
+    country: string;
+    population: number | null;
+    area: number | null;
     provinces: string[];
-    image?: string;
-    coordinates?: {
-        lat: number;
-        lng: number;
-    };
+    coordinates: Coordinates | null;
+    deliveryFee: number;
+    isActive: boolean;
+    createdAt: string;
+    updatedAt: string | null;
+}
+
+export type RegionInput = Omit<Region, 'id' | 'createdAt' | 'updatedAt'>;
+
+export interface RegionStats {
+    regionId: number;
+    name: string;
+    vendorCount: number;
+    productCount: number;
+    orderCount: number;
+    revenue: number;
+    topVendors?: { vendorId: number; shopName: string; revenue: number; orders: number }[];
 }

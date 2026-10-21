@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter, computed } from '@angular/core';
+import { Component, Input, Output, EventEmitter, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { MatCardModule } from '@angular/material/card';
@@ -9,7 +9,25 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 
 import { Product } from '@shared/models/product.model';
 import { CartService } from '@core/services/cart.service';
+import { WishlistService } from '@core/services/wishlist.service';
 import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
+
+/** Image neutre affichée quand un produit n'a pas d'image ou qu'elle ne se charge pas. */
+export const PRODUCT_IMAGE_FALLBACK =
+  'data:image/svg+xml;charset=UTF-8,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">' +
+      '<rect width="400" height="300" fill="#f4f4f0"/>' +
+      '<path d="M170 120h60l10 15h20v55h-120v-55h20z" fill="none" stroke="#cfcfc6" stroke-width="6" stroke-linejoin="round"/>' +
+      '<circle cx="200" cy="162" r="16" fill="none" stroke="#cfcfc6" stroke-width="6"/>' +
+    '</svg>'
+  );
+
+/** Remplace une image cassée par l'image de repli (une seule fois, pour éviter les boucles). */
+export function useImageFallback(event: Event, fallback = PRODUCT_IMAGE_FALLBACK): void {
+  const img = event.target as HTMLImageElement | null;
+  if (img && img.src !== fallback) img.src = fallback;
+}
 
 @Component({
     selector: 'app-product-card',
@@ -30,10 +48,10 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
       <!-- Image Container -->
       <div class="relative overflow-hidden bg-gray-100 image-container-grid">
         <!-- Badge Local -->
-        <div class="absolute top-2 left-2 z-10">
+        <div class="absolute top-2 left-2 z-10" *ngIf="originLabel">
           <span class="bg-green-600 text-white text-xs font-bold px-2 py-1 rounded-full shadow-sm flex items-center gap-1">
-            <mat-icon class="text-xs h-3 w-3">place</mat-icon>
-            {{ product.attributes?.['origin'] || product.vendor?.location?.region || 'Burkina Faso' }}
+            <mat-icon class="text-xs h-3 w-3" aria-hidden="true">place</mat-icon>
+            {{ originLabel }}
           </span>
         </div>
 
@@ -45,23 +63,27 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
         </div>
 
         <!-- Product Image -->
-        <a [routerLink]="['/products', product.id]" class="block w-full h-full">
-          <img 
-            [src]="product.images[0]" 
+        <a [routerLink]="['/products', product.id]" class="block w-full h-full" [attr.aria-label]="'Voir ' + product.name">
+          <img
+            [src]="mainImage"
             [alt]="product.name"
             class="product-image-grid"
             loading="lazy"
-            onerror="this.src='https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&q=80'"
+            (error)="onImageError($event)"
           >
         </a>
 
         <!-- Quick Actions (Hover) -->
         <div class="absolute -bottom-10 left-0 right-0 p-2 flex justify-center gap-2 transition-all duration-300 group-hover:bottom-0 bg-gradient-to-t from-black/50 to-transparent">
-          <button mat-mini-fab color="accent" (click)="addToCart($event)" matTooltip="Ajouter au panier">
+          <button mat-mini-fab color="accent" type="button" (click)="addToCart($event)" [disabled]="outOfStock"
+                  matTooltip="Ajouter au panier" [attr.aria-label]="'Ajouter ' + product.name + ' au panier'">
             <mat-icon>add_shopping_cart</mat-icon>
           </button>
-          <button mat-mini-fab color="white" class="!bg-white !text-gray-800" matTooltip="Aperçu rapide">
-            <mat-icon>visibility</mat-icon>
+          <button mat-mini-fab type="button" class="!bg-white !text-gray-800" (click)="toggleWishlist($event)"
+                  [matTooltip]="inWishlist ? 'Retirer des favoris' : 'Ajouter aux favoris'"
+                  [attr.aria-label]="(inWishlist ? 'Retirer des favoris : ' : 'Ajouter aux favoris : ') + product.name"
+                  [attr.aria-pressed]="inWishlist">
+            <mat-icon>{{ inWishlist ? 'favorite' : 'favorite_border' }}</mat-icon>
           </button>
         </div>
       </div>
@@ -69,10 +91,13 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
       <!-- Content -->
       <div class="p-4 flex-grow flex flex-col">
         <!-- Vendeur -->
-        <div class="text-xs text-gray-500 mb-1 flex items-center gap-1">
-          <mat-icon class="text-xs h-3 w-3">store</mat-icon>
-          <span class="truncate">{{ product.vendor?.shopName || 'Vendeur Local' }}</span>
-        </div>
+        <a *ngIf="product.vendor; else noVendorGrid" [routerLink]="['/vendors', product.vendorId]"
+           class="text-xs text-gray-500 mb-1 flex items-center gap-1 no-underline hover:text-green-700">
+          <mat-icon class="text-xs h-3 w-3" aria-hidden="true">store</mat-icon>
+          <span class="truncate">{{ product.vendor.shopName }}</span>
+          <mat-icon *ngIf="product.vendor.verified" class="text-xs h-3 w-3 text-green-700" aria-label="Boutique vérifiée">verified</mat-icon>
+        </a>
+        <ng-template #noVendorGrid><div class="mb-1"></div></ng-template>
 
         <!-- Titre -->
         <a [routerLink]="['/products', product.id]" class="font-bold text-gray-800 mb-1 hover:text-green-700 line-clamp-2 no-underline">
@@ -89,7 +114,7 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
         <!-- Prix et Actions -->
         <div class="mt-2">
           <div class="mb-3">
-            <div *ngIf="product.compareAtPrice" class="text-xs text-gray-400 line-through">
+            <div *ngIf="hasDiscount" class="text-xs text-gray-400 line-through">
               {{ product.compareAtPrice | number:'1.0-0' }} FCFA
             </div>
             <div class="text-lg font-bold text-green-700">
@@ -97,17 +122,18 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
               <span class="text-xs font-normal text-gray-500">/ {{ product.unit }}</span>
             </div>
           </div>
-          
+
           <!-- Bouton Ajouter au panier -->
-          <button 
-            mat-raised-button 
-            color="primary" 
+          <button
+            mat-raised-button
+            color="primary"
+            type="button"
             class="w-full !py-2"
             (click)="addToCart($event)"
-            [disabled]="product.stock === 0"
+            [disabled]="outOfStock"
           >
             <mat-icon class="mr-1">add_shopping_cart</mat-icon>
-            {{ product.stock === 0 ? 'Rupture de stock' : 'Ajouter au panier' }}
+            {{ outOfStock ? 'Rupture de stock' : 'Ajouter au panier' }}
           </button>
         </div>
       </div>
@@ -117,12 +143,12 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
     <mat-card *ngIf="viewMode === 'list'" class="product-card-list transition-all duration-300 hover:shadow-lg">
       <div class="flex gap-4 p-4">
         <!-- Image Container -->
-        <div class="relative overflow-hidden rounded-lg flex-shrink-0" style="width: 200px; height: 200px;">
+        <div class="relative overflow-hidden rounded-lg flex-shrink-0 list-image">
           <!-- Badge Local -->
-          <div class="absolute top-2 left-2 z-10">
+          <div class="absolute top-2 left-2 z-10" *ngIf="originLabel">
             <span class="bg-green-600 text-white text-xs font-bold px-2 py-1 rounded-full shadow-sm flex items-center gap-1">
-              <mat-icon class="text-xs h-3 w-3">place</mat-icon>
-              {{ product.attributes?.['origin'] || product.vendor?.location?.region || 'Burkina Faso' }}
+              <mat-icon class="text-xs h-3 w-3" aria-hidden="true">place</mat-icon>
+              {{ originLabel }}
             </span>
           </div>
 
@@ -134,13 +160,13 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
           </div>
 
           <!-- Product Image -->
-          <a [routerLink]="['/products', product.id]" class="block h-full w-full">
-            <img 
-              [src]="product.images[0]" 
+          <a [routerLink]="['/products', product.id]" class="block h-full w-full" [attr.aria-label]="'Voir ' + product.name">
+            <img
+              [src]="mainImage"
               [alt]="product.name"
               class="w-full h-full object-cover object-center transition-transform duration-300 hover:scale-105"
               loading="lazy"
-              onerror="this.src='https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&q=80'"
+              (error)="onImageError($event)"
             >
           </a>
         </div>
@@ -149,10 +175,12 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
         <div class="flex-grow flex flex-col justify-between">
           <div>
             <!-- Vendeur -->
-            <div class="text-sm text-gray-500 mb-2 flex items-center gap-1">
-              <mat-icon class="text-sm h-4 w-4">store</mat-icon>
-              <span>{{ product.vendor?.shopName || 'Vendeur Local' }}</span>
-            </div>
+            <a *ngIf="product.vendor" [routerLink]="['/vendors', product.vendorId]"
+               class="text-sm text-gray-500 mb-2 flex items-center gap-1 no-underline hover:text-green-700">
+              <mat-icon class="text-sm h-4 w-4" aria-hidden="true">store</mat-icon>
+              <span>{{ product.vendor.shopName }}</span>
+              <span *ngIf="product.vendor.location.city" class="text-gray-400">· {{ product.vendor.location.city }}</span>
+            </a>
 
             <!-- Titre -->
             <a [routerLink]="['/products', product.id]" class="text-xl font-bold text-gray-800 mb-2 hover:text-green-700 line-clamp-2 no-underline block">
@@ -171,12 +199,12 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
 
             <!-- Stock Status -->
             <div class="flex items-center gap-2 mb-2">
-              <mat-chip *ngIf="product.stock > 0" class="!bg-green-100 !text-green-800 !text-xs !h-6">
-                <mat-icon class="text-xs">check_circle</mat-icon>
+              <mat-chip *ngIf="!outOfStock" class="!bg-green-100 !text-green-800 !text-xs !h-6">
+                <mat-icon class="text-xs" aria-hidden="true">check_circle</mat-icon>
                 En stock ({{ product.stock }})
               </mat-chip>
-              <mat-chip *ngIf="product.stock === 0" class="!bg-red-100 !text-red-800 !text-xs !h-6">
-                <mat-icon class="text-xs">cancel</mat-icon>
+              <mat-chip *ngIf="outOfStock" class="!bg-red-100 !text-red-800 !text-xs !h-6">
+                <mat-icon class="text-xs" aria-hidden="true">cancel</mat-icon>
                 Rupture de stock
               </mat-chip>
             </div>
@@ -185,7 +213,7 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
           <!-- Prix et Actions -->
           <div class="flex items-center justify-between mt-4">
             <div>
-              <div *ngIf="product.compareAtPrice" class="text-sm text-gray-400 line-through">
+              <div *ngIf="hasDiscount" class="text-sm text-gray-400 line-through">
                 {{ product.compareAtPrice | number:'1.0-0' }} FCFA
               </div>
               <div class="text-2xl font-bold text-green-700">
@@ -196,10 +224,13 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
 
             <!-- Actions -->
             <div class="flex gap-2">
-              <button mat-icon-button matTooltip="Aperçu rapide">
-                <mat-icon>visibility</mat-icon>
+              <button mat-icon-button type="button" (click)="toggleWishlist($event)"
+                      [matTooltip]="inWishlist ? 'Retirer des favoris' : 'Ajouter aux favoris'"
+                      [attr.aria-label]="(inWishlist ? 'Retirer des favoris : ' : 'Ajouter aux favoris : ') + product.name"
+                      [attr.aria-pressed]="inWishlist">
+                <mat-icon>{{ inWishlist ? 'favorite' : 'favorite_border' }}</mat-icon>
               </button>
-              <button mat-raised-button color="primary" (click)="addToCart($event)" [disabled]="product.stock === 0">
+              <button mat-raised-button color="primary" type="button" (click)="addToCart($event)" [disabled]="outOfStock">
                 <mat-icon>add_shopping_cart</mat-icon>
                 Ajouter au panier
               </button>
@@ -209,7 +240,7 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
       </div>
     </mat-card>
   `,
-    styles: [`
+  styles: [`
     .product-card {
       border: 1px solid #f0f0f0;
     }
@@ -256,14 +287,43 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
       -webkit-box-orient: vertical;
       overflow: hidden;
     }
+    .list-image {
+      width: 200px;
+      height: 200px;
+    }
+
+    @media (max-width: 600px) {
+      .list-image {
+        width: 120px;
+        height: 120px;
+      }
+    }
   `]
 })
 export class ProductCardComponent {
+    private readonly cartService = inject(CartService);
+    private readonly wishlistService = inject(WishlistService);
+
     @Input({ required: true }) product!: Product;
     @Input() viewMode: 'grid' | 'list' = 'grid';
     @Output() addCart = new EventEmitter<Product>();
 
-    constructor(private cartService: CartService) { }
+    get mainImage(): string {
+        return this.product.images?.[0] || PRODUCT_IMAGE_FALLBACK;
+    }
+
+    /** Origine affichée : attribut « origin » du produit, sinon région de la boutique. */
+    get originLabel(): string {
+        return this.product.attributes?.['origin'] || this.product.vendor?.location?.region || '';
+    }
+
+    get outOfStock(): boolean {
+        return !this.product.inStock || this.product.stock <= 0;
+    }
+
+    get inWishlist(): boolean {
+        return this.wishlistService.productIds().has(this.product.id);
+    }
 
     get hasDiscount(): boolean {
         return !!this.product.compareAtPrice && this.product.compareAtPrice > this.product.price;
@@ -274,10 +334,20 @@ export class ProductCardComponent {
         return Math.round(((this.product.compareAtPrice - this.product.price) / this.product.compareAtPrice) * 100);
     }
 
-    addToCart(event: Event) {
+    onImageError(event: Event): void {
+        useImageFallback(event);
+    }
+
+    addToCart(event: Event): void {
         event.stopPropagation();
         event.preventDefault();
         this.cartService.addToCart(this.product);
         this.addCart.emit(this.product);
+    }
+
+    toggleWishlist(event: Event): void {
+        event.stopPropagation();
+        event.preventDefault();
+        this.wishlistService.toggleWishlist(this.product);
     }
 }

@@ -1,16 +1,19 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 
 import { OrderService } from '@core/services/order.service';
-import { Order } from '@shared/models/order.model';
+import { ORDER_STATUS_LABELS, Order, PAYMENT_METHOD_LABELS, PAYMENT_STATUS_LABELS } from '@shared/models/order.model';
+import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
+import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 
 @Component({
     selector: 'app-checkout-success',
     standalone: true,
-    imports: [CommonModule, RouterLink, MatButtonModule, MatIconModule],
+    imports: [CommonModule, RouterLink, MatButtonModule, MatIconModule, LoadingSpinnerComponent, ErrorStateComponent],
     template: `
 <div class="sc-page">
   <!-- Background blobs -->
@@ -29,26 +32,45 @@ import { Order } from '@shared/models/order.model';
     </div>
 
     <h1 class="sc-title">Commande confirmée !</h1>
-    <p class="sc-sub">Merci pour votre achat. Vous recevrez un email de confirmation dans quelques instants.</p>
+    <p class="sc-sub">Merci pour votre achat. Vous pouvez suivre son avancement depuis vos commandes.</p>
+
+    <app-loading-spinner *ngIf="loading()" [size]="40" message="Chargement de la commande..."></app-loading-spinner>
+    <app-error-state *ngIf="error()" message="Impossible de charger le récapitulatif de la commande." (retry)="load()"></app-error-state>
 
     <!-- Order summary card -->
-    <div class="sc-card" *ngIf="order">
+    <div class="sc-card" *ngIf="order() as order">
       <div class="sc-card-hdr">
         <div class="sc-num">{{ order.orderNumber }}</div>
-        <span class="sc-badge">En attente</span>
+        <span class="sc-badge" [ngClass]="'sc-badge--' + order.status">{{ statusLabels[order.status] }}</span>
       </div>
       <div class="sc-rows">
         <div class="sc-row">
-          <span class="sc-row-lbl"><mat-icon>payments</mat-icon> Montant total</span>
-          <span class="sc-row-val">{{ order.total | number }} FCFA</span>
+          <span class="sc-row-lbl"><mat-icon>shopping_basket</mat-icon> Sous-total</span>
+          <span class="sc-row-val">{{ order.subtotal | number:'1.0-0' }} FCFA</span>
         </div>
         <div class="sc-row">
-          <span class="sc-row-lbl"><mat-icon>local_shipping</mat-icon> Livraison estimée</span>
-          <span class="sc-row-val">{{ estimatedDeliveryDate | date:'dd MMMM yyyy' }}</span>
+          <span class="sc-row-lbl"><mat-icon>local_shipping</mat-icon> Livraison</span>
+          <span class="sc-row-val">{{ order.shippingCost === 0 ? 'Offerte' : (order.shippingCost | number:'1.0-0') + ' FCFA' }}</span>
+        </div>
+        <div class="sc-row" *ngIf="order.discount">
+          <span class="sc-row-lbl"><mat-icon>sell</mat-icon> Réduction</span>
+          <span class="sc-row-val">-{{ order.discount | number:'1.0-0' }} FCFA</span>
+        </div>
+        <div class="sc-row">
+          <span class="sc-row-lbl"><mat-icon>payments</mat-icon> Montant total</span>
+          <span class="sc-row-val">{{ order.total | number:'1.0-0' }} FCFA</span>
         </div>
         <div class="sc-row">
           <span class="sc-row-lbl"><mat-icon>credit_card</mat-icon> Mode de paiement</span>
-          <span class="sc-row-val">{{ getPaymentLabel(order.paymentMethod) }}</span>
+          <span class="sc-row-val">{{ paymentMethodLabels[order.paymentMethod] }}</span>
+        </div>
+        <div class="sc-row">
+          <span class="sc-row-lbl"><mat-icon>verified</mat-icon> Statut du paiement</span>
+          <span class="sc-row-val" [ngClass]="'sc-pay--' + order.paymentStatus">{{ paymentStatusLabels[order.paymentStatus] }}</span>
+        </div>
+        <div class="sc-row" *ngIf="order.estimatedDeliveryDate">
+          <span class="sc-row-lbl"><mat-icon>event</mat-icon> Livraison estimée</span>
+          <span class="sc-row-val">{{ order.estimatedDeliveryDate | date:'dd MMMM yyyy' }}</span>
         </div>
       </div>
     </div>
@@ -78,7 +100,7 @@ import { Order } from '@shared/models/order.model';
 
     <!-- Actions -->
     <div class="sc-actions">
-      <a routerLink="/orders" class="sc-btn sc-btn-outline">
+      <a [routerLink]="order() ? ['/orders', order()!.id] : ['/orders']" class="sc-btn sc-btn-outline">
         <mat-icon>list_alt</mat-icon>
         Suivre ma commande
       </a>
@@ -115,7 +137,16 @@ import { Order } from '@shared/models/order.model';
 .sc-card { background: white; border-radius: 16px; padding: 24px; box-shadow: 0 4px 24px rgba(0,0,0,.08); margin-bottom: 28px; text-align: left; border: 1px solid #e5e7eb; }
 .sc-card-hdr { display: flex; align-items: center; justify-content: space-between; padding-bottom: 16px; border-bottom: 1px solid #f1f5f9; margin-bottom: 16px; }
 .sc-num { font-family: monospace; font-weight: 800; font-size: 1.1rem; color: #111827; }
-.sc-badge { background: #fef3c7; color: #92400e; font-size: 0.72rem; font-weight: 700; padding: 4px 12px; border-radius: 20px; }
+.sc-badge { background: var(--status-pending-bg); color: var(--status-pending); font-size: 0.72rem; font-weight: 700; padding: 4px 12px; border-radius: 20px; }
+.sc-badge--confirmed { background: var(--status-confirmed-bg); color: var(--status-confirmed); }
+.sc-badge--processing { background: var(--status-processing-bg); color: var(--status-processing); }
+.sc-badge--shipped { background: var(--status-shipped-bg); color: var(--status-shipped); }
+.sc-badge--delivered { background: var(--status-delivered-bg); color: var(--status-delivered); }
+.sc-badge--cancelled { background: var(--status-cancelled-bg); color: var(--status-cancelled); }
+.sc-badge--refunded { background: var(--status-refunded-bg); color: var(--status-refunded); }
+.sc-pay--paid { color: var(--success); }
+.sc-pay--pending { color: var(--warning); }
+.sc-pay--failed { color: var(--danger); }
 .sc-rows { display: flex; flex-direction: column; gap: 0; }
 .sc-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #f8fafc; }
 .sc-row:last-child { border-bottom: none; }
@@ -154,22 +185,40 @@ import { Order } from '@shared/models/order.model';
     `]
 })
 export class CheckoutSuccessComponent implements OnInit {
-    order: Order | undefined;
-    estimatedDeliveryDate = new Date();
+    private readonly route = inject(ActivatedRoute);
+    private readonly orderService = inject(OrderService);
+    private readonly destroyRef = inject(DestroyRef);
 
-    constructor(private route: ActivatedRoute, private orderService: OrderService) {
-        this.estimatedDeliveryDate.setDate(this.estimatedDeliveryDate.getDate() + 2);
+    readonly statusLabels = ORDER_STATUS_LABELS;
+    readonly paymentMethodLabels = PAYMENT_METHOD_LABELS;
+    readonly paymentStatusLabels = PAYMENT_STATUS_LABELS;
+
+    readonly order = signal<Order | null>(null);
+    readonly loading = signal(true);
+    readonly error = signal(false);
+
+    ngOnInit(): void {
+        this.load();
     }
 
-    ngOnInit() {
-        const orderId = this.route.snapshot.params['id'];
-        if (orderId) {
-            this.orderService.getOrder(orderId).subscribe(order => this.order = order);
+    load(): void {
+        const id = Number(this.route.snapshot.paramMap.get('id'));
+        if (!id) {
+            this.loading.set(false);
+            this.error.set(true);
+            return;
         }
-    }
-
-    getPaymentLabel(method: string): string {
-        const m: Record<string, string> = { 'orange_money': 'Orange Money', 'wave': 'Wave', 'cash_on_delivery': 'Paiement à la livraison', 'cash': 'Espèces' };
-        return m[method] || method;
+        this.loading.set(true);
+        this.error.set(false);
+        this.orderService.getOrder(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+            next: order => {
+                this.order.set(order);
+                this.loading.set(false);
+            },
+            error: () => {
+                this.loading.set(false);
+                this.error.set(true);
+            }
+        });
     }
 }

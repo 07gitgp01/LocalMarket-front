@@ -1,626 +1,380 @@
-import { Component, OnInit, Inject, inject } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
-import { MatTabsModule } from '@angular/material/tabs';
-import { MatCardModule } from '@angular/material/card';
+import { ActivatedRoute } from '@angular/router';
+import { FormControl, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatChipsModule } from '@angular/material/chips';
-import { MatBadgeModule } from '@angular/material/badge';
+import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatDialog, MatDialogModule, MAT_DIALOG_DATA } from '@angular/material/dialog';
+import { Subject, debounceTime, distinctUntilChanged, finalize, switchMap, tap, catchError, EMPTY } from 'rxjs';
 
 import { OrderService } from '@core/services/order.service';
-import { AuthService } from '@core/services/auth.service';
 import { NotificationService } from '@core/services/notification.service';
-import { Order } from '@shared/models/order.model';
+import {
+  ORDER_STATUS_LABELS,
+  Order,
+  OrderStatus,
+  PAYMENT_METHOD_LABELS,
+  PAYMENT_STATUS_LABELS
+} from '@shared/models/order.model';
+import { Page } from '@shared/models/common.model';
+import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
+import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
+import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
 
-@Component({
-  selector: 'app-refuse-order-dialog',
-  standalone: true,
-  imports: [MatButtonModule, MatDialogModule, MatIconModule],
-  template: `
-    <h2 mat-dialog-title>Refuser la commande</h2>
-    <mat-dialog-content>
-      <p>Êtes-vous sûr de vouloir refuser la commande <strong>{{ data.orderNumber }}</strong> ?</p>
-      <p class="text-sm text-gray-500 mt-2">Le client sera informé que sa commande a été annulée.</p>
-    </mat-dialog-content>
-    <mat-dialog-actions align="end">
-      <button mat-button mat-dialog-close>Annuler</button>
-      <button mat-flat-button color="warn" [mat-dialog-close]="true">Refuser la commande</button>
-    </mat-dialog-actions>
-  `
-})
-export class RefuseOrderDialogComponent {
-  constructor(@Inject(MAT_DIALOG_DATA) public data: { orderNumber: string }) {}
+/** Transitions autorisées au vendeur (machine à états de l'API). Le vendeur ne peut pas annuler. */
+const VENDOR_NEXT_STATUS: Partial<Record<OrderStatus, { status: OrderStatus; label: string; icon: string }>> = {
+  [OrderStatus.PENDING]: { status: OrderStatus.CONFIRMED, label: 'Confirmer', icon: 'check_circle' },
+  [OrderStatus.CONFIRMED]: { status: OrderStatus.PROCESSING, label: 'Préparer', icon: 'inventory' },
+  [OrderStatus.PROCESSING]: { status: OrderStatus.SHIPPED, label: 'Expédier', icon: 'local_shipping' },
+  [OrderStatus.SHIPPED]: { status: OrderStatus.DELIVERED, label: 'Marquer livrée', icon: 'task_alt' }
+};
+
+interface StatusTab {
+  value: OrderStatus | '';
+  label: string;
 }
 
+const TABS: StatusTab[] = [
+  { value: '', label: 'Toutes' },
+  { value: OrderStatus.PENDING, label: ORDER_STATUS_LABELS.pending },
+  { value: OrderStatus.CONFIRMED, label: ORDER_STATUS_LABELS.confirmed },
+  { value: OrderStatus.PROCESSING, label: ORDER_STATUS_LABELS.processing },
+  { value: OrderStatus.SHIPPED, label: ORDER_STATUS_LABELS.shipped },
+  { value: OrderStatus.DELIVERED, label: ORDER_STATUS_LABELS.delivered },
+  { value: OrderStatus.CANCELLED, label: ORDER_STATUS_LABELS.cancelled }
+];
+
 @Component({
-    selector: 'app-vendor-orders',
-    standalone: true,
-    imports: [
-      CommonModule,
-      MatTabsModule,
-      MatCardModule,
-      MatButtonModule,
-      MatIconModule,
-      MatChipsModule,
-      MatBadgeModule,
-      MatProgressSpinnerModule,
-      MatDialogModule
-    ],
-    template: `
+  selector: 'app-vendor-orders',
+  standalone: true,
+  imports: [
+    CommonModule, FormsModule, ReactiveFormsModule,
+    MatButtonModule, MatIconModule, MatPaginatorModule, MatProgressSpinnerModule,
+    LoadingSpinnerComponent, ErrorStateComponent, EmptyStateComponent
+  ],
+  template: `
     <div class="orders-page">
 
       <!-- Header -->
       <div class="page-header">
         <div class="header-left">
           <h1 class="page-title">Gestion des Commandes</h1>
-          <span class="total-count">{{ vendorOrders.length }} commande(s) au total</span>
+          <span class="total-count">{{ total() }} commande(s){{ status() ? ' · ' + statusLabels[status()!] : '' }}</span>
         </div>
-        <button class="refresh-btn" (click)="loadOrders()" title="Rafraîchir">
-          <mat-icon>refresh</mat-icon>
-        </button>
-      </div>
-
-      <!-- Loading -->
-      <div *ngIf="isLoading" class="loading-state">
-        <mat-progress-spinner mode="indeterminate" diameter="40"></mat-progress-spinner>
-      </div>
-
-      <!-- Tab bar + content -->
-      <div *ngIf="!isLoading">
-
-        <!-- Custom tab bar -->
-        <div class="tab-bar">
-          <button class="tab-item" [class.tab-active]="activeTab === 0" (click)="activeTab = 0">
-            En attente
-            <span class="tab-pill tab-pill-yellow" *ngIf="pendingOrders.length > 0">{{ pendingOrders.length }}</span>
-          </button>
-          <button class="tab-item" [class.tab-active]="activeTab === 1" (click)="activeTab = 1">
-            En cours
-            <span class="tab-pill tab-pill-blue" *ngIf="activeOrders.length > 0">{{ activeOrders.length }}</span>
-          </button>
-          <button class="tab-item" [class.tab-active]="activeTab === 2" (click)="activeTab = 2">
-            Terminées
-            <span class="tab-pill tab-pill-green" *ngIf="completedOrders.length > 0">{{ completedOrders.length }}</span>
+        <div class="header-right">
+          <label class="search">
+            <mat-icon aria-hidden="true">search</mat-icon>
+            <input type="search" [formControl]="searchControl" placeholder="N° de commande, client…" aria-label="Rechercher une commande">
+          </label>
+          <button type="button" class="refresh-btn" (click)="reload()" aria-label="Rafraîchir" title="Rafraîchir">
+            <mat-icon>refresh</mat-icon>
           </button>
         </div>
+      </div>
 
-        <!-- ── Tab 0: En attente ── -->
-        <div *ngIf="activeTab === 0" class="tab-content">
-          <div *ngIf="pendingOrders.length === 0" class="empty-state">
-            <mat-icon class="empty-icon">inbox</mat-icon>
-            <p class="empty-title">Aucune commande en attente</p>
-            <p class="empty-sub">Les nouvelles commandes apparaîtront ici</p>
-          </div>
+      <!-- Tab bar -->
+      <div class="tab-bar" role="tablist" aria-label="Filtrer par statut">
+        @for (tab of tabs; track tab.value) {
+          <button type="button" role="tab" class="tab-item" [class.tab-active]="status() === (tab.value || null)"
+            [attr.aria-selected]="status() === (tab.value || null)" (click)="selectTab(tab.value)">
+            {{ tab.label }}
+          </button>
+        }
+      </div>
 
-          <div *ngFor="let order of pendingOrders" class="order-card order-card-pending">
-            <div class="card-body card-body-pending">
+      <div class="tab-content">
+        @if (isLoading()) {
+          <app-loading-spinner message="Chargement des commandes…"></app-loading-spinner>
+        } @else if (hasError()) {
+          <app-error-state message="Impossible de charger les commandes." (retry)="reload()"></app-error-state>
+        } @else if (orders().length === 0) {
+          <app-empty-state icon="inbox" title="Aucune commande"
+            [description]="searchControl.value ? 'Aucun résultat pour cette recherche.' : 'Les nouvelles commandes apparaîtront ici.'"
+            [compact]="true"></app-empty-state>
+        } @else {
+          @for (order of orders(); track order.id) {
+            <article class="order-card" [style.border-left-color]="'var(--status-' + order.status + ')'">
+              <div class="card-body card-body-pending">
 
-              <!-- Info block -->
-              <div class="order-info">
-                <div class="order-top-row">
-                  <div>
-                    <span class="order-number">{{ order.orderNumber }}</span>
-                    <span class="order-date">{{ order.createdAt | date:'dd/MM/yyyy à HH:mm' }}</span>
+                <!-- Info block -->
+                <div class="order-info">
+                  <div class="order-top-row">
+                    <div>
+                      <span class="order-number">{{ order.orderNumber }}</span>
+                      <span class="order-date">{{ order.createdAt | date:'dd/MM/yyyy à HH:mm' }}</span>
+                    </div>
+                    <span class="status-chip"
+                      [style.background]="'var(--status-' + order.status + '-bg)'"
+                      [style.color]="'var(--status-' + order.status + ')'">{{ statusLabels[order.status] }}</span>
                   </div>
-                  <span class="status-chip chip-yellow">En attente</span>
+
+                  <div class="order-meta">
+                    @if (order.customer; as c) {
+                      <span class="font-medium">{{ c.firstName }} {{ c.lastName }}</span>
+                      <span class="meta-sep">•</span>
+                    }
+                    <span>{{ order.items.length }} article(s)</span>
+                    <span class="meta-sep">•</span>
+                    Vos lignes&nbsp;: <strong class="amount-green">{{ (order.vendorSubtotal ?? 0) | number:'1.0-0' }} FCFA</strong>
+                  </div>
+
+                  <div class="address-row">
+                    <mat-icon class="addr-icon" aria-hidden="true">location_on</mat-icon>
+                    <span>
+                      {{ order.shippingAddress.fullName }} · {{ order.shippingAddress.phone }}<br>
+                      {{ order.shippingAddress.street }}, {{ order.shippingAddress.city }} ({{ order.shippingAddress.region }})
+                    </span>
+                  </div>
+
+                  <div class="items-chips">
+                    @for (item of order.items; track item.id) {
+                      <span class="item-chip">{{ item.productName || item.name }} ×{{ item.quantity }} {{ item.unit }} — {{ item.total | number:'1.0-0' }} FCFA</span>
+                    }
+                  </div>
+
+                  <div class="pay-row">
+                    {{ paymentMethodLabels[order.paymentMethod] }} · {{ paymentStatusLabels[order.paymentStatus] }}
+                    @if (order.notes) { <span class="meta-sep">•</span> Note client : « {{ order.notes }} » }
+                  </div>
+
+                  <button type="button" class="history-toggle" (click)="toggleHistory(order.id)"
+                    [attr.aria-expanded]="expandedId() === order.id">
+                    <mat-icon>{{ expandedId() === order.id ? 'expand_less' : 'history' }}</mat-icon>
+                    Historique ({{ order.history.length }})
+                  </button>
+
+                  @if (expandedId() === order.id) {
+                    <ol class="history">
+                      @for (h of order.history; track $index) {
+                        <li>
+                          <span class="h-dot" [style.background]="'var(--status-' + h.status + ')'"></span>
+                          <strong>{{ statusLabels[h.status] }}</strong>
+                          <span class="h-date">{{ h.createdAt | date:'dd/MM/yyyy HH:mm' }}</span>
+                          @if (h.note) { <span class="h-note">— {{ h.note }}</span> }
+                        </li>
+                      }
+                    </ol>
+                  }
                 </div>
 
-                <div class="order-meta">
-                  <span class="font-medium">{{ order.items.length }} article(s)</span>
-                  <span class="meta-sep">•</span>
-                  Total&nbsp;: <strong class="amount-green">{{ order.total | number:'1.0-0' }} FCFA</strong>
-                </div>
-
-                <div class="address-row">
-                  <mat-icon class="addr-icon">location_on</mat-icon>
-                  <span>{{ order.shippingAddress?.street }}, {{ order.shippingAddress?.city }}</span>
-                </div>
-
-                <div class="items-chips">
-                  <span *ngFor="let item of order.items.slice(0, 3)" class="item-chip">
-                    {{ item.name }} ×{{ item.quantity }}
-                  </span>
-                  <span *ngIf="order.items.length > 3" class="item-chip-more">
-                    +{{ order.items.length - 3 }} autre(s)
-                  </span>
-                </div>
+                <!-- Action -->
+                @if (nextStep(order); as next) {
+                  <div class="order-actions">
+                    <input class="note-input" type="text" maxlength="500" placeholder="Note (optionnelle)"
+                      [attr.aria-label]="'Note pour la commande ' + order.orderNumber"
+                      [ngModel]="notes[order.id] || ''" (ngModelChange)="notes[order.id] = $event">
+                    <button type="button" class="btn-process" (click)="advance(order, next.status)"
+                      [disabled]="processingId() === order.id">
+                      @if (processingId() === order.id) {
+                        <mat-progress-spinner diameter="16" mode="indeterminate"></mat-progress-spinner>
+                      } @else {
+                        <mat-icon>{{ next.icon }}</mat-icon>
+                        <span>{{ next.label }}</span>
+                      }
+                    </button>
+                  </div>
+                }
               </div>
+            </article>
+          }
+        }
 
-              <!-- Action buttons -->
-              <div class="order-actions">
-                <button class="btn-process"
-                        (click)="processOrder(order)"
-                        [disabled]="processingId === order.id">
-                  <mat-icon *ngIf="processingId !== order.id">check_circle</mat-icon>
-                  <mat-progress-spinner *ngIf="processingId === order.id"
-                    diameter="16" mode="indeterminate"></mat-progress-spinner>
-                  <span *ngIf="processingId !== order.id">Traiter</span>
-                </button>
-                <button class="btn-refuse"
-                        (click)="refuseOrder(order)"
-                        [disabled]="processingId === order.id">
-                  <mat-icon>cancel</mat-icon>
-                  Refuser
-                </button>
-              </div>
-
-            </div>
-          </div>
-        </div>
-
-        <!-- ── Tab 1: En cours ── -->
-        <div *ngIf="activeTab === 1" class="tab-content">
-          <div *ngIf="activeOrders.length === 0" class="empty-state">
-            <mat-icon class="empty-icon">local_shipping</mat-icon>
-            <p class="empty-title">Aucune commande en cours</p>
-          </div>
-
-          <div *ngFor="let order of activeOrders"
-               class="order-card"
-               [ngClass]="order.status === 'shipped' ? 'order-card-shipped' : 'order-card-processing'">
-            <div class="card-body card-body-compact">
-              <div class="compact-left">
-                <span class="order-number">{{ order.orderNumber }}</span>
-                <span class="status-chip" [ngClass]="getStatusClass(order.status)">{{ getStatusLabel(order.status) }}</span>
-              </div>
-              <div class="compact-center">
-                <span class="compact-meta">{{ order.items.length }} article(s)</span>
-                <span class="compact-meta">{{ order.createdAt | date:'dd/MM/yyyy' }}</span>
-              </div>
-              <div class="compact-right">
-                <span class="amount-green amount-lg">{{ order.total | number:'1.0-0' }} FCFA</span>
-                <span class="compact-meta">{{ order.shippingAddress?.city }}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- ── Tab 2: Terminées ── -->
-        <div *ngIf="activeTab === 2" class="tab-content">
-          <div *ngIf="completedOrders.length === 0" class="empty-state">
-            <mat-icon class="empty-icon">check_circle</mat-icon>
-            <p class="empty-title">Aucune commande terminée</p>
-          </div>
-
-          <div *ngFor="let order of completedOrders" class="order-card order-card-delivered">
-            <div class="card-body card-body-compact">
-              <div class="compact-left">
-                <span class="order-number">{{ order.orderNumber }}</span>
-                <span class="status-chip chip-green">Livrée</span>
-              </div>
-              <div class="compact-center">
-                <span class="compact-meta">{{ order.items.length }} article(s)</span>
-                <span class="compact-meta">{{ order.createdAt | date:'dd/MM/yyyy' }}</span>
-              </div>
-              <div class="compact-right">
-                <span class="amount-green amount-lg">{{ order.total | number:'1.0-0' }} FCFA</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
+        <mat-paginator [length]="total()" [pageIndex]="page() - 1" [pageSize]="size()"
+          [pageSizeOptions]="[10, 20, 50]" (page)="onPage($event)" showFirstLastButtons
+          aria-label="Pagination des commandes"></mat-paginator>
       </div>
     </div>
-    `,
-    styles: [`
-      /* ── Page shell ── */
-      .orders-page {
-        background: #f8fafc;
-        min-height: 100%;
-        padding: 28px 32px;
-        box-sizing: border-box;
-      }
+  `,
+  styles: [`
+    .orders-page { min-height: 100%; box-sizing: border-box; }
 
-      /* ── Header ── */
-      .page-header {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        margin-bottom: 28px;
-      }
-      .page-title {
-        font-size: 1.4rem;
-        font-weight: 800;
-        color: #0f172a;
-        margin: 0 0 4px;
-        line-height: 1.2;
-      }
-      .total-count {
-        font-size: 0.82rem;
-        color: #94a3b8;
-      }
-      .refresh-btn {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 38px;
-        height: 38px;
-        border-radius: 10px;
-        border: 1px solid #e2e8f0;
-        background: #fff;
-        color: #64748b;
-        cursor: pointer;
-        transition: background 0.15s, color 0.15s;
-        flex-shrink: 0;
-      }
-      .refresh-btn:hover {
-        background: #f1f5f9;
-        color: #0f172a;
-      }
-      .refresh-btn mat-icon { font-size: 20px; width: 20px; height: 20px; }
+    .page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+    .page-title { font-size: 1.4rem; font-weight: 800; color: #0f172a; margin: 0 0 4px; line-height: 1.2; }
+    .total-count { font-size: 0.82rem; color: #94a3b8; }
+    .header-right { display: flex; gap: 8px; align-items: center; }
+    .search {
+      display: flex; align-items: center; gap: 6px; background: #fff;
+      border: 1px solid #e2e8f0; border-radius: 10px; padding: 0 10px; height: 38px;
+    }
+    .search mat-icon { font-size: 18px; width: 18px; height: 18px; color: #94a3b8; }
+    .search input { border: none; outline: none; background: transparent; font-size: 0.85rem; min-width: 200px; }
+    .refresh-btn {
+      display: flex; align-items: center; justify-content: center;
+      width: 38px; height: 38px; border-radius: 10px; border: 1px solid #e2e8f0;
+      background: #fff; color: #64748b; cursor: pointer; transition: background 0.15s, color 0.15s; flex-shrink: 0;
+    }
+    .refresh-btn:hover { background: #f1f5f9; color: #0f172a; }
+    .refresh-btn mat-icon { font-size: 20px; width: 20px; height: 20px; }
 
-      /* ── Loading ── */
-      .loading-state {
-        display: flex;
-        justify-content: center;
-        padding: 64px 0;
-      }
+    .tab-bar {
+      display: flex; gap: 4px; background: #fff; border: 1px solid #f1f5f9;
+      border-radius: 12px 12px 0 0; padding: 8px 12px 0; border-bottom: none; overflow-x: auto;
+    }
+    .tab-item {
+      display: flex; align-items: center; gap: 8px; padding: 10px 18px;
+      font-size: 0.875rem; font-weight: 500; color: #64748b; background: transparent;
+      border: none; border-bottom: 2px solid transparent; cursor: pointer;
+      border-radius: 8px 8px 0 0; transition: color 0.15s; white-space: nowrap;
+    }
+    .tab-item:hover { color: #0f172a; }
+    .tab-active { color: #16a34a !important; font-weight: 700; border-bottom: 2px solid #16a34a; }
 
-      /* ── Tab bar ── */
-      .tab-bar {
-        display: flex;
-        gap: 4px;
-        background: #fff;
-        border: 1px solid #f1f5f9;
-        border-radius: 12px 12px 0 0;
-        padding: 8px 12px 0;
-        border-bottom: none;
-      }
-      .tab-item {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 10px 18px;
-        font-size: 0.875rem;
-        font-weight: 500;
-        color: #64748b;
-        background: transparent;
-        border: none;
-        border-bottom: 2px solid transparent;
-        cursor: pointer;
-        border-radius: 8px 8px 0 0;
-        transition: color 0.15s;
-        white-space: nowrap;
-      }
-      .tab-item:hover { color: #0f172a; }
-      .tab-active {
-        color: #16a34a !important;
-        font-weight: 700;
-        border-bottom: 2px solid #16a34a;
-      }
-      .tab-pill {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        min-width: 20px;
-        height: 20px;
-        padding: 0 6px;
-        border-radius: 999px;
-        font-size: 0.7rem;
-        font-weight: 700;
-        line-height: 1;
-      }
-      .tab-pill-yellow { background: #fef9c3; color: #92400e; }
-      .tab-pill-blue   { background: #dbeafe; color: #1e40af; }
-      .tab-pill-green  { background: #dcfce7; color: #15803d; }
+    .tab-content {
+      background: #fff; border: 1px solid #f1f5f9; border-top: none;
+      border-radius: 0 0 12px 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px;
+    }
 
-      /* ── Tab content area ── */
-      .tab-content {
-        background: #fff;
-        border: 1px solid #f1f5f9;
-        border-top: none;
-        border-radius: 0 0 12px 12px;
-        padding: 20px;
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-      }
+    .order-card { background: #fff; border: 1px solid #f1f5f9; border-radius: 12px; border-left: 4px solid #e2e8f0; overflow: hidden; }
+    .card-body-pending { display: flex; flex-direction: row; gap: 24px; padding: 20px; align-items: flex-start; }
+    @media (max-width: 640px) { .card-body-pending { flex-direction: column; } }
 
-      /* ── Order cards ── */
-      .order-card {
-        background: #fff;
-        border: 1px solid #f1f5f9;
-        border-radius: 12px;
-        border-left: 4px solid #e2e8f0;
-        overflow: hidden;
-      }
-      .order-card-pending    { border-left-color: #eab308; }
-      .order-card-processing { border-left-color: #3b82f6; }
-      .order-card-shipped    { border-left-color: #a855f7; }
-      .order-card-delivered  { border-left-color: #22c55e; }
+    .order-info { flex: 1; min-width: 0; }
+    .order-top-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+    .order-number { display: block; font-family: 'Courier New', Courier, monospace; font-size: 0.9rem; font-weight: 700; color: #0f172a; letter-spacing: 0.03em; }
+    .order-date { display: block; font-size: 0.75rem; color: #94a3b8; margin-top: 2px; }
+    .order-meta { font-size: 0.85rem; color: #64748b; margin-bottom: 10px; }
+    .meta-sep { margin: 0 6px; color: #cbd5e1; }
+    .amount-green { color: #15803d; }
+    .address-row {
+      display: flex; align-items: flex-start; gap: 6px; font-size: 0.82rem; color: #64748b;
+      background: #f8fafc; padding: 8px 10px; border-radius: 8px; margin-bottom: 10px;
+    }
+    .addr-icon { font-size: 15px; width: 15px; height: 15px; margin-top: 1px; flex-shrink: 0; color: #94a3b8; }
+    .items-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .item-chip { font-size: 0.75rem; background: #eff6ff; color: #1d4ed8; padding: 3px 8px; border-radius: 6px; }
+    .pay-row { font-size: 0.75rem; color: #94a3b8; margin-top: 10px; }
 
-      /* ── Pending card body ── */
-      .card-body-pending {
-        display: flex;
-        flex-direction: row;
-        gap: 24px;
-        padding: 20px;
-        align-items: flex-start;
-      }
-      @media (max-width: 640px) {
-        .card-body-pending { flex-direction: column; }
-      }
+    .history-toggle {
+      display: inline-flex; align-items: center; gap: 4px; margin-top: 10px;
+      background: none; border: none; padding: 0; cursor: pointer;
+      font-size: 0.78rem; font-weight: 600; color: #64748b;
+    }
+    .history-toggle mat-icon { font-size: 16px; width: 16px; height: 16px; }
+    .history { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+    .history li { display: flex; align-items: center; gap: 8px; font-size: 0.78rem; color: #334155; flex-wrap: wrap; }
+    .h-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .h-date { color: #94a3b8; }
+    .h-note { color: #64748b; font-style: italic; }
 
-      /* ── Order info (pending) ── */
-      .order-info { flex: 1; min-width: 0; }
+    .status-chip { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
 
-      .order-top-row {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        gap: 12px;
-        margin-bottom: 10px;
-        flex-wrap: wrap;
-      }
-      .order-number {
-        display: block;
-        font-family: 'Courier New', Courier, monospace;
-        font-size: 0.9rem;
-        font-weight: 700;
-        color: #0f172a;
-        letter-spacing: 0.03em;
-      }
-      .order-date {
-        display: block;
-        font-size: 0.75rem;
-        color: #94a3b8;
-        margin-top: 2px;
-      }
-
-      .order-meta {
-        font-size: 0.85rem;
-        color: #64748b;
-        margin-bottom: 10px;
-      }
-      .meta-sep { margin: 0 6px; color: #cbd5e1; }
-      .amount-green { color: #15803d; }
-      .amount-lg { font-size: 1rem; font-weight: 700; }
-
-      .address-row {
-        display: flex;
-        align-items: flex-start;
-        gap: 6px;
-        font-size: 0.82rem;
-        color: #64748b;
-        background: #f8fafc;
-        padding: 8px 10px;
-        border-radius: 8px;
-        margin-bottom: 10px;
-      }
-      .addr-icon { font-size: 15px; width: 15px; height: 15px; margin-top: 1px; flex-shrink: 0; color: #94a3b8; }
-
-      .items-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-      .item-chip {
-        font-size: 0.75rem;
-        background: #eff6ff;
-        color: #1d4ed8;
-        padding: 3px 8px;
-        border-radius: 6px;
-      }
-      .item-chip-more {
-        font-size: 0.75rem;
-        background: #f1f5f9;
-        color: #64748b;
-        padding: 3px 8px;
-        border-radius: 6px;
-      }
-
-      /* ── Status chips ── */
-      .status-chip {
-        display: inline-flex;
-        align-items: center;
-        padding: 3px 10px;
-        border-radius: 999px;
-        font-size: 0.72rem;
-        font-weight: 700;
-        white-space: nowrap;
-      }
-      .chip-yellow { background: #fef9c3; color: #92400e; }
-      .chip-green  { background: #dcfce7; color: #15803d; }
-
-      /* ── Action buttons ── */
-      .order-actions {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        min-width: 130px;
-        justify-content: center;
-        flex-shrink: 0;
-      }
-      .btn-process {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 6px;
-        padding: 9px 16px;
-        border-radius: 8px;
-        border: none;
-        background: #16a34a;
-        color: #fff;
-        font-size: 0.875rem;
-        font-weight: 600;
-        cursor: pointer;
-        transition: background 0.15s;
-      }
-      .btn-process:hover:not(:disabled) { background: #15803d; }
-      .btn-process:disabled { opacity: 0.55; cursor: not-allowed; }
-      .btn-process mat-icon { font-size: 17px; width: 17px; height: 17px; }
-
-      .btn-refuse {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 6px;
-        padding: 8px 16px;
-        border-radius: 8px;
-        border: 1.5px solid #ef4444;
-        background: #fff;
-        color: #ef4444;
-        font-size: 0.875rem;
-        font-weight: 600;
-        cursor: pointer;
-        transition: background 0.15s;
-      }
-      .btn-refuse:hover:not(:disabled) { background: #fef2f2; }
-      .btn-refuse:disabled { opacity: 0.55; cursor: not-allowed; }
-      .btn-refuse mat-icon { font-size: 17px; width: 17px; height: 17px; }
-
-      /* ── Compact card body (active / completed) ── */
-      .card-body-compact {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 14px 18px;
-        gap: 16px;
-        flex-wrap: wrap;
-      }
-      .compact-left {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        min-width: 200px;
-      }
-      .compact-center {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        flex: 1;
-      }
-      .compact-right {
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 2px;
-      }
-      .compact-meta {
-        font-size: 0.8rem;
-        color: #94a3b8;
-      }
-
-      /* ── Empty state ── */
-      .empty-state {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        padding: 56px 0;
-        text-align: center;
-      }
-      .empty-icon {
-        font-size: 52px;
-        width: 52px;
-        height: 52px;
-        color: #e2e8f0;
-        margin-bottom: 14px;
-      }
-      .empty-title {
-        font-size: 0.95rem;
-        font-weight: 600;
-        color: #94a3b8;
-        margin: 0 0 4px;
-      }
-      .empty-sub {
-        font-size: 0.82rem;
-        color: #cbd5e1;
-        margin: 0;
-      }
-    `]
+    .order-actions { display: flex; flex-direction: column; gap: 8px; min-width: 170px; justify-content: center; flex-shrink: 0; }
+    .note-input { border: 1px solid #e2e8f0; border-radius: 8px; padding: 7px 10px; font-size: 0.8rem; outline: none; }
+    .note-input:focus { border-color: #16a34a; }
+    .btn-process {
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 9px 16px; border-radius: 8px; border: none; background: #16a34a; color: #fff;
+      font-size: 0.875rem; font-weight: 600; cursor: pointer; transition: background 0.15s;
+    }
+    .btn-process:hover:not(:disabled) { background: #15803d; }
+    .btn-process:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-process mat-icon { font-size: 17px; width: 17px; height: 17px; }
+  `]
 })
 export class VendorOrdersComponent implements OnInit {
-    private orderService = inject(OrderService);
-    private authService = inject(AuthService);
-    private notification = inject(NotificationService);
-    private dialog = inject(MatDialog);
+  private readonly orderService = inject(OrderService);
+  private readonly notification = inject(NotificationService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
 
-    vendorOrders: Order[] = [];
-    isLoading = true;
-    processingId: number | null = null;
-    activeTab = 0;
-    private vendorId!: number;
+  readonly tabs = TABS;
+  readonly statusLabels = ORDER_STATUS_LABELS;
+  readonly paymentMethodLabels = PAYMENT_METHOD_LABELS;
+  readonly paymentStatusLabels = PAYMENT_STATUS_LABELS;
 
-    get pendingOrders() {
-        return this.vendorOrders.filter(o => o.status === 'pending');
-    }
+  readonly orders = signal<Order[]>([]);
+  readonly total = signal(0);
+  readonly page = signal(1);
+  readonly size = signal(20);
+  readonly status = signal<OrderStatus | null>(null);
+  readonly isLoading = signal(true);
+  readonly hasError = signal(false);
+  readonly processingId = signal<number | null>(null);
+  readonly expandedId = signal<number | null>(null);
 
-    get activeOrders() {
-        return this.vendorOrders.filter(o => o.status === 'processing' || o.status === 'shipped');
-    }
+  readonly searchControl = new FormControl(this.route.snapshot.queryParamMap.get('q') ?? '', { nonNullable: true });
+  notes: Record<number, string> = {};
 
-    get completedOrders() {
-        return this.vendorOrders.filter(o => o.status === 'delivered');
-    }
+  private readonly reload$ = new Subject<void>();
 
-    ngOnInit() {
-        this.vendorId = this.authService.currentUser()?.vendorId || 1;
-        this.loadOrders();
-    }
+  ngOnInit(): void {
+    this.reload$.pipe(
+      tap(() => {
+        this.isLoading.set(true);
+        this.hasError.set(false);
+      }),
+      switchMap(() => this.orderService.getVendorOrders({
+        page: this.page(),
+        size: this.size(),
+        status: this.status() ?? undefined,
+        q: this.searchControl.value.trim() || undefined
+      }).pipe(
+        catchError(() => {
+          this.hasError.set(true);
+          this.isLoading.set(false);
+          return EMPTY;
+        })
+      )),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe((result: Page<Order>) => {
+      this.orders.set(result.items);
+      this.total.set(result.total);
+      this.isLoading.set(false);
+    });
 
-    loadOrders() {
-        this.isLoading = true;
-        this.orderService.getOrders().subscribe({
-            next: (orders) => {
-                this.vendorOrders = orders.filter(order =>
-                    order.items.some((item: any) => item.vendorId === this.vendorId)
-                );
-                this.isLoading = false;
-            },
-            error: () => {
-                this.notification.error('Erreur lors du chargement des commandes');
-                this.isLoading = false;
-            }
-        });
-    }
+    this.searchControl.valueChanges.pipe(
+      debounceTime(300),
+      distinctUntilChanged(),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(() => {
+      this.page.set(1);
+      this.reload();
+    });
 
-    processOrder(order: Order) {
-        this.processingId = order.id;
-        this.orderService.updateOrderStatus(order.id, 'processing').subscribe({
-            next: () => {
-                this.notification.success(`Commande ${order.orderNumber} mise en traitement`);
-                order.status = 'processing';
-                this.processingId = null;
-            },
-            error: () => {
-                this.notification.error('Erreur lors de la mise à jour');
-                this.processingId = null;
-            }
-        });
-    }
+    this.reload();
+  }
 
-    refuseOrder(order: Order) {
-        this.dialog.open(RefuseOrderDialogComponent, {
-            data: { orderNumber: order.orderNumber },
-            width: '400px'
-        }).afterClosed().subscribe(confirmed => {
-            if (!confirmed) return;
-            this.processingId = order.id;
-            this.orderService.updateOrderStatus(order.id, 'cancelled').subscribe({
-                next: () => {
-                    this.notification.success(`Commande ${order.orderNumber} refusée`);
-                    this.vendorOrders = this.vendorOrders.filter(o => o.id !== order.id);
-                    this.processingId = null;
-                },
-                error: () => {
-                    this.notification.error('Erreur lors du refus');
-                    this.processingId = null;
-                }
-            });
-        });
-    }
+  reload(): void {
+    this.reload$.next();
+  }
 
-    getStatusClass(status: string): string {
-        const map: Record<string, string> = {
-            processing: 'bg-blue-100 text-blue-800',
-            shipped: 'bg-purple-100 text-purple-800',
-        };
-        return map[status] || 'bg-gray-100 text-gray-800';
-    }
+  selectTab(value: OrderStatus | ''): void {
+    this.status.set(value || null);
+    this.page.set(1);
+    this.reload();
+  }
 
-    getStatusLabel(status: string): string {
-        const map: Record<string, string> = {
-            processing: 'En traitement',
-            shipped: 'Expédiée',
-        };
-        return map[status] || status;
-    }
+  onPage(event: PageEvent): void {
+    this.page.set(event.pageIndex + 1);
+    this.size.set(event.pageSize);
+    this.reload();
+  }
+
+  nextStep(order: Order) {
+    return VENDOR_NEXT_STATUS[order.status] ?? null;
+  }
+
+  toggleHistory(id: number): void {
+    this.expandedId.set(this.expandedId() === id ? null : id);
+  }
+
+  advance(order: Order, next: OrderStatus): void {
+    this.processingId.set(order.id);
+    const note = this.notes[order.id]?.trim() || undefined;
+    this.orderService.updateOrderStatus(order.id, next, note).pipe(
+      finalize(() => this.processingId.set(null)),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(updated => {
+      // La réponse contient toutes les lignes de la commande : on conserve la vue vendeur (ses lignes uniquement).
+      this.orders.update(list => list.map(o => o.id === order.id
+        ? { ...o, status: updated.status, history: updated.history, updatedAt: updated.updatedAt,
+            paymentStatus: updated.paymentStatus, deliveryDate: updated.deliveryDate,
+            estimatedDeliveryDate: updated.estimatedDeliveryDate }
+        : o));
+      delete this.notes[order.id];
+      this.notification.success(`Commande ${order.orderNumber} : ${ORDER_STATUS_LABELS[updated.status]}`);
+    });
+  }
 }

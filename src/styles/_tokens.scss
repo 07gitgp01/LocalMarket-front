@@ -1,0 +1,147 @@
+/* ==========================================================================
+   Design tokens LocalMarket — source unique de vérité visuelle.
+
+   Inspirés de la famille de projets (Mam-buudu : système de tokens, ombres,
+   rayons, mouvement ; GFive : cartes visuelles) et ancrés dans l'identité
+   burkinabè : vert du drapeau, terre cuite du Faso Dan Fani, or de l'étoile.
+
+   Règle : les composants n'utilisent QUE ces variables (jamais de hex en dur).
+   Contraste : toute couleur de texte listée ici respecte WCAG AA (≥ 4.5:1)
+   sur --surface et --bg.
+   ========================================================================== */
+
+:root {
+    /* --- Marque ---------------------------------------------------------- */
+    --primary: #15803d;          /* 5.0:1 sur blanc — texte et fonds */
+    --primary-hover: #166534;
+    --primary-strong: #14532d;
+    --primary-soft: #dcfce7;
+    --primary-tint: #f0fdf4;
+    --primary-border: #bbf7d0;
+    --on-primary: #ffffff;
+
+    --accent: #c2410c;           /* terre cuite — 5.2:1 sur blanc */
+    --accent-hover: #9a3412;
+    --accent-soft: #ffedd5;
+    --accent-tint: #fff7ed;
+    --on-accent: #ffffff;
+
+    --gold: #d97706;             /* étoiles de notation, badges « coup de cœur » */
+    --gold-soft: #fef3c7;
+
+    /* --- Neutres (légèrement chauds) ------------------------------------ */
+    --bg: #fafaf7;
+    --surface: #ffffff;
+    --surface-muted: #f4f4f0;
+    --surface-sunken: #ecece6;
+    --border: #e4e4dd;
+    --border-strong: #cfcfc6;
+
+    --text: #16181d;             /* 17:1 */
+    --text-secondary: #474b53;   /* 8.6:1 */
+    --text-muted: #62666e;       /* 5.9:1 — plus clair interdit pour du texte */
+    --text-inverse: #ffffff;
+
+    /* --- Sémantique ------------------------------------------------------ */
+    --success: #047857;
+    --success-soft: #d1fae5;
+    --warning: #b45309;
+    --warning-soft: #fef3c7;
+    --danger: #b91c1c;
+    --danger-soft: #fee2e2;
+    --info: #1d4ed8;
+    --info-soft: #dbeafe;
+
+    /* Statuts de commande (texte / fond) */
+    --status-pending: #92400e;
+    --status-pending-bg: #fef3c7;
+    --status-confirmed: #1e40af;
+    --status-confirmed-bg: #dbeafe;
+    --status-processing: #5b21b6;
+    --status-processing-bg: #ede9fe;
+    --status-shipped: #0e7490;
+    --status-shipped-bg: #cffafe;
+    --status-delivered: #166534;
+    --status-delivered-bg: #dcfce7;
+    --status-cancelled: #991b1b;
+    --status-cancelled-bg: #fee2e2;
+    --status-refunded: #3f3f46;
+    --status-refunded-bg: #f4f4f5;
+
+    /* --- Typographie ----------------------------------------------------- */
+    --font-heading: 'Poppins', 'Inter', system-ui, sans-serif;
+    --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+    --text-xs: 0.75rem;      /* 12 */
+    --text-sm: 0.875rem;     /* 14 */
+    --text-base: 1rem;       /* 16 — lisible sur mobile, évite le zoom iOS */
+    --text-lg: 1.125rem;     /* 18 */
+    --text-xl: 1.25rem;      /* 20 */
+    --text-2xl: 1.5rem;      /* 24 */
+    --text-3xl: clamp(1.75rem, 1.4rem + 1.4vw, 2.25rem);
+    --text-4xl: clamp(2rem, 1.5rem + 2.4vw, 3rem);
+
+    --leading-tight: 1.2;
+    --leading-normal: 1.55;
+
+    /* --- Espacements (grille de 4 px) ------------------------------------ */
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.25rem;
+    --space-6: 1.5rem;
+    --space-8: 2rem;
+    --space-10: 2.5rem;
+    --space-12: 3rem;
+    --space-16: 4rem;
+    --gutter: clamp(1rem, 0.6rem + 1.6vw, 2rem);
+    --container: 1240px;
+
+    /* --- Rayons ---------------------------------------------------------- */
+    --radius-xs: 4px;
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --radius-xl: 20px;
+    --radius-2xl: 28px;
+    --radius-full: 9999px;
+
+    /* --- Ombres ---------------------------------------------------------- */
+    --shadow-xs: 0 1px 2px rgb(22 24 29 / 0.05);
+    --shadow-sm: 0 1px 4px rgb(22 24 29 / 0.07), 0 1px 2px rgb(22 24 29 / 0.05);
+    --shadow-md: 0 4px 12px rgb(22 24 29 / 0.08), 0 1px 3px rgb(22 24 29 / 0.04);
+    --shadow-lg: 0 8px 24px rgb(22 24 29 / 0.1), 0 2px 6px rgb(22 24 29 / 0.04);
+    --shadow-xl: 0 20px 48px rgb(22 24 29 / 0.14);
+    --focus-ring: 0 0 0 3px rgb(21 128 61 / 0.35);
+
+    /* --- Mouvement ------------------------------------------------------- */
+    --dur-fast: 120ms;
+    --dur: 200ms;
+    --dur-slow: 350ms;
+    --dur-enter: 480ms;
+    --ease: cubic-bezier(0.2, 0, 0, 1);          /* standard, décélération douce */
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+    /* --- Couches --------------------------------------------------------- */
+    --z-sticky: 100;
+    --z-drawer: 900;
+    --z-overlay: 950;
+    --z-modal: 1000;
+    --z-toast: 1100;
+
+    /* --- Gabarits -------------------------------------------------------- */
+    --header-height: 64px;
+    --bottom-nav-height: 64px;
+    --tap-target: 44px;
+
+    /* --- Compatibilité : anciens noms encore référencés ----------------- */
+    --primary-light: #22c55e;
+    --primary-dark: var(--primary-hover);
+    --secondary: var(--gold);
+    --bg-body: var(--bg);
+    --bg-card: var(--surface);
+    --text-main: var(--text);
+    --shadow-card: var(--shadow-md);
+}

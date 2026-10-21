@@ -40,14 +40,18 @@ export const routes: Routes = [
                 loadComponent: () => import('./modules/regions/regions.component').then(m => m.RegionsComponent)
             },
             {
-                path: 'vendors', // Liste publique des vendeurs
-                loadComponent: () => import('./modules/vendors/list/list.component').then(m => m.VendorListComponent)
+                path: 'vendors', // Annuaire public des boutiques
+                loadComponent: () => import('./modules/vendors/list/list.component').then(m => m.VendorDirectoryComponent)
+            },
+            {
+                path: 'vendors/:id',
+                loadComponent: () => import('./modules/vendors/shop/vendor-shop.component').then(m => m.VendorShopComponent)
             },
             // Routes protégées (User)
             {
                 path: 'profile',
                 canActivate: [authGuard],
-                loadComponent: () => import('./modules/profile/profile.component').then(m => m.ProfileComponent)
+                loadChildren: () => import('./modules/profile/profile.routes').then(m => m.PROFILE_ROUTES)
             },
             {
                 path: 'orders',
@@ -86,10 +90,6 @@ export const routes: Routes = [
             {
                 path: 'forgot-password',
                 loadComponent: () => import('./modules/auth/forgot-password/forgot-password.component').then(m => m.ForgotPasswordComponent)
-            },
-            {
-                path: 'verify-email',
-                loadComponent: () => import('./modules/auth/verify-email/verify-email.component').then(m => m.VerifyEmailComponent)
             },
             { path: '', redirectTo: 'login', pathMatch: 'full' }
         ]

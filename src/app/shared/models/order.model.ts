@@ -1,11 +1,8 @@
-import { Address } from './user.model';
-import { Product } from './product.model';
+import { PageQuery } from './common.model';
 
-/**
- * Statuts de commande
- */
 export enum OrderStatus {
     PENDING = 'pending',
+    CONFIRMED = 'confirmed',
     PROCESSING = 'processing',
     SHIPPED = 'shipped',
     DELIVERED = 'delivered',
@@ -13,78 +10,158 @@ export enum OrderStatus {
     REFUNDED = 'refunded'
 }
 
-/**
- * Méthodes de paiement
- */
 export enum PaymentMethod {
     ORANGE_MONEY = 'orange_money',
+    MOOV_MONEY = 'moov_money',
     WAVE = 'wave',
     CASH_ON_DELIVERY = 'cash_on_delivery',
     CARD = 'card'
 }
 
-/**
- * Statuts de paiement
- */
-export enum PaymentStatus {
-    PENDING = 'pending',
-    PAID = 'paid',
-    FAILED = 'failed',
-    REFUNDED = 'refunded'
+export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'refunded';
+export type DeliveryMethod = 'standard' | 'express' | 'pickup';
+
+export interface ShippingAddress {
+    fullName: string;
+    phone: string;
+    street: string;
+    city: string;
+    region: string;
+    postalCode?: string;
+    country?: string;
+    instructions?: string | null;
 }
 
-/**
- * Article de commande (instantané au moment de l'achat)
- */
 export interface OrderItem {
+    id: number;
     productId: number;
-    name: string;
-    productName: string; // Alias for name for consistency
-    quantity: number;
-    price: number; // Prix unitaire au moment de l'achat
-    total: number;
     vendorId: number;
-    image?: string;
-    // Optionnel: lien vers le produit actuel
-    product?: Product;
+    name: string;
+    productName: string;
+    unit: string;
+    image: string | null;
+    price: number;
+    quantity: number;
+    total: number;
 }
 
-/**
- * Interface représentant une commande
- */
+export interface OrderStatusEvent {
+    status: OrderStatus;
+    note: string | null;
+    createdAt: string;
+}
+
 export interface Order {
     id: number;
+    orderNumber: string;
     userId: number;
-    orderNumber: string; // Ex: ORD-2024-001
-    status: string; // 'pending' | 'processing' | 'shipped' | 'delivered' | 'cancelled'
-    items: OrderItem[];
+    status: OrderStatus;
+    paymentMethod: PaymentMethod;
+    paymentStatus: PaymentStatus;
+    transactionId: string | null;
+    deliveryMethod: DeliveryMethod;
     subtotal: number;
     shippingCost: number;
     tax: number;
     discount: number;
     total: number;
-
-    paymentMethod: string; // 'cash' | 'mobile_money' | 'card' | 'bank_transfer'
-    paymentStatus: string; // 'pending' | 'paid' | 'failed'
-    transactionId?: string;
-
-    shippingAddress?: Address;
-    billingAddress?: Address;
-
-    notes?: string;
-    estimatedDeliveryDate?: string;
-    deliveryDate?: string;
-
+    shippingAddress: ShippingAddress;
+    notes: string | null;
+    estimatedDeliveryDate: string | null;
+    deliveryDate: string | null;
+    cancelledAt: string | null;
+    cancelReason: string | null;
+    items: OrderItem[];
+    history: OrderStatusEvent[];
     createdAt: string;
-    updatedAt?: string;
+    updatedAt: string | null;
+    /** Présent pour les vues vendeur et admin */
+    customer: { id: number; firstName: string; lastName: string; email: string; phone: string } | null;
+    /** Vue vendeur : total de ses seules lignes */
+    vendorSubtotal: number | null;
 }
 
-/**
- * Données nécessaires au checkout
- */
-export interface CheckoutData {
-    items: Array<{ productId: number, quantity: number }>;
-    shippingAddress: Address;
+export interface CheckoutRequest {
+    items: { productId: number; quantity: number }[];
+    shippingAddress: ShippingAddress;
     paymentMethod: PaymentMethod;
+    deliveryMethod: DeliveryMethod;
     notes?: string;
 }
+
+export interface ShippingQuote {
+    shippingCost: number;
+    freeShippingThreshold: number;
+    estimatedDays: number;
+}
+
+export interface OrderFilters extends PageQuery {
+    status?: string;
+    q?: string;
+}
+
+// --- Paiements ---------------------------------------------------------------
+export interface PaymentMethodInfo {
+    code: PaymentMethod;
+    label: string;
+    kind: 'mobile_money' | 'cash' | 'card';
+    requiresPhone: boolean;
+    requiresOtp: boolean;
+    enabled: boolean;
+    description: string;
+}
+
+export type PaymentState = 'pending' | 'awaiting_confirmation' | 'succeeded' | 'failed' | 'refunded' | 'cancelled';
+
+export interface Payment {
+    id: number;
+    reference: string;
+    orderId: number;
+    method: PaymentMethod;
+    amount: number;
+    currency: string;
+    status: PaymentState;
+    phoneNumber: string | null;
+    providerReference: string | null;
+    failureReason: string | null;
+    completedAt: string | null;
+    createdAt: string;
+    requiresOtp: boolean;
+    instructions: string | null;
+    redirectUrl: string | null;
+}
+
+// --- Libellés partagés -------------------------------------------------------
+export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
+    pending: 'En attente',
+    confirmed: 'Confirmée',
+    processing: 'En préparation',
+    shipped: 'Expédiée',
+    delivered: 'Livrée',
+    cancelled: 'Annulée',
+    refunded: 'Remboursée'
+};
+
+/** Étapes affichées dans le suivi de commande */
+export const ORDER_TRACKING_STEPS: OrderStatus[] = [
+    OrderStatus.PENDING,
+    OrderStatus.CONFIRMED,
+    OrderStatus.PROCESSING,
+    OrderStatus.SHIPPED,
+    OrderStatus.DELIVERED
+];
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+    orange_money: 'Orange Money',
+    moov_money: 'Moov Money',
+    wave: 'Wave',
+    cash_on_delivery: 'Paiement à la livraison',
+    card: 'Carte bancaire'
+};
+
+export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
+    pending: 'En attente',
+    paid: 'Payé',
+    failed: 'Échoué',
+    refunded: 'Remboursé'
+};

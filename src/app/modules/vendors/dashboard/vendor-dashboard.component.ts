@@ -1,30 +1,48 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
-import { RouterLink, RouterLinkActive, RouterOutlet, Router } from '@angular/router';
+import { RouterLink, RouterLinkActive, RouterOutlet, Router, NavigationEnd } from '@angular/router';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { EMPTY, filter, map, startWith, switchMap } from 'rxjs';
 
 import { AuthService } from '@core/services/auth.service';
 import { OrderService } from '@core/services/order.service';
+import { OrderStatus } from '@shared/models/order.model';
+import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
+import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
+import { VendorShopStore } from './vendor-shop.store';
+import { VendorApplyComponent } from './onboarding/vendor-apply.component';
+
+const PAGE_TITLES: { segment: string; title: string }[] = [
+  { segment: '/analytics', title: 'Statistiques' },
+  { segment: '/products/new', title: 'Nouveau produit' },
+  { segment: '/edit', title: 'Modifier le produit' },
+  { segment: '/products', title: 'Mes Produits' },
+  { segment: '/orders', title: 'Commandes' },
+  { segment: '/profile', title: 'Ma Boutique' },
+  { segment: '/support', title: 'Aide & Support' },
+];
 
 @Component({
   selector: 'app-vendor-dashboard',
   standalone: true,
   imports: [
     CommonModule, RouterLink, RouterLinkActive, RouterOutlet,
-    MatIconModule, MatButtonModule, MatMenuModule, MatDividerModule, MatTooltipModule
+    MatIconModule, MatButtonModule, MatMenuModule, MatDividerModule, MatTooltipModule,
+    LoadingSpinnerComponent, ErrorStateComponent, VendorApplyComponent
   ],
   template: `
     <div class="shell">
 
       <!-- Mobile overlay -->
-      <div class="overlay" *ngIf="sidebarOpen" (click)="sidebarOpen = false"></div>
+      <button type="button" class="overlay" *ngIf="sidebarOpen()" (click)="sidebarOpen.set(false)" aria-label="Fermer le menu"></button>
 
       <!-- ─── Sidebar ─────────────────────────────────────────── -->
-      <aside class="sidebar" [class.open]="sidebarOpen">
+      <aside class="sidebar" [class.open]="sidebarOpen()">
 
         <!-- Logo -->
         <div class="sb-logo">
@@ -33,17 +51,21 @@ import { OrderService } from '@core/services/order.service';
           </div>
           <div>
             <div class="sb-brand">LocalMarket</div>
-            <div class="sb-subtitle">Espace Vendeur</div>
+            <div class="sb-subtitle">{{ vendor()?.shopName || 'Espace Vendeur' }}</div>
           </div>
         </div>
 
         <!-- Nav -->
-        <nav class="sb-nav">
+        <nav class="sb-nav" aria-label="Espace vendeur" (click)="sidebarOpen.set(false)">
           <div class="sb-section">
             <span class="sb-section-label">APERÇU</span>
-            <a routerLink="./analytics" routerLinkActive="active" [routerLinkActiveOptions]="{exact:false}" class="sb-link">
+            <a routerLink="./" routerLinkActive="active" [routerLinkActiveOptions]="{exact:true}" class="sb-link">
               <span class="sb-link-icon"><mat-icon>grid_view</mat-icon></span>
               <span>Tableau de bord</span>
+            </a>
+            <a routerLink="./analytics" routerLinkActive="active" class="sb-link">
+              <span class="sb-link-icon"><mat-icon>insights</mat-icon></span>
+              <span>Statistiques</span>
             </a>
           </div>
 
@@ -56,7 +78,7 @@ import { OrderService } from '@core/services/order.service';
             <a routerLink="./orders" routerLinkActive="active" class="sb-link">
               <span class="sb-link-icon"><mat-icon>shopping_bag</mat-icon></span>
               <span class="sb-link-grow">Commandes</span>
-              <span class="sb-pill" *ngIf="pendingOrders > 0">{{ pendingOrders }}</span>
+              <span class="sb-pill" *ngIf="pendingOrders() > 0" [attr.aria-label]="pendingOrders() + ' commande(s) en attente'">{{ pendingOrders() }}</span>
             </a>
           </div>
 
@@ -75,14 +97,14 @@ import { OrderService } from '@core/services/order.service';
 
         <!-- User card (bottom) -->
         <div class="sb-user">
-          <div class="sb-avatar">{{ initials }}</div>
+          <div class="sb-avatar">{{ initials() }}</div>
           <div class="sb-user-info">
             <span class="sb-user-name">{{ user()?.firstName }} {{ user()?.lastName }}</span>
-            <span class="sb-user-badge">
-              <span class="sb-dot"></span>Vendeur vérifié
+            <span class="sb-user-badge" *ngIf="vendor() as v">
+              <span class="sb-dot"></span>{{ statusBadge() }}
             </span>
           </div>
-          <button mat-icon-button class="sb-logout" (click)="logout()" matTooltip="Déconnexion" matTooltipPosition="right">
+          <button mat-icon-button class="sb-logout" (click)="logout()" matTooltip="Déconnexion" matTooltipPosition="right" aria-label="Déconnexion">
             <mat-icon>logout</mat-icon>
           </button>
         </div>
@@ -94,32 +116,33 @@ import { OrderService } from '@core/services/order.service';
         <!-- Header -->
         <header class="topbar">
           <div class="topbar-left">
-            <button class="hamburger" (click)="sidebarOpen = !sidebarOpen">
-              <mat-icon>{{ sidebarOpen ? 'close' : 'menu' }}</mat-icon>
+            <button type="button" class="hamburger" (click)="sidebarOpen.set(!sidebarOpen())"
+              [attr.aria-label]="sidebarOpen() ? 'Fermer le menu' : 'Ouvrir le menu'" [attr.aria-expanded]="sidebarOpen()">
+              <mat-icon>{{ sidebarOpen() ? 'close' : 'menu' }}</mat-icon>
             </button>
             <div>
-              <h1 class="topbar-title">{{ getPageTitle() }}</h1>
+              <h1 class="topbar-title">{{ pageTitle() }}</h1>
               <p class="topbar-date">{{ currentDate }}</p>
             </div>
           </div>
 
           <div class="topbar-right">
             <!-- Notifications -->
-            <button mat-icon-button class="topbar-icon-btn" [matMenuTriggerFor]="notifMenu">
+            <button mat-icon-button class="topbar-icon-btn" [matMenuTriggerFor]="notifMenu" aria-label="Notifications">
               <mat-icon>notifications_none</mat-icon>
-              <span class="notif-dot" *ngIf="pendingOrders > 0"></span>
+              <span class="notif-dot" *ngIf="pendingOrders() > 0"></span>
             </button>
             <mat-menu #notifMenu="matMenu" class="notif-menu">
               <div class="notif-panel">
                 <div class="notif-header">Notifications</div>
-                <div class="notif-item" *ngIf="pendingOrders > 0">
+                <a class="notif-item" *ngIf="pendingOrders() > 0" routerLink="./orders">
                   <div class="notif-icon orange"><mat-icon>shopping_bag</mat-icon></div>
                   <div>
-                    <p class="notif-text">{{ pendingOrders }} commande(s) en attente</p>
-                    <p class="notif-time">Maintenant</p>
+                    <p class="notif-text">{{ pendingOrders() }} commande(s) en attente</p>
+                    <p class="notif-time">À confirmer</p>
                   </div>
-                </div>
-                <div class="notif-empty" *ngIf="pendingOrders === 0">
+                </a>
+                <div class="notif-empty" *ngIf="pendingOrders() === 0">
                   <mat-icon>check_circle</mat-icon>
                   <span>Tout est à jour</span>
                 </div>
@@ -127,8 +150,8 @@ import { OrderService } from '@core/services/order.service';
             </mat-menu>
 
             <!-- User menu -->
-            <button mat-button class="topbar-user" [matMenuTriggerFor]="userMenu">
-              <div class="topbar-avatar">{{ initials }}</div>
+            <button mat-button class="topbar-user" [matMenuTriggerFor]="userMenu" aria-label="Menu utilisateur">
+              <div class="topbar-avatar">{{ initials() }}</div>
               <span class="topbar-name">{{ user()?.firstName }}</span>
               <mat-icon class="topbar-chevron">expand_more</mat-icon>
             </button>
@@ -149,7 +172,48 @@ import { OrderService } from '@core/services/order.service';
 
         <!-- Page content -->
         <div class="content">
-          <router-outlet></router-outlet>
+          @switch (shop.state()) {
+            @case ('loading') {
+              <app-loading-spinner message="Chargement de votre boutique…"></app-loading-spinner>
+            }
+            @case ('error') {
+              <app-error-state title="Impossible de charger votre boutique"
+                [message]="shop.errorMessage() || undefined" (retry)="reload()"></app-error-state>
+            }
+            @case ('none') {
+              <app-vendor-apply></app-vendor-apply>
+            }
+            @default {
+              @if (vendor(); as v) {
+                @if (v.status === 'pending') {
+                  <div class="status-banner pending" role="status">
+                    <mat-icon>hourglass_top</mat-icon>
+                    <div>
+                      <strong>Boutique en attente de validation par l'équipe LocalMarket</strong>
+                      <p>Vous pouvez déjà préparer votre catalogue ; vos produits seront visibles dès l'approbation.</p>
+                    </div>
+                  </div>
+                } @else if (v.status === 'rejected') {
+                  <div class="status-banner danger" role="alert">
+                    <mat-icon>block</mat-icon>
+                    <div>
+                      <strong>Votre demande de boutique a été refusée</strong>
+                      <p>Motif : {{ v.rejectionReason || 'non précisé' }}</p>
+                    </div>
+                  </div>
+                } @else if (v.status === 'suspended') {
+                  <div class="status-banner danger" role="alert">
+                    <mat-icon>pause_circle</mat-icon>
+                    <div>
+                      <strong>Votre boutique est suspendue</strong>
+                      <p>Motif : {{ v.suspensionReason || 'non précisé' }}</p>
+                    </div>
+                  </div>
+                }
+              }
+              <router-outlet></router-outlet>
+            }
+          }
         </div>
       </div>
     </div>
@@ -333,46 +397,91 @@ import { OrderService } from '@core/services/order.service';
       .topbar-name { display: none; }
       .content { padding: 16px; }
     }
+
+    /* Overlay (bouton plein écran) */
+    button.overlay { border: none; padding: 0; margin: 0; cursor: pointer; }
+    a.notif-item { text-decoration: none; }
+
+    /* Bandeau de statut de la boutique */
+    .status-banner {
+      display: flex; align-items: flex-start; gap: 12px;
+      padding: 14px 16px; border-radius: 12px; margin-bottom: 20px;
+      border: 1px solid var(--border);
+    }
+    .status-banner mat-icon { flex-shrink: 0; }
+    .status-banner strong { font-size: 0.88rem; }
+    .status-banner p { font-size: 0.78rem; margin: 2px 0 0; }
+    .status-banner.pending { background: var(--warning-soft); color: var(--warning); }
+    .status-banner.danger  { background: var(--danger-soft); color: var(--danger); }
+    .status-banner.pending strong, .status-banner.danger strong { color: var(--text); }
+    .status-banner p { color: var(--text-secondary); }
   `]
 })
 export class VendorDashboardComponent implements OnInit {
-  private authService = inject(AuthService);
-  private orderService = inject(OrderService);
-  private router = inject(Router);
+  private readonly authService = inject(AuthService);
+  private readonly orderService = inject(OrderService);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
+  readonly shop = inject(VendorShopStore);
 
-  user = this.authService.currentUser;
-  pendingOrders = 0;
-  sidebarOpen = false;
+  readonly user = this.authService.currentUser;
+  readonly vendor = this.shop.vendor;
+  readonly pendingOrders = signal(0);
+  readonly sidebarOpen = signal(false);
 
   readonly currentDate = new Date().toLocaleDateString('fr-FR', {
     weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
   });
 
-  get initials(): string {
+  private readonly currentUrl = signal(this.router.url);
+
+  readonly pageTitle = computed(() => {
+    const url = this.currentUrl().split('?')[0];
+    return PAGE_TITLES.find(t => url.includes(t.segment))?.title ?? 'Tableau de bord';
+  });
+
+  readonly initials = computed(() => {
     const u = this.user();
     if (!u) return 'V';
     return (`${u.firstName?.[0] || ''}${u.lastName?.[0] || ''}`).toUpperCase() || 'V';
+  });
+
+  readonly statusBadge = computed(() => {
+    const v = this.vendor();
+    if (!v) return '';
+    switch (v.status) {
+      case 'active': return v.verified ? 'Vendeur vérifié' : 'Boutique active';
+      case 'pending': return 'En attente de validation';
+      case 'rejected': return 'Demande refusée';
+      case 'suspended': return 'Boutique suspendue';
+    }
+  });
+
+  ngOnInit(): void {
+    this.reload();
+
+    // Titre de page + compteur de commandes en attente rafraîchi à chaque navigation.
+    this.router.events.pipe(
+      filter((e): e is NavigationEnd => e instanceof NavigationEnd),
+      map(e => e.urlAfterRedirects),
+      startWith(this.router.url),
+      switchMap(url => {
+        this.currentUrl.set(url);
+        if (this.shop.state() !== 'ready') return EMPTY;
+        return this.orderService.getVendorOrders({ status: OrderStatus.PENDING, page: 1, size: 1 });
+      }),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(page => this.pendingOrders.set(page.total));
   }
 
-  ngOnInit() {
-    const vendorId = this.user()?.vendorId || 1;
-    this.orderService.getOrders().subscribe(orders => {
-      this.pendingOrders = orders.filter(o =>
-        o.status === 'pending' &&
-        o.items.some((item: any) => item.vendorId === vendorId)
-      ).length;
-    });
+  reload(): void {
+    this.shop.load().pipe(
+      switchMap(vendor => vendor
+        ? this.orderService.getVendorOrders({ status: OrderStatus.PENDING, page: 1, size: 1 })
+        : EMPTY),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(page => this.pendingOrders.set(page.total));
   }
 
-  getPageTitle(): string {
-    const url = this.router.url;
-    if (url.includes('analytics')) return 'Tableau de bord';
-    if (url.includes('products')) return 'Mes Produits';
-    if (url.includes('orders')) return 'Commandes';
-    if (url.includes('profile')) return 'Ma Boutique';
-    if (url.includes('support')) return 'Aide & Support';
-    return 'Tableau de bord';
-  }
-
-  logout() { this.authService.logout(); }
+  logout(): void { this.authService.logout(); }
 }

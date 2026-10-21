@@ -1,28 +1,33 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { FormsModule } from '@angular/forms';
+import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { Subject, catchError, debounceTime, distinctUntilChanged, forkJoin, map, of, startWith, switchMap } from 'rxjs';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatSelectModule } from '@angular/material/select';
 
 import { OrderService } from '@core/services/order.service';
-import { AuthService } from '@core/services/auth.service';
-import { Order } from '@shared/models/order.model';
+import {
+    ORDER_STATUS_LABELS,
+    Order,
+    OrderStatus,
+    PAYMENT_METHOD_LABELS,
+    PAYMENT_STATUS_LABELS
+} from '@shared/models/order.model';
+import { Page } from '@shared/models/common.model';
 import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
 import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
+import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 
 @Component({
     selector: 'app-order-list',
     standalone: true,
     imports: [
-        CommonModule, RouterLink, FormsModule,
+        CommonModule, RouterLink, ReactiveFormsModule,
         MatPaginatorModule, MatButtonModule, MatIconModule,
-        MatProgressSpinnerModule, MatFormFieldModule, MatSelectModule,
-        LoadingSpinnerComponent, EmptyStateComponent
+        LoadingSpinnerComponent, EmptyStateComponent, ErrorStateComponent
     ],
     template: `
 <div class="ol-page">
@@ -34,17 +39,17 @@ import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.
         <h1 class="ol-hero-title">Mes Commandes</h1>
         <p class="ol-hero-sub">Suivez l'état de vos achats et votre historique</p>
       </div>
-      <div class="ol-stats">
+      <div class="ol-stats" *ngIf="stats() as st">
         <div class="ol-stat">
-          <div class="ol-stat-val">{{ orders.length }}</div>
+          <div class="ol-stat-val">{{ st.total }}</div>
           <div class="ol-stat-lbl">Total</div>
         </div>
         <div class="ol-stat ol-stat--grn">
-          <div class="ol-stat-val">{{ getStatusCount('delivered') }}</div>
+          <div class="ol-stat-val">{{ st.delivered }}</div>
           <div class="ol-stat-lbl">Livrées</div>
         </div>
         <div class="ol-stat ol-stat--amb">
-          <div class="ol-stat-val">{{ getStatusCount('pending') + getStatusCount('processing') }}</div>
+          <div class="ol-stat-val">{{ st.inProgress }}</div>
           <div class="ol-stat-lbl">En cours</div>
         </div>
       </div>
@@ -52,66 +57,65 @@ import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.
   </div>
 
   <div class="ol-body">
-    <app-loading-spinner *ngIf="isLoading" [fullscreen]="false" message="Chargement de vos commandes..."></app-loading-spinner>
+    <!-- FILTERS -->
+    <div class="ol-filters">
+      <div class="ol-filter-top">
+        <label class="ol-search">
+          <mat-icon aria-hidden="true">search</mat-icon>
+          <input class="ol-search-input" type="search" [formControl]="search" placeholder="Rechercher par n° de commande..."
+                 aria-label="Rechercher par numéro de commande">
+        </label>
+      </div>
 
-    <app-empty-state
-      *ngIf="!isLoading && orders.length === 0"
-      icon="shopping_bag"
-      title="Aucune commande"
-      description="Vous n'avez pas encore passé de commande. Découvrez nos produits locaux!"
-      actionText="Découvrir les produits"
-      actionRoute="/products">
-    </app-empty-state>
+      <div class="ol-chips" role="group" aria-label="Filtrer par statut">
+        <button type="button" class="ol-chip" [class.ol-chip--sel]="status() === ''" [attr.aria-pressed]="status() === ''" (click)="filterByStatus('')">Toutes</button>
+        <button type="button" *ngFor="let st of statusFilters" class="ol-chip" [ngClass]="'ol-chip--' + st"
+                [class.ol-chip--sel]="status() === st" [attr.aria-pressed]="status() === st" (click)="filterByStatus(st)">
+          {{ statusLabels[st] }}
+        </button>
+      </div>
+    </div>
 
-    <div *ngIf="!isLoading && orders.length > 0">
+    <app-loading-spinner *ngIf="loading()" message="Chargement de vos commandes..."></app-loading-spinner>
 
-      <!-- FILTERS -->
-      <div class="ol-filters">
-        <div class="ol-filter-top">
-          <div class="ol-search">
-            <mat-icon>search</mat-icon>
-            <input class="ol-search-input" [(ngModel)]="searchTerm" (ngModelChange)="applyFilters()" placeholder="Rechercher par n° commande ou produit...">
-          </div>
-          <mat-form-field appearance="outline" class="ol-sort">
-            <mat-label>Trier par</mat-label>
-            <mat-select [(value)]="sortBy" (selectionChange)="applySort()">
-              <mat-option value="date-desc">Plus récentes</mat-option>
-              <mat-option value="date-asc">Plus anciennes</mat-option>
-              <mat-option value="total-desc">Montant ↓</mat-option>
-              <mat-option value="total-asc">Montant ↑</mat-option>
-            </mat-select>
-          </mat-form-field>
-        </div>
+    <app-error-state *ngIf="!loading() && error()" (retry)="reload()"></app-error-state>
 
-        <div class="ol-chips">
-          <button class="ol-chip" [class.ol-chip--sel]="selectedStatus === 'all'" (click)="filterByStatus('all')">Toutes ({{ getStatusCount('all') }})</button>
-          <button class="ol-chip ol-chip--pend" [class.ol-chip--sel]="selectedStatus === 'pending'" (click)="filterByStatus('pending')">En attente ({{ getStatusCount('pending') }})</button>
-          <button class="ol-chip ol-chip--proc" [class.ol-chip--sel]="selectedStatus === 'processing'" (click)="filterByStatus('processing')">En traitement ({{ getStatusCount('processing') }})</button>
-          <button class="ol-chip ol-chip--ship" [class.ol-chip--sel]="selectedStatus === 'shipped'" (click)="filterByStatus('shipped')">Expédiées ({{ getStatusCount('shipped') }})</button>
-          <button class="ol-chip ol-chip--delv" [class.ol-chip--sel]="selectedStatus === 'delivered'" (click)="filterByStatus('delivered')">Livrées ({{ getStatusCount('delivered') }})</button>
-          <button class="ol-chip ol-chip--canc" [class.ol-chip--sel]="selectedStatus === 'cancelled'" (click)="filterByStatus('cancelled')">Annulées ({{ getStatusCount('cancelled') }})</button>
-        </div>
+    <ng-container *ngIf="!loading() && !error() && page() as result">
+      <app-empty-state
+        *ngIf="result.total === 0 && !hasFilters()"
+        icon="shopping_bag"
+        title="Aucune commande"
+        description="Vous n'avez pas encore passé de commande. Découvrez nos produits locaux !"
+        actionLabel="Découvrir les produits"
+        actionRoute="/products">
+      </app-empty-state>
+
+      <div *ngIf="result.total === 0 && hasFilters()" class="ol-empty">
+        <mat-icon>search_off</mat-icon>
+        <p>Aucune commande ne correspond à vos critères.</p>
+        <button type="button" class="ol-reset-btn" (click)="resetFilters()">Réinitialiser les filtres</button>
       </div>
 
       <!-- ORDER CARDS -->
-      <div class="ol-list">
-        <div *ngFor="let order of paginatedOrders" class="ol-card" [class]="'ol-card--' + order.status" [routerLink]="['/orders', order.id]">
+      <div class="ol-list" *ngIf="result.items.length">
+        <a *ngFor="let order of result.items; trackBy: trackById" class="ol-card" [ngClass]="'ol-card--' + order.status" [routerLink]="['/orders', order.id]"
+           [attr.aria-label]="'Commande ' + order.orderNumber">
           <div class="ol-card-body">
             <div class="ol-card-top">
               <div class="ol-card-id">
                 <span class="ol-order-num">{{ order.orderNumber }}</span>
-                <span class="ol-status-pill" [ngClass]="getStatusClass(order.status)">{{ getStatusLabel(order.status) }}</span>
+                <span class="ol-status-pill" [ngClass]="'st-' + order.status">{{ statusLabels[order.status] }}</span>
               </div>
               <div class="ol-card-date">
-                <mat-icon>calendar_today</mat-icon>
+                <mat-icon aria-hidden="true">calendar_today</mat-icon>
                 {{ order.createdAt | date:'dd/MM/yyyy à HH:mm' }}
               </div>
             </div>
 
             <div class="ol-items-row">
               <div *ngFor="let item of order.items.slice(0, 3)" class="ol-preview">
-                <img *ngIf="item.product?.images?.[0]" [src]="item.product!.images![0]" [alt]="item.name" class="ol-preview-img">
-                <div *ngIf="!item.product?.images?.[0]" class="ol-preview-ph"><mat-icon>inventory_2</mat-icon></div>
+                <img *ngIf="item.image" [src]="item.image" [alt]="item.name" class="ol-preview-img">
+                <div *ngIf="!item.image" class="ol-preview-ph"><mat-icon aria-hidden="true">inventory_2</mat-icon></div>
                 <div class="ol-preview-info">
                   <div class="ol-preview-name">{{ item.name }}</div>
                   <div class="ol-preview-qty">×{{ item.quantity }}</div>
@@ -124,14 +128,20 @@ import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.
 
             <div class="ol-card-meta">
               <div class="ol-meta-item">
-                <mat-icon>payment</mat-icon>
-                {{ getPaymentMethodLabel(order.paymentMethod) }}
-                <span class="ol-pay-st" [ngClass]="getPaymentStatusClass(order.paymentStatus)">{{ getPaymentStatusLabel(order.paymentStatus) }}</span>
+                <mat-icon aria-hidden="true">payment</mat-icon>
+                {{ paymentMethodLabels[order.paymentMethod] }}
+                <span class="ol-pay-st" [ngClass]="'pay-' + order.paymentStatus">{{ paymentStatusLabels[order.paymentStatus] }}</span>
               </div>
-              <div class="ol-meta-item" *ngIf="order.deliveryDate">
-                <mat-icon>local_shipping</mat-icon>
-                Livraison : {{ order.deliveryDate | date:'dd/MM/yyyy' }}
+              <div class="ol-meta-item" *ngIf="order.deliveryDate; else estimated">
+                <mat-icon aria-hidden="true">local_shipping</mat-icon>
+                Livrée le {{ order.deliveryDate | date:'dd/MM/yyyy' }}
               </div>
+              <ng-template #estimated>
+                <div class="ol-meta-item" *ngIf="order.estimatedDeliveryDate && order.status !== 'cancelled'">
+                  <mat-icon aria-hidden="true">local_shipping</mat-icon>
+                  Livraison estimée : {{ order.estimatedDeliveryDate | date:'dd/MM/yyyy' }}
+                </div>
+              </ng-template>
             </div>
           </div>
 
@@ -141,26 +151,22 @@ import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.
               <div class="ol-total-val">{{ order.total | number:'1.0-0' }} FCFA</div>
               <div class="ol-total-sub">{{ order.items.length }} article(s)</div>
             </div>
-            <div class="ol-card-arrow"><mat-icon>east</mat-icon></div>
+            <div class="ol-card-arrow" aria-hidden="true"><mat-icon>east</mat-icon></div>
           </div>
-        </div>
-      </div>
-
-      <div *ngIf="filteredOrders.length === 0" class="ol-empty">
-        <mat-icon>search_off</mat-icon>
-        <p>Aucune commande ne correspond à vos critères.</p>
-        <button class="ol-reset-btn" (click)="filterByStatus('all'); searchTerm = ''">Réinitialiser les filtres</button>
+        </a>
       </div>
 
       <mat-paginator
-        *ngIf="filteredOrders.length > pageSize"
-        [length]="filteredOrders.length"
-        [pageSize]="pageSize"
-        [pageSizeOptions]="[5, 10, 20, 50]"
+        *ngIf="result.total > pageSizeOptions[0]"
+        [length]="result.total"
+        [pageIndex]="pageIndex()"
+        [pageSize]="pageSize()"
+        [pageSizeOptions]="pageSizeOptions"
         (page)="onPageChange($event)"
-        class="ol-paginator">
+        class="ol-paginator"
+        aria-label="Pagination des commandes">
       </mat-paginator>
-    </div>
+    </ng-container>
   </div>
 </div>
     `,
@@ -182,23 +188,22 @@ import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.
 .ol-body { max-width: 1200px; margin: 28px auto; padding: 0 24px; }
 
 .ol-filters { background: white; border-radius: 14px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.08), 0 4px 12px rgba(0,0,0,.06); }
-.ol-filter-top { display: grid; grid-template-columns: 1fr 200px; gap: 12px; margin-bottom: 16px; }
+.ol-filter-top { display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 16px; }
 @media (max-width: 600px) { .ol-filter-top { grid-template-columns: 1fr; } }
 .ol-search { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border: 1.5px solid #e5e7eb; border-radius: 10px; transition: border-color .2s; }
 .ol-search:focus-within { border-color: #059669; }
 .ol-search mat-icon { color: #9ca3af; font-size: 20px; width: 20px; height: 20px; }
 .ol-search-input { flex: 1; border: none; outline: none; font-size: 0.875rem; color: #374151; background: transparent; }
-.ol-sort { width: 100%; }
 
 .ol-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .ol-chip { padding: 6px 14px; border-radius: 20px; border: 1.5px solid #e5e7eb; background: transparent; font-size: 0.8rem; font-weight: 500; color: #6b7280; cursor: pointer; transition: all .2s; }
 .ol-chip:hover { border-color: #d1d5db; background: #f9fafb; }
 .ol-chip--sel { background: #f1f5f9 !important; border-color: #374151 !important; color: #111827 !important; font-weight: 700; }
-.ol-chip--pend.ol-chip--sel { background: #fef3c7 !important; border-color: #d97706 !important; color: #92400e !important; }
-.ol-chip--proc.ol-chip--sel { background: #dbeafe !important; border-color: #2563eb !important; color: #1e40af !important; }
-.ol-chip--ship.ol-chip--sel { background: #ede9fe !important; border-color: #7c3aed !important; color: #4c1d95 !important; }
-.ol-chip--delv.ol-chip--sel { background: #dcfce7 !important; border-color: #059669 !important; color: #065f46 !important; }
-.ol-chip--canc.ol-chip--sel { background: #fee2e2 !important; border-color: #ef4444 !important; color: #7f1d1d !important; }
+.ol-chip--pending.ol-chip--sel { background: #fef3c7 !important; border-color: #d97706 !important; color: #92400e !important; }
+.ol-chip--processing.ol-chip--sel { background: #dbeafe !important; border-color: #2563eb !important; color: #1e40af !important; }
+.ol-chip--shipped.ol-chip--sel { background: #ede9fe !important; border-color: #7c3aed !important; color: #4c1d95 !important; }
+.ol-chip--delivered.ol-chip--sel { background: #dcfce7 !important; border-color: #059669 !important; color: #065f46 !important; }
+.ol-chip--cancelled.ol-chip--sel { background: #fee2e2 !important; border-color: #ef4444 !important; color: #7f1d1d !important; }
 
 .ol-list { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; }
 
@@ -210,6 +215,8 @@ import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.
 .ol-card--delivered { border-left-color: #059669; }
 .ol-card--cancelled { border-left-color: #ef4444; opacity: 0.8; }
 
+.ol-card { color: inherit; }
+.ol-card:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .ol-card-body { flex: 1; padding: 18px 20px; min-width: 0; }
 .ol-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; flex-wrap: wrap; gap: 8px; }
 .ol-card-id { display: flex; align-items: center; gap: 10px; }
@@ -231,6 +238,19 @@ import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.
 .ol-meta-item { display: flex; align-items: center; gap: 5px; font-size: 0.78rem; color: #6b7280; }
 .ol-meta-item mat-icon { font-size: 16px; width: 16px; height: 16px; }
 .ol-pay-st { font-size: 0.68rem; font-weight: 700; padding: 2px 8px; border-radius: 20px; }
+.pay-paid { background: var(--success-soft); color: var(--success); }
+.pay-pending { background: var(--warning-soft); color: var(--warning); }
+.pay-failed { background: var(--danger-soft); color: var(--danger); }
+.pay-refunded { background: var(--status-refunded-bg); color: var(--status-refunded); }
+.st-pending { background: var(--status-pending-bg); color: var(--status-pending); }
+.st-confirmed { background: var(--status-confirmed-bg); color: var(--status-confirmed); }
+.st-processing { background: var(--status-processing-bg); color: var(--status-processing); }
+.st-shipped { background: var(--status-shipped-bg); color: var(--status-shipped); }
+.st-delivered { background: var(--status-delivered-bg); color: var(--status-delivered); }
+.st-cancelled { background: var(--status-cancelled-bg); color: var(--status-cancelled); }
+.st-refunded { background: var(--status-refunded-bg); color: var(--status-refunded); }
+.ol-chip--confirmed.ol-chip--sel { background: var(--status-confirmed-bg) !important; border-color: var(--status-confirmed) !important; color: var(--status-confirmed) !important; }
+.ol-card--confirmed { border-left-color: var(--status-confirmed); }
 
 .ol-card-right { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; padding: 18px 20px; background: linear-gradient(180deg, #fafafa, #f4f4f5); border-left: 1px solid #f1f5f9; min-width: 160px; flex-shrink: 0; }
 .ol-card--delivered .ol-card-right { background: linear-gradient(180deg, #f0fdf4, #ecfdf5); border-left-color: #d1fae5; }
@@ -258,87 +278,101 @@ import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.
     `]
 })
 export class OrderListComponent implements OnInit {
-    orders: Order[] = [];
-    filteredOrders: Order[] = [];
-    paginatedOrders: Order[] = [];
-    isLoading = true;
+    private readonly orderService = inject(OrderService);
+    private readonly destroyRef = inject(DestroyRef);
 
-    searchTerm = '';
-    selectedStatus = 'all';
-    sortBy = 'date-desc';
+    readonly statusLabels = ORDER_STATUS_LABELS;
+    readonly paymentMethodLabels = PAYMENT_METHOD_LABELS;
+    readonly paymentStatusLabels = PAYMENT_STATUS_LABELS;
+    readonly statusFilters: OrderStatus[] = [
+        OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.PROCESSING,
+        OrderStatus.SHIPPED, OrderStatus.DELIVERED, OrderStatus.CANCELLED
+    ];
+    readonly pageSizeOptions = [5, 10, 20, 50];
 
-    pageSize = 10;
-    currentPage = 0;
+    readonly search = new FormControl('', { nonNullable: true });
+    readonly status = signal<OrderStatus | ''>('');
+    readonly query = signal('');
+    readonly pageIndex = signal(0);
+    readonly pageSize = signal(10);
 
-    constructor(private orderService: OrderService, private authService: AuthService) { }
+    readonly page = signal<Page<Order> | null>(null);
+    readonly loading = signal(true);
+    readonly error = signal(false);
+    readonly stats = signal<{ total: number; delivered: number; inProgress: number } | null>(null);
 
-    ngOnInit() {
-        const userId = this.authService.currentUser()?.id;
-        this.orderService.getOrders(userId).subscribe({
-            next: (data) => {
-                this.orders = data;
-                this.filteredOrders = [...data];
-                this.applySort();
-                this.updatePaginatedOrders();
-                this.isLoading = false;
-            },
-            error: () => this.isLoading = false
-        });
+    readonly hasFilters = computed(() => !!this.status() || !!this.query());
+
+    private readonly reload$ = new Subject<void>();
+
+    ngOnInit(): void {
+        this.search.valueChanges
+            .pipe(debounceTime(300), map(v => v.trim()), distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
+            .subscribe(q => {
+                this.query.set(q);
+                this.pageIndex.set(0);
+                this.reload$.next();
+            });
+
+        this.reload$
+            .pipe(
+                startWith(undefined),
+                switchMap(() => {
+                    this.loading.set(true);
+                    this.error.set(false);
+                    const status = this.status();
+                    const q = this.query();
+                    return this.orderService.getOrders({
+                        page: this.pageIndex() + 1,
+                        size: this.pageSize(),
+                        ...(status ? { status } : {}),
+                        ...(q ? { q } : {})
+                    }).pipe(catchError(() => of(null)));
+                }),
+                takeUntilDestroyed(this.destroyRef)
+            )
+            .subscribe(result => {
+                this.loading.set(false);
+                if (result) this.page.set(result);
+                else this.error.set(true);
+            });
+
+        const count = (status?: string) =>
+            this.orderService.getOrders({ page: 1, size: 1, ...(status ? { status } : {}) }).pipe(map(p => p.total));
+        forkJoin({
+            total: count(),
+            delivered: count(OrderStatus.DELIVERED),
+            inProgress: count([OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.PROCESSING, OrderStatus.SHIPPED].join(','))
+        })
+            .pipe(catchError(() => of(null)), takeUntilDestroyed(this.destroyRef))
+            .subscribe(stats => this.stats.set(stats));
     }
 
-    applyFilters() {
-        this.filteredOrders = this.orders.filter(order => {
-            if (this.selectedStatus !== 'all' && order.status !== this.selectedStatus) return false;
-            if (this.searchTerm) {
-                const q = this.searchTerm.toLowerCase();
-                return order.orderNumber.toLowerCase().includes(q) || order.items.some(i => i.name.toLowerCase().includes(q));
-            }
-            return true;
-        });
-        this.applySort();
-        this.currentPage = 0;
-        this.updatePaginatedOrders();
+    filterByStatus(status: OrderStatus | ''): void {
+        this.status.set(status);
+        this.pageIndex.set(0);
+        this.reload$.next();
     }
 
-    filterByStatus(status: string) { this.selectedStatus = status; this.applyFilters(); }
-
-    applySort() {
-        switch (this.sortBy) {
-            case 'date-desc': this.filteredOrders.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()); break;
-            case 'date-asc': this.filteredOrders.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()); break;
-            case 'total-desc': this.filteredOrders.sort((a, b) => b.total - a.total); break;
-            case 'total-asc': this.filteredOrders.sort((a, b) => a.total - b.total); break;
-        }
-        this.updatePaginatedOrders();
+    resetFilters(): void {
+        this.status.set('');
+        this.query.set('');
+        this.search.setValue('', { emitEvent: false });
+        this.pageIndex.set(0);
+        this.reload$.next();
     }
 
-    onPageChange(event: PageEvent) { this.currentPage = event.pageIndex; this.pageSize = event.pageSize; this.updatePaginatedOrders(); }
-    updatePaginatedOrders() { const s = this.currentPage * this.pageSize; this.paginatedOrders = this.filteredOrders.slice(s, s + this.pageSize); }
-
-    getStatusCount(status: string): number { return status === 'all' ? this.orders.length : this.orders.filter(o => o.status === status).length; }
-
-    getStatusClass(status: string): string {
-        const m: Record<string, string> = { 'pending': 'bg-yellow-100 text-yellow-800', 'processing': 'bg-blue-100 text-blue-800', 'shipped': 'bg-purple-100 text-purple-800', 'delivered': 'bg-green-100 text-green-800', 'cancelled': 'bg-red-100 text-red-800' };
-        return m[status] || 'bg-gray-100 text-gray-800';
+    reload(): void {
+        this.reload$.next();
     }
 
-    getStatusLabel(status: string): string {
-        const m: Record<string, string> = { 'pending': 'En attente', 'processing': 'En traitement', 'shipped': 'Expédiée', 'delivered': 'Livrée', 'cancelled': 'Annulée' };
-        return m[status] || status;
+    onPageChange(event: PageEvent): void {
+        this.pageIndex.set(event.pageIndex);
+        this.pageSize.set(event.pageSize);
+        this.reload$.next();
     }
 
-    getPaymentMethodLabel(method: string): string {
-        const m: Record<string, string> = { 'cash': 'Espèces', 'cash_on_delivery': 'Paiement à la livraison', 'orange_money': 'Orange Money', 'wave': 'Wave', 'mobile_money': 'Mobile Money', 'card': 'Carte bancaire' };
-        return m[method] || method;
-    }
-
-    getPaymentStatusClass(status: string): string {
-        const m: Record<string, string> = { 'paid': 'bg-green-100 text-green-700', 'pending': 'bg-yellow-100 text-yellow-700', 'failed': 'bg-red-100 text-red-700' };
-        return m[status] || 'bg-gray-100 text-gray-700';
-    }
-
-    getPaymentStatusLabel(status: string): string {
-        const m: Record<string, string> = { 'paid': 'Payé', 'pending': 'En attente', 'failed': 'Échoué' };
-        return m[status] || status;
+    trackById(_: number, order: Order): number {
+        return order.id;
     }
 }

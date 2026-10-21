@@ -1,42 +1,23 @@
 import { Product } from './product.model';
 
-/**
- * Article du panier
- */
 export interface CartItem {
+    /** Identifiant serveur, ou identifiant local négatif pour le panier invité */
     id: number;
-    userId?: number; // Pour panier persistant en base
     productId: number;
     quantity: number;
     addedAt: string;
-
-    // Produit hydraté pour l'affichage
-    product?: Product;
+    product: Product | null;
 }
 
-/**
- * Structure complète du panier (souvent géré comme tableau d'items, mais parfois objet avec total)
- */
 export interface Cart {
-    id?: number;
-    userId?: number;
     items: CartItem[];
-    totalAmount: number;
     totalItems: number;
-    updatedAt: string;
+    totalAmount: number;
 }
 
-/**
- * Requête d'ajout au panier
- */
-export interface AddToCartRequest {
+export interface WishlistItem {
+    id: number;
     productId: number;
-    quantity: number;
-}
-
-/**
- * Requête de mise à jour de quantité
- */
-export interface UpdateCartItemRequest {
-    quantity: number;
+    addedAt: string;
+    product: Product | null;
 }

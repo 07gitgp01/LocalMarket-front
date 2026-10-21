@@ -7,23 +7,61 @@ import { MatIconModule } from '@angular/material/icon';
     standalone: true,
     imports: [CommonModule, MatIconModule],
     template: `
-    <div class="flex items-center" [class.cursor-pointer]="!readonly">
-      <ng-container *ngFor="let star of stars; let i = index">
-        <mat-icon 
-          class="text-yellow-400 transition-colors" 
-          [class.hover:text-yellow-500]="!readonly"
-          [style.font-size.px]="size"
-          [style.width.px]="size"
-          [style.height.px]="size"
-          (click)="rate(i + 1)"
-          (mouseenter)="onHover(i + 1)"
-          (mouseleave)="onLeave()">
-          {{ getIcon(i + 1) }}
-        </mat-icon>
-      </ng-container>
-      <span *ngIf="showCount" class="text-xs text-gray-400 ml-1">({{ count }})</span>
+    <!-- Lecture seule : une image accessible -->
+    <div *ngIf="readonly; else editable" class="flex items-center" role="img"
+         [attr.aria-label]="'Note : ' + (rating | number:'1.0-1') + ' sur 5' + (showCount ? ', ' + count + ' avis' : '')">
+      <mat-icon *ngFor="let star of stars"
+        class="text-yellow-400"
+        aria-hidden="true"
+        [style.font-size.px]="size"
+        [style.width.px]="size"
+        [style.height.px]="size">
+        {{ getIcon(star) }}
+      </mat-icon>
+      <span *ngIf="showCount" class="text-xs text-gray-400 ml-1" aria-hidden="true">({{ count }})</span>
     </div>
-  `
+
+    <!-- Saisie : un bouton par étoile -->
+    <ng-template #editable>
+      <div class="flex items-center" role="radiogroup" aria-label="Choisir une note" (mouseleave)="onLeave()">
+        <button *ngFor="let star of stars"
+          type="button"
+          class="star-btn"
+          role="radio"
+          [attr.aria-checked]="rating === star"
+          [attr.aria-label]="star + ' étoile' + (star > 1 ? 's' : '')"
+          (click)="rate(star)"
+          (mouseenter)="onHover(star)"
+          (focus)="onHover(star)"
+          (blur)="onLeave()">
+          <mat-icon
+            class="text-yellow-400 transition-colors"
+            aria-hidden="true"
+            [style.font-size.px]="size"
+            [style.width.px]="size"
+            [style.height.px]="size">
+            {{ getIcon(star) }}
+          </mat-icon>
+        </button>
+        <span *ngIf="showCount" class="text-xs text-gray-400 ml-1">({{ count }})</span>
+      </div>
+    </ng-template>
+  `,
+    styles: [`
+    .star-btn {
+      background: none;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      line-height: 0;
+    }
+
+    .star-btn:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+  `]
 })
 export class RatingStarsComponent {
     @Input() rating = 0;
@@ -35,22 +73,22 @@ export class RatingStarsComponent {
     @Output() ratingChange = new EventEmitter<number>();
 
     hoverRate = 0;
-    stars = [1, 2, 3, 4, 5];
+    readonly stars = [1, 2, 3, 4, 5];
 
-    rate(value: number) {
+    rate(value: number): void {
         if (!this.readonly) {
             this.rating = value;
             this.ratingChange.emit(value);
         }
     }
 
-    onHover(value: number) {
+    onHover(value: number): void {
         if (!this.readonly) {
             this.hoverRate = value;
         }
     }
 
-    onLeave() {
+    onLeave(): void {
         if (!this.readonly) {
             this.hoverRate = 0;
         }

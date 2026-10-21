@@ -1,42 +1,25 @@
-/**
- * Interface représentant un avis utilisateur sur un produit
- */
 export interface Review {
     id: number;
     productId: number;
+    vendorId: number;
     userId: number;
-    rating: number; // 1-5
-    title: string;
-    comment: string;
-    helpful: number; // Nombre de personnes ayant trouvé l'avis utile
-    verified: boolean; // Achat vérifié
-    createdAt: string;
-    updatedAt?: string;
-
-    // Relations (peuplées si nécessaire)
-    user?: {
-        firstName: string;
-        lastName: string;
-        avatar?: string;
-    };
-}
-
-/**
- * Requête de création d'avis
- */
-export interface CreateReviewRequest {
-    productId: number;
     rating: number;
     title: string;
     comment: string;
+    helpful: number;
+    /** Achat vérifié (commande livrée contenant le produit) */
+    verified: boolean;
+    createdAt: string;
+    updatedAt: string | null;
+    user: { firstName: string; lastName: string; avatar: string | null } | null;
+    productName: string | null;
+    productImage: string | null;
 }
 
-/**
- * Filtres pour la liste des avis
- */
-export interface ReviewFilters {
-    productId?: number;
-    rating?: number;
-    verified?: boolean;
-    sort?: 'date_desc' | 'rating_desc' | 'rating_asc' | 'helpful_desc';
+export interface CreateReviewRequest {
+    rating: number;
+    title?: string;
+    comment: string;
 }
+
+export type ReviewSort = 'date_desc' | 'rating_desc' | 'rating_asc' | 'helpful_desc';

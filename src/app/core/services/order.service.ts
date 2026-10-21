@@ -1,52 +1,50 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
+import { HttpContext } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { ApiService } from './api.service';
-import { Order, CheckoutData } from '@shared/models/order.model';
-import { HttpClient } from '@angular/common/http'; // Pour certains appels si besoin de s'affranchir de l'intercepteur API global pour des services externes
+import { SKIP_ERROR_TOAST } from '../interceptors/http-context';
+import {
+    CheckoutRequest,
+    DeliveryMethod,
+    Order,
+    OrderFilters,
+    OrderStatus,
+    ShippingQuote
+} from '@shared/models/order.model';
+import { Page } from '@shared/models/common.model';
 
-@Injectable({
-    providedIn: 'root'
-})
+@Injectable({ providedIn: 'root' })
 export class OrderService {
+    private readonly api = inject(ApiService);
 
-    constructor(private api: ApiService) { }
+    /** Client : ses commandes. Admin : toutes. */
+    getOrders(filters: OrderFilters = {}): Observable<Page<Order>> {
+        return this.api.get<Page<Order>>('/orders', { ...filters });
+    }
 
-    getOrders(userId?: number): Observable<Order[]> {
-        if (userId) {
-            return this.api.get<Order[]>(`/orders?userId=${userId}`);
-        }
-        return this.api.get<Order[]>('/orders');
+    /** Vendeur : commandes contenant ses produits (uniquement ses lignes). */
+    getVendorOrders(filters: OrderFilters = {}): Observable<Page<Order>> {
+        return this.api.get<Page<Order>>('/orders/vendor', { ...filters });
     }
 
     getOrder(id: number): Observable<Order> {
         return this.api.get<Order>(`/orders/${id}`);
     }
 
-    createOrder(order: Omit<Order, 'id'>): Observable<Order> {
-        return this.api.post<Order>('/orders', order);
+    /** Le serveur recalcule prix, frais de port et total : seules quantités et adresse sont envoyées. */
+    placeOrder(request: CheckoutRequest): Observable<Order> {
+        return this.api.post<Order>('/orders', request, { context: new HttpContext().set(SKIP_ERROR_TOAST, true) });
     }
 
-    updateOrderStatus(id: number, status: string): Observable<Order> {
-        return this.api.patch<Order>(`/orders/${id}`, { status });
+    updateOrderStatus(id: number, status: OrderStatus, note?: string): Observable<Order> {
+        return this.api.patch<Order>(`/orders/${id}/status`, { status, note });
     }
 
-    // Simulation de paiement
-    processPayment(orderId: number, paymentMethod: string, amount: number): Observable<any> {
-        // Ici on ferait appel à une vraie API de paiement (Orange Money, Wave)
-        // Pour la démo, on simule un succès
-        const paymentData = {
-            orderId,
-            paymentMethod,
-            amount,
-            status: 'pending'
-        };
+    cancelOrder(id: number, reason?: string): Observable<Order> {
+        return this.api.post<Order>(`/orders/${id}/cancel`, { reason });
+    }
 
-        // Simuler le délai de traitement
-        return new Observable(observer => {
-            setTimeout(() => {
-                observer.next({ success: true, transactionId: 'TXN-' + Date.now() });
-                observer.complete();
-            }, 2000);
-        });
+    getShippingQuote(subtotal: number, region: string | null, deliveryMethod: DeliveryMethod): Observable<ShippingQuote> {
+        return this.api.post<ShippingQuote>('/orders/shipping-quote', { subtotal, region, deliveryMethod });
     }
 }

@@ -1,168 +1,128 @@
-import { Injectable, signal, computed } from '@angular/core';
-import { Observable, tap, catchError, of } from 'rxjs';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { HttpContext } from '@angular/common/http';
 import { ApiService } from './api.service';
-import { Product } from '@shared/models/product.model';
-import { NotificationService } from './notification.service';
 import { AuthService } from './auth.service';
+import { NotificationService } from './notification.service';
+import { SKIP_ERROR_TOAST } from '../interceptors/http-context';
+import { apiErrorMessage } from '../interceptors/http.interceptor';
+import { WishlistItem } from '@shared/models/cart.model';
+import { Product } from '@shared/models/product.model';
 
-export interface WishlistItem {
-    id: number;
-    userId: number;
-    productId: number;
-    addedAt: string;
-    product?: Product;
-}
+const GUEST_KEY = 'lm.guestWishlist';
 
-@Injectable({
-    providedIn: 'root'
-})
+/** Favoris : serveur si connecté, localStorage sinon ; fusion à la connexion. */
+@Injectable({ providedIn: 'root' })
 export class WishlistService {
-    private wishlistItemsSignal = signal<WishlistItem[]>([]);
+    private readonly api = inject(ApiService);
+    private readonly auth = inject(AuthService);
+    private readonly notification = inject(NotificationService);
 
-    readonly wishlistItems = this.wishlistItemsSignal.asReadonly();
-    
-    readonly itemCount = computed(() => this.wishlistItemsSignal().length);
-    
-    readonly productIds = computed(() => 
-        this.wishlistItemsSignal().map(item => item.productId)
-    );
+    private readonly itemsSignal = signal<WishlistItem[]>([]);
 
-    constructor(
-        private api: ApiService,
-        private notification: NotificationService,
-        private auth: AuthService
-    ) {
-        this.loadWishlist();
+    readonly wishlistItems = this.itemsSignal.asReadonly();
+    readonly itemCount = computed(() => this.itemsSignal().length);
+    readonly productIds = computed(() => new Set(this.itemsSignal().map(item => item.productId)));
+
+    constructor() {
+        this.auth.onLogin(() => this.mergeGuestWishlist());
+        this.auth.onLogout(() => this.itemsSignal.set(this.readGuest()));
+        queueMicrotask(() => this.loadWishlist());
     }
 
     loadWishlist(): void {
-        if (this.auth.isAuthenticated()) {
-            const userId = this.auth.currentUser()?.id;
-            if (userId) {
-                this.api.get<WishlistItem[]>(`/wishlist?userId=${userId}`).subscribe({
-                    next: (items) => this.wishlistItemsSignal.set(items),
-                    error: () => this.loadFromLocalStorage()
-                });
-            }
-        } else {
-            this.loadFromLocalStorage();
-        }
-    }
-
-    private loadFromLocalStorage(): void {
-        if (typeof localStorage !== 'undefined') {
-            const saved = localStorage.getItem('guest_wishlist');
-            if (saved) {
-                try {
-                    this.wishlistItemsSignal.set(JSON.parse(saved));
-                } catch (e) {
-                    console.error('Error loading wishlist from localStorage', e);
-                }
-            }
-        }
-    }
-
-    addToWishlist(product: Product): void {
-        const currentItems = this.wishlistItemsSignal();
-        const exists = currentItems.find(item => item.productId === product.id);
-
-        if (exists) {
-            this.notification.info('Ce produit est déjà dans votre liste de souhaits');
+        if (!this.auth.isAuthenticated()) {
+            this.itemsSignal.set(this.readGuest());
             return;
         }
-
-        const newItem: WishlistItem = {
-            id: Date.now(),
-            userId: this.auth.currentUser()?.id || 0,
-            productId: product.id,
-            addedAt: new Date().toISOString(),
-            product: product
-        };
-
-        if (this.auth.isAuthenticated()) {
-            this.api.post<WishlistItem>('/wishlist', newItem).subscribe({
-                next: (addedItem) => {
-                    this.wishlistItemsSignal.update(items => [...items, { ...newItem, id: addedItem.id }]);
-                    this.notification.success('Ajouté à votre liste de souhaits');
-                },
-                error: () => {
-                    this.notification.error('Erreur lors de l\'ajout');
-                }
-            });
-        } else {
-            this.wishlistItemsSignal.update(items => [...items, newItem]);
-            this.saveToLocalStorage();
-            this.notification.success('Ajouté à votre liste de souhaits');
-        }
+        this.api.get<WishlistItem[]>('/wishlist', {}, { context: silent() }).subscribe({
+            next: items => this.itemsSignal.set(items)
+        });
     }
 
-    removeFromWishlist(productId: number): void {
-        const item = this.wishlistItemsSignal().find(i => i.productId === productId);
-        if (!item) return;
-
-        if (this.auth.isAuthenticated()) {
-            this.api.delete(`/wishlist/${item.id}`).subscribe({
-                next: () => {
-                    this.wishlistItemsSignal.update(items => items.filter(i => i.productId !== productId));
-                    this.notification.info('Retiré de votre liste de souhaits');
-                },
-                error: () => {
-                    this.notification.error('Erreur lors de la suppression');
-                }
-            });
-        } else {
-            this.wishlistItemsSignal.update(items => items.filter(i => i.productId !== productId));
-            this.saveToLocalStorage();
-            this.notification.info('Retiré de votre liste de souhaits');
-        }
+    isInWishlist(productId: number): boolean {
+        return this.productIds().has(productId);
     }
 
     toggleWishlist(product: Product): void {
-        const exists = this.isInWishlist(product.id);
-        if (exists) {
+        if (this.isInWishlist(product.id)) {
             this.removeFromWishlist(product.id);
         } else {
             this.addToWishlist(product);
         }
     }
 
-    isInWishlist(productId: number): boolean {
-        return this.productIds().includes(productId);
+    addToWishlist(product: Product): void {
+        if (this.isInWishlist(product.id)) return;
+        const snapshot = this.itemsSignal();
+        this.itemsSignal.set([
+            { id: -Date.now(), productId: product.id, addedAt: new Date().toISOString(), product },
+            ...snapshot
+        ]);
+        this.notification.success('Ajouté à vos favoris');
+        if (this.auth.isAuthenticated()) {
+            this.api.post<WishlistItem>('/wishlist', { productId: product.id }, { context: silent() }).subscribe({
+                next: saved => this.itemsSignal.update(items => items.map(i => (i.productId === product.id ? saved : i))),
+                error: error => {
+                    this.itemsSignal.set(snapshot);
+                    this.notification.error(apiErrorMessage(error));
+                }
+            });
+        } else {
+            this.writeGuest();
+        }
+    }
+
+    removeFromWishlist(productId: number): void {
+        const snapshot = this.itemsSignal();
+        this.itemsSignal.set(snapshot.filter(i => i.productId !== productId));
+        this.notification.info('Retiré de vos favoris');
+        if (this.auth.isAuthenticated()) {
+            this.api.delete(`/wishlist/${productId}`, { context: silent() }).subscribe({
+                error: error => {
+                    this.itemsSignal.set(snapshot);
+                    this.notification.error(apiErrorMessage(error));
+                }
+            });
+        } else {
+            this.writeGuest();
+        }
     }
 
     clearWishlist(): void {
+        this.itemsSignal.set([]);
         if (this.auth.isAuthenticated()) {
-            const items = this.wishlistItemsSignal();
-            items.forEach(item => this.api.delete(`/wishlist/${item.id}`).subscribe());
+            this.api.delete('/wishlist', { context: silent() }).subscribe();
         }
+        this.writeGuest();
+    }
 
-        this.wishlistItemsSignal.set([]);
-        if (typeof localStorage !== 'undefined') {
-            localStorage.removeItem('guest_wishlist');
+    private mergeGuestWishlist(): void {
+        const guest = this.readGuest();
+        storage()?.removeItem(GUEST_KEY);
+        const request = guest.length
+            ? this.api.post<WishlistItem[]>('/wishlist/merge', { productIds: guest.map(i => i.productId) }, { context: silent() })
+            : this.api.get<WishlistItem[]>('/wishlist', {}, { context: silent() });
+        request.subscribe({ next: items => this.itemsSignal.set(items) });
+    }
+
+    private readGuest(): WishlistItem[] {
+        try {
+            return JSON.parse(storage()?.getItem(GUEST_KEY) ?? '[]') as WishlistItem[];
+        } catch {
+            return [];
         }
     }
 
-    private saveToLocalStorage(): void {
-        if (typeof localStorage !== 'undefined') {
-            localStorage.setItem('guest_wishlist', JSON.stringify(this.wishlistItemsSignal()));
-        }
+    private writeGuest(): void {
+        if (this.auth.isAuthenticated()) return;
+        storage()?.setItem(GUEST_KEY, JSON.stringify(this.itemsSignal()));
     }
+}
 
-    syncWithServer(): void {
-        if (!this.auth.isAuthenticated()) return;
+function storage(): Storage | null {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+}
 
-        const localItems = this.wishlistItemsSignal();
-        if (localItems.length === 0) return;
-
-        localItems.forEach(item => {
-            this.api.post<WishlistItem>('/wishlist', item).subscribe({
-                next: () => console.log('Wishlist item synced'),
-                error: () => console.error('Failed to sync wishlist item')
-            });
-        });
-
-        if (typeof localStorage !== 'undefined') {
-            localStorage.removeItem('guest_wishlist');
-        }
-    }
+function silent(): HttpContext {
+    return new HttpContext().set(SKIP_ERROR_TOAST, true);
 }

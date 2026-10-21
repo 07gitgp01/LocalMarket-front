@@ -1,47 +1,42 @@
 import {
-    Component, OnInit, OnDestroy, AfterViewInit,
-    inject, signal, ViewChild, ElementRef
+    Component, OnInit, OnDestroy, AfterViewInit, DestroyRef,
+    computed, inject, signal, ViewChild, ElementRef, NgZone
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { Router, RouterLink } from '@angular/router';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { RegionService, Region } from '@core/services/region.service';
-import { VendorService } from '@core/services/vendor.service';
+import { catchError, forkJoin, map, of, switchMap, tap } from 'rxjs';
 import * as L from 'leaflet';
 
+import { RegionService } from '@core/services/region.service';
+import { VendorService } from '@core/services/vendor.service';
+import { Region, RegionStats } from '@shared/models/region.model';
+import { Vendor } from '@shared/models/product.model';
+import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
+import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
+
 interface RegionDisplay extends Region {
-    population: number;
-    area: number;
     vendorCount: number;
     productCount: number;
+    orderCount: number;
 }
 
-const VENDOR_COUNTS: Record<number, number> = {
-    1: 42, 2: 35, 3: 18, 4: 12, 5: 8, 6: 6, 7: 9,
-    8: 5, 9: 11, 10: 14, 11: 7, 12: 10, 13: 6
-};
-const PRODUCT_COUNTS: Record<number, number> = {
-    1: 312, 2: 248, 3: 145, 4: 98, 5: 67, 6: 52, 7: 74,
-    8: 43, 9: 89, 10: 112, 11: 58, 12: 82, 13: 47
-};
-
-const PRODUCTION: Record<number, { type: string; crops: string[]; output: string; area?: string }> = {
-    1:  { type: 'Coopérative agricole',   crops: ['Igname', 'Patate douce', 'Manioc'],              output: '18 t/an',         area: '12 ha' },
-    2:  { type: 'Coopérative céréalière', crops: ['Mil', 'Sorgho', 'Maïs'],                         output: '32 t/an',         area: '22 ha' },
-    3:  { type: 'Producteur karité',      crops: ['Beurre de karité', 'Savon', 'Huile végét.'],      output: '8 t/an',          area: '15 ha arbres' },
-    4:  { type: 'Artisan tisserand',      crops: ['Faso Dan Fani', 'Bogolan', 'Indigo'],             output: '2 400 pièces/an' },
-    5:  { type: 'Producteur fruits',      crops: ['Mangue', 'Tamarin', 'Gingembre', 'Baobab'],      output: '15 t/an',         area: '8 ha' },
-    6:  { type: 'Maraîcher bio',          crops: ['Tomate', 'Poivron', 'Aubergine', 'Haricot'],     output: '6 t/an',          area: '3 ha' },
-    7:  { type: 'Artisan vannerie',       crops: ['Panier tressé', 'Poterie', 'Natte'],              output: '1 800 pièces/an' },
-    8:  { type: 'Éleveur avicole',        crops: ['Poulet bicyclette', 'Pintade', 'Œufs'],           output: '4 200 têtes/an',  area: '0.5 ha' },
-    9:  { type: 'Artisan cuir',           crops: ['Maroquinerie', 'Sandales', 'Sculpture bois'],     output: '960 pièces/an' },
-    10: { type: 'Apiculteur',             crops: ['Miel de brousse', "Cire d'abeille", 'Propolis'], output: '4.5 t/an',        area: '120 ruches' }
-};
+/** Échappe le texte provenant de l'API avant injection dans le HTML des tooltips Leaflet. */
+function escapeHtml(value: unknown): string {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
 
 @Component({
     selector: 'app-regions',
     standalone: true,
-    imports: [CommonModule, MatIconModule, MatProgressSpinnerModule],
+    imports: [CommonModule, RouterLink, MatIconModule, MatProgressSpinnerModule, LoadingSpinnerComponent, ErrorStateComponent],
     template: `
 <div class="rp">
 
@@ -73,12 +68,12 @@ const PRODUCTION: Record<number, { type: string; crops: string[]; output: string
 
       <h1 class="hero-title">
         Explorez les
-        <em>13 Régions</em>
+        <em>{{ stats().totalRegions }} Régions</em>
         Productrices
       </h1>
 
       <p class="hero-sub">
-        Survolez une zone pour les statistiques en temps réel —
+        Survolez une zone pour ses statistiques —
         cliquez pour zoomer et découvrir chaque région
       </p>
 
@@ -162,6 +157,11 @@ const PRODUCTION: Record<number, { type: string; crops: string[]; output: string
         <span>Initialisation de la carte...</span>
       </div>
     }
+    @if (hasError()) {
+      <div class="map-load">
+        <app-error-state message="Impossible de charger les régions." (retry)="loadRegions()"></app-error-state>
+      </div>
+    }
 
     <div class="map-panel">
       <div class="map-label">
@@ -183,7 +183,8 @@ const PRODUCTION: Record<number, { type: string; crops: string[]; output: string
 
       <div class="ip-list">
         @for (r of regions(); track r.id) {
-          <div class="ipl-item" [class.ipl-active]="selectedRegion()?.id === r.id"
+          <button type="button" class="ipl-item" [class.ipl-active]="selectedRegion()?.id === r.id"
+               [attr.aria-pressed]="selectedRegion()?.id === r.id"
                (click)="selectRegion(r)">
             <div class="ipli-sw" [style.background]="getRegionColor(r)"></div>
             <div class="ipli-body">
@@ -195,7 +196,7 @@ const PRODUCTION: Record<number, { type: string; crops: string[]; output: string
               <div class="ipli-lbl">vendeurs</div>
             </div>
             <mat-icon class="ipli-arr">chevron_right</mat-icon>
-          </div>
+          </button>
         }
       </div>
 
@@ -207,7 +208,7 @@ const PRODUCTION: Record<number, { type: string; crops: string[]; output: string
               <div class="dpt-name">{{ reg.name }}</div>
               <div class="dpt-cap">{{ reg.capital }}</div>
             </div>
-            <button class="dpt-x" (click)="selectedRegion.set(null)">
+            <button type="button" class="dpt-x" (click)="clearSelection()" aria-label="Fermer le détail de la région">
               <mat-icon>close</mat-icon>
             </button>
           </div>
@@ -238,13 +239,38 @@ const PRODUCTION: Record<number, { type: string; crops: string[]; output: string
             </div>
 
             <div class="dp-meta">
-              <span><mat-icon>people</mat-icon>{{ (reg.population / 1_000_000).toFixed(2) }}M hab.</span>
-              <span><mat-icon>straighten</mat-icon>{{ reg.area | number:'1.0-0' }} km²</span>
+              @if (reg.population) {
+                <span><mat-icon>people</mat-icon>{{ reg.population / 1000000 | number:'1.2-2' }}M hab.</span>
+              }
+              @if (reg.area) {
+                <span><mat-icon>straighten</mat-icon>{{ reg.area | number:'1.0-0' }} km²</span>
+              }
             </div>
 
             <div class="dp-tags">
               @for (p of reg.provinces; track p) {
                 <span class="dp-tag">{{ p }}</span>
+              }
+            </div>
+
+            <div class="dp-vendors">
+              <div class="dp-prod-row">
+                <span>Boutiques de la région</span>
+                <a [routerLink]="['/products']" [queryParams]="{ regionId: reg.id }" class="dp-link">Voir les produits</a>
+              </div>
+              @if (vendorsLoading()) {
+                <app-loading-spinner [size]="28"></app-loading-spinner>
+              } @else {
+                <ul class="dp-vendor-list">
+                  @for (v of regionVendors(); track v.id) {
+                    <li>
+                      <a [routerLink]="['/vendors', v.id]">{{ v.shopName }}</a>
+                      <span>{{ v.location.city }} · {{ v.productCount }} produit(s)</span>
+                    </li>
+                  } @empty {
+                    <li class="dp-vendor-empty">Aucune boutique active dans cette région</li>
+                  }
+                </ul>
               }
             </div>
           </div>
@@ -271,7 +297,7 @@ const PRODUCTION: Record<number, { type: string; crops: string[]; output: string
         <div class="met-body">
           <div class="met-v">{{ stats().totalVendors }}</div>
           <div class="met-l">Vendeurs actifs</div>
-          <div class="met-bar"><div class="mb-fill" style="width:65%"></div></div>
+          <div class="met-bar"><div class="mb-fill" [style.width.%]="coverage().withVendors"></div></div>
         </div>
       </div>
       <div class="met met-green">
@@ -280,7 +306,7 @@ const PRODUCTION: Record<number, { type: string; crops: string[]; output: string
         <div class="met-body">
           <div class="met-v">{{ stats().totalProducts }}</div>
           <div class="met-l">Produits listés</div>
-          <div class="met-bar"><div class="mb-fill" style="width:88%"></div></div>
+          <div class="met-bar"><div class="mb-fill" [style.width.%]="coverage().withProducts"></div></div>
         </div>
       </div>
       <div class="met met-orange">
@@ -289,7 +315,7 @@ const PRODUCTION: Record<number, { type: string; crops: string[]; output: string
         <div class="met-body">
           <div class="met-v">{{ stats().activeRegions }}</div>
           <div class="met-l">Zones livrées</div>
-          <div class="met-bar"><div class="mb-fill" style="width:75%"></div></div>
+          <div class="met-bar"><div class="mb-fill" [style.width.%]="coverage().active"></div></div>
         </div>
       </div>
     </div>
@@ -305,8 +331,8 @@ const PRODUCTION: Record<number, { type: string; crops: string[]; output: string
           <p>{{ regions().length }} régions · Cliquez pour zoomer sur la carte</p>
         </div>
         <div class="csh-top3">
-          @for (r of topRegions; track r.id; let i = $index) {
-            <button class="t3-pill" (click)="selectRegion(r)">
+          @for (r of topRegions(); track r.id; let i = $index) {
+            <button type="button" class="t3-pill" (click)="selectRegion(r)">
               <span>{{ i === 0 ? '🥇' : i === 1 ? '🥈' : '🥉' }}</span>
               <span>{{ r.name }}</span>
               <span class="t3-cnt">{{ r.productCount }}</span>
@@ -317,7 +343,8 @@ const PRODUCTION: Record<number, { type: string; crops: string[]; output: string
 
       <div class="cards-grid">
         @for (r of regions(); track r.id) {
-          <div class="rcard" [class.rcard-sel]="selectedRegion()?.id === r.id"
+          <button type="button" class="rcard" [class.rcard-sel]="selectedRegion()?.id === r.id"
+               [attr.aria-label]="'Voir la région ' + r.name + ' sur la carte'"
                (click)="selectRegion(r)">
 
             <div class="rch" [style.background]="getRegionColor(r)">
@@ -326,7 +353,7 @@ const PRODUCTION: Record<number, { type: string; crops: string[]; output: string
               <div class="rch-row1">
                 <span class="rch-badge-num">#{{ r.id }}</span>
                 <span class="rch-active">
-                  <span class="rcha-dot"></span>Actif
+                  <span class="rcha-dot"></span>{{ r.isActive ? 'Active' : 'Inactive' }}
                 </span>
               </div>
               <div class="rch-big">{{ r.productCount }}</div>
@@ -364,12 +391,16 @@ const PRODUCTION: Record<number, { type: string; crops: string[]; output: string
                 </div>
               </div>
               <div class="rcb-foot">
-                <span><mat-icon>people</mat-icon>{{ (r.population / 1_000_000).toFixed(1) }}M</span>
-                <span><mat-icon>straighten</mat-icon>{{ r.area | number:'1.0-0' }} km²</span>
+                @if (r.population) {
+                  <span><mat-icon>people</mat-icon>{{ r.population / 1000000 | number:'1.1-1' }}M</span>
+                }
+                @if (r.area) {
+                  <span><mat-icon>straighten</mat-icon>{{ r.area | number:'1.0-0' }} km²</span>
+                }
                 <span class="rcb-cta">Explorer <mat-icon>arrow_forward</mat-icon></span>
               </div>
             </div>
-          </div>
+          </button>
         }
       </div>
     </div>
@@ -383,8 +414,8 @@ const PRODUCTION: Record<number, { type: string; crops: string[]; output: string
       <h2>Rejoignez le marché local du Burkina</h2>
       <p>Connectez-vous directement avec les producteurs de votre région</p>
       <div class="ctaf-btns">
-        <button class="ctab-p"><mat-icon>storefront</mat-icon> Parcourir les produits</button>
-        <button class="ctab-s"><mat-icon>person_add</mat-icon> Devenir vendeur</button>
+        <a class="ctab-p" routerLink="/products"><mat-icon>storefront</mat-icon> Parcourir les produits</a>
+        <a class="ctab-s" routerLink="/auth/register"><mat-icon>person_add</mat-icon> Devenir vendeur</a>
       </div>
     </div>
   </section>
@@ -948,45 +979,191 @@ const PRODUCTION: Record<number, { type: string; crops: string[]; output: string
       .cards-grid { grid-template-columns: 1fr; }
       .ctaf-btns { flex-direction: column; }
     }
-    `]
+    
+    /* Éléments cliquables rendus en <button>/<a> : neutralise les styles natifs */
+    button.ipl-item, button.rcard {
+      font: inherit;
+      color: inherit;
+      text-align: left;
+      width: 100%;
+      background: none;
+      padding: 0;
+    }
+    button.ipl-item { border: none; padding: .7rem .875rem; }
+    button.ipl-item:hover { background: #f8fafc; }
+    button.ipl-item.ipl-active { background: #f0fdf4; }
+    button.rcard { background: white; display: block; }
+    a.ctab-p, a.ctab-s { text-decoration: none; display: inline-flex; align-items: center; gap: .5rem; }
+
+    .dp-vendors { margin-top: .875rem; }
+    .dp-link { color: var(--primary); font-weight: 600; font-size: .8rem; text-decoration: none; }
+    .dp-link:hover { text-decoration: underline; }
+    .dp-vendor-list { list-style: none; margin: .5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: .375rem; max-height: 180px; overflow-y: auto; }
+    .dp-vendor-list li { display: flex; flex-direction: column; font-size: .8rem; }
+    .dp-vendor-list a { color: var(--text); font-weight: 600; text-decoration: none; }
+    .dp-vendor-list a:hover { text-decoration: underline; }
+    .dp-vendor-list span { color: var(--text-muted); font-size: .75rem; }
+    .dp-vendor-empty { color: var(--text-muted); }
+`]
 })
 export class RegionsComponent implements OnInit, AfterViewInit, OnDestroy {
     @ViewChild('mapEl') mapEl!: ElementRef<HTMLDivElement>;
 
-    private regionService = inject(RegionService);
-    private vendorService = inject(VendorService);
-    private map!: L.Map;
+    private readonly regionService = inject(RegionService);
+    private readonly vendorService = inject(VendorService);
+    private readonly router = inject(Router);
+    private readonly zone = inject(NgZone);
+    private readonly destroyRef = inject(DestroyRef);
+
+    private map?: L.Map;
+    private legend?: L.Control;
+    private initTimer?: ReturnType<typeof setTimeout>;
     private zoneLayers = new Map<number, L.Circle>();
     private dotLayers = new Map<number, L.CircleMarker>();
     private vendorMarkers: L.Marker[] = [];
-    private mapReady = false;
-    private dataReady = false;
 
-    regions = signal<RegionDisplay[]>([]);
-    isLoading = signal(true);
-    selectedRegion = signal<RegionDisplay | null>(null);
-    stats = signal({ totalRegions: 0, activeRegions: 0, totalVendors: 0, totalProducts: 0 });
+    readonly regions = signal<RegionDisplay[]>([]);
+    readonly isLoading = signal(true);
+    readonly hasError = signal(false);
+    readonly selectedRegion = signal<RegionDisplay | null>(null);
+    readonly regionVendors = signal<Vendor[]>([]);
+    readonly vendorsLoading = signal(false);
 
-    get topRegions(): RegionDisplay[] {
-        return [...this.regions()]
+    readonly stats = computed(() => {
+        const regions = this.regions();
+        return {
+            totalRegions: regions.length,
+            activeRegions: regions.filter(r => r.isActive).length,
+            totalVendors: regions.reduce((s, r) => s + r.vendorCount, 0),
+            totalProducts: regions.reduce((s, r) => s + r.productCount, 0)
+        };
+    });
+
+    /** Taux de couverture (%) affichés dans les barres des métriques */
+    readonly coverage = computed(() => {
+        const regions = this.regions();
+        const total = regions.length || 1;
+        return {
+            withVendors: Math.round((regions.filter(r => r.vendorCount > 0).length / total) * 100),
+            withProducts: Math.round((regions.filter(r => r.productCount > 0).length / total) * 100),
+            active: Math.round((regions.filter(r => r.isActive).length / total) * 100)
+        };
+    });
+
+    readonly topRegions = computed(() =>
+        [...this.regions()]
+            .filter(r => r.productCount > 0)
             .sort((a, b) => b.productCount - a.productCount)
-            .slice(0, 3);
+            .slice(0, 3)
+    );
+
+    private readonly maxProducts = computed(() => Math.max(0, ...this.regions().map(r => r.productCount)));
+
+    constructor() {
+        // Boutiques de la région sélectionnée (marqueurs + liste du panneau)
+        toObservable(this.selectedRegion).pipe(
+            map(region => region?.id ?? null),
+            tap(() => this.clearVendorMarkers()),
+            switchMap(regionId => {
+                if (regionId === null) {
+                    this.regionVendors.set([]);
+                    return of(null);
+                }
+                this.vendorsLoading.set(true);
+                return this.vendorService.getVendors({ regionId, size: 100 }).pipe(
+                    map(page => page.items),
+                    catchError(() => of<Vendor[]>([]))
+                );
+            }),
+            takeUntilDestroyed(this.destroyRef)
+        ).subscribe(vendors => {
+            if (vendors === null) return;
+            this.vendorsLoading.set(false);
+            this.regionVendors.set(vendors);
+            this.buildVendorMarkers(vendors);
+        });
     }
 
-    ngOnInit() {
+    ngOnInit(): void {
         this.loadRegions();
-        this.loadVendors();
     }
 
-    ngAfterViewInit() {
-        setTimeout(() => this.initMap(), 80);
+    ngAfterViewInit(): void {
+        // Laisse le conteneur prendre sa taille avant d'initialiser Leaflet
+        this.initTimer = setTimeout(() => this.initMap(), 80);
     }
 
-    ngOnDestroy() {
-        if (this.map) this.map.remove();
+    ngOnDestroy(): void {
+        if (this.initTimer) clearTimeout(this.initTimer);
+        this.map?.remove();
+        this.map = undefined;
     }
 
-    private initMap() {
+    loadRegions(): void {
+        this.isLoading.set(true);
+        this.hasError.set(false);
+        forkJoin({
+            regions: this.regionService.getRegions(),
+            stats: this.regionService.getRegionsStats().pipe(catchError(() => of<RegionStats[]>([])))
+        }).pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe({
+                next: ({ regions, stats }) => {
+                    const byId = new Map(stats.map(s => [s.regionId, s]));
+                    this.regions.set(regions.map(r => {
+                        const s = byId.get(r.id);
+                        return {
+                            ...r,
+                            vendorCount: s?.vendorCount ?? 0,
+                            productCount: s?.productCount ?? 0,
+                            orderCount: s?.orderCount ?? 0
+                        };
+                    }));
+                    this.isLoading.set(false);
+                    this.buildLayers();
+                },
+                error: () => {
+                    this.isLoading.set(false);
+                    this.hasError.set(true);
+                }
+            });
+    }
+
+    selectRegion(region: RegionDisplay): void {
+        const prev = this.selectedRegion();
+        if (prev) {
+            this.zoneLayers.get(prev.id)?.setStyle({ fillOpacity: 0.18, weight: 1.5, opacity: 0.45 });
+        }
+
+        this.selectedRegion.set(region);
+        this.zoneLayers.get(region.id)?.setStyle({ fillOpacity: 0.38, weight: 2.5, opacity: 0.8 });
+
+        if (region.coordinates && this.map) {
+            this.map.flyTo([region.coordinates.lat, region.coordinates.lng], 9, { duration: 1.1 });
+        }
+    }
+
+    clearSelection(): void {
+        const prev = this.selectedRegion();
+        if (prev) {
+            this.zoneLayers.get(prev.id)?.setStyle({ fillOpacity: 0.18, weight: 1.5, opacity: 0.45 });
+        }
+        this.selectedRegion.set(null);
+    }
+
+    getRegionColor(region: RegionDisplay | null): string {
+        if (!region) return '#10b981';
+        return this.productionColor(region.productCount, this.maxProducts());
+    }
+
+    getProductionPct(region: RegionDisplay): number {
+        const max = this.maxProducts();
+        return max > 0 ? Math.round((region.productCount / max) * 100) : 0;
+    }
+
+    // --- Carte -----------------------------------------------------------------
+
+    private initMap(): void {
+        if (!this.mapEl) return;
         this.map = L.map(this.mapEl.nativeElement, {
             center: [12.36, -1.53],
             zoom: 6,
@@ -1002,41 +1179,26 @@ export class RegionsComponent implements OnInit, AfterViewInit, OnDestroy {
 
         L.control.zoom({ position: 'topright' }).addTo(this.map);
 
-        this.mapReady = true;
-        requestAnimationFrame(() => {
-            this.map.invalidateSize({ animate: false });
-        });
+        requestAnimationFrame(() => this.map?.invalidateSize({ animate: false }));
 
-        if (this.dataReady) this.buildLayers();
+        this.buildLayers();
+        this.buildVendorMarkers(this.regionVendors());
     }
 
-    private loadRegions() {
-        this.isLoading.set(true);
-        this.regionService.getRegions().subscribe({
-            next: (regions) => {
-                const enriched: RegionDisplay[] = regions.map(r => ({
-                    ...r,
-                    population: r.population ?? 0,
-                    area: r.area ?? 0,
-                    vendorCount: VENDOR_COUNTS[r.id] ?? 5,
-                    productCount: PRODUCT_COUNTS[r.id] ?? 30,
-                    deliveryFee: r.deliveryFee ?? 1500,
-                    isActive: r.isActive ?? true
-                }));
-                this.regions.set(enriched);
-                this.calculateStats(enriched);
-                this.isLoading.set(false);
-                this.dataReady = true;
-                if (this.mapReady) this.buildLayers();
-            },
-            error: () => this.isLoading.set(false)
-        });
-    }
-
-    private buildLayers() {
+    /** Construit les zones régionales (appelé quand la carte ET les données sont prêtes). */
+    private buildLayers(): void {
+        const leafletMap = this.map;
         const list = this.regions();
-        const maxProd = Math.max(...list.map(r => r.productCount));
-        const maxArea = Math.max(...list.map(r => r.area));
+        if (!leafletMap || !list.length) return;
+
+        this.zoneLayers.forEach(layer => layer.remove());
+        this.dotLayers.forEach(layer => layer.remove());
+        this.zoneLayers.clear();
+        this.dotLayers.clear();
+        this.legend?.remove();
+
+        const maxProd = this.maxProducts();
+        const maxArea = Math.max(1, ...list.map(r => r.area ?? 0));
 
         list.forEach(r => {
             if (!r.coordinates) return;
@@ -1044,7 +1206,7 @@ export class RegionsComponent implements OnInit, AfterViewInit, OnDestroy {
             const color = this.productionColor(r.productCount, maxProd);
             const pct = maxProd > 0 ? (r.productCount / maxProd) * 100 : 0;
 
-            const zoneR = 18000 + Math.sqrt(r.area / maxArea) * 60000;
+            const zoneR = 18000 + Math.sqrt((r.area ?? 0) / maxArea) * 60000;
             const zone = L.circle(latlng, {
                 radius: zoneR,
                 fillColor: color,
@@ -1073,8 +1235,8 @@ export class RegionsComponent implements OnInit, AfterViewInit, OnDestroy {
                     opacity: isSelected ? 0.8 : 0.45
                 });
             });
-            zone.on('click', () => this.selectRegion(r));
-            zone.addTo(this.map);
+            zone.on('click', () => this.zone.run(() => this.selectRegion(r)));
+            zone.addTo(leafletMap);
             this.zoneLayers.set(r.id, zone);
 
             const dot = L.circleMarker(latlng, {
@@ -1084,14 +1246,14 @@ export class RegionsComponent implements OnInit, AfterViewInit, OnDestroy {
                 weight: 3,
                 fillOpacity: 1,
                 interactive: false
-            }).addTo(this.map);
+            }).addTo(leafletMap);
             this.dotLayers.set(r.id, dot);
         });
 
-        this.addLegend(maxProd);
+        this.addLegend(leafletMap, maxProd);
     }
 
-    private addLegend(maxProd: number) {
+    private addLegend(leafletMap: L.Map, maxProd: number): void {
         const ctrl = new L.Control({ position: 'bottomleft' });
         ctrl.onAdd = () => {
             const div = L.DomUtil.create('div', 'prod-legend');
@@ -1100,23 +1262,25 @@ export class RegionsComponent implements OnInit, AfterViewInit, OnDestroy {
               <div class="pl-gradient"></div>
               <div class="pl-labels">
                 <span>Faible</span>
-                <span>Max: ${maxProd} produits</span>
+                <span>Max: ${escapeHtml(maxProd)} produits</span>
               </div>`;
             return div;
         };
-        ctrl.addTo(this.map);
+        ctrl.addTo(leafletMap);
+        this.legend = ctrl;
     }
 
     private buildTooltip(r: RegionDisplay, color: string, pct: number): string {
-        const fee = r.deliveryFee?.toLocaleString('fr-FR') ?? '—';
-        const pop = r.population > 0 ? (r.population / 1_000_000).toFixed(2) + 'M' : '—';
-        const density = r.area > 0 ? (r.productCount / r.area * 1000).toFixed(1) : '—';
+        const fee = escapeHtml(r.deliveryFee.toLocaleString('fr-FR'));
+        const pop = r.population ? escapeHtml((r.population / 1_000_000).toFixed(2) + 'M') : '—';
+        const density = r.area ? escapeHtml((r.productCount / r.area * 1000).toFixed(1)) : '—';
+        const surface = r.area ? escapeHtml(r.area.toLocaleString('fr-FR')) + ' km²' : '—';
         const barW = Math.round(pct);
         return `
           <div class="rtt-card">
             <div class="rtt-head" style="background:${color}">
-              <span class="rtt-title">${r.name}</span>
-              <span class="rtt-sub">📍 ${r.capital} · ${(r.provinces ?? []).length} provinces</span>
+              <span class="rtt-title">${escapeHtml(r.name)}</span>
+              <span class="rtt-sub">📍 ${escapeHtml(r.capital)} · ${r.provinces.length} provinces</span>
             </div>
             <div class="rtt-body">
               <div class="rtt-kpis">
@@ -1143,54 +1307,26 @@ export class RegionsComponent implements OnInit, AfterViewInit, OnDestroy {
                   <div class="rtt-bar-fill" style="width:${barW}%;background:${color}"></div>
                 </div>
               </div>
-              <div class="rtt-footer">🚚 Livraison: ${fee} FCFA · Surface: ${r.area.toLocaleString('fr-FR')} km²</div>
+              <div class="rtt-footer">🚚 Livraison: ${fee} FCFA · Surface: ${surface}</div>
             </div>
           </div>`;
     }
 
-    selectRegion(region: RegionDisplay) {
-        const prev = this.selectedRegion();
-        if (prev) {
-            const pz = this.zoneLayers.get(prev.id);
-            if (pz) pz.setStyle({ fillOpacity: 0.18, weight: 1.5, opacity: 0.45 });
-        }
-
-        this.selectedRegion.set(region);
-
-        const zone = this.zoneLayers.get(region.id);
-        if (zone) zone.setStyle({ fillOpacity: 0.38, weight: 2.5, opacity: 0.8 });
-
-        if (region.coordinates && this.map) {
-            this.map.flyTo([region.coordinates.lat, region.coordinates.lng], 9, { duration: 1.1 });
-        }
+    private clearVendorMarkers(): void {
+        this.vendorMarkers.forEach(marker => marker.remove());
+        this.vendorMarkers = [];
     }
 
-    private loadVendors() {
-        this.vendorService.getVendors().subscribe({
-            next: (vendors) => {
-                if (this.mapReady) {
-                    this.buildVendorMarkers(vendors);
-                } else {
-                    const interval = setInterval(() => {
-                        if (this.mapReady) {
-                            clearInterval(interval);
-                            this.buildVendorMarkers(vendors);
-                        }
-                    }, 100);
-                }
-            }
-        });
-    }
+    private buildVendorMarkers(vendors: Vendor[]): void {
+        const leafletMap = this.map;
+        if (!leafletMap) return;
+        this.clearVendorMarkers();
 
-    private buildVendorMarkers(vendors: any[]) {
         vendors.forEach(v => {
-            const lat = v.location?.coordinates?.lat;
-            const lng = v.location?.coordinates?.lng;
-            if (!lat || !lng) return;
+            const coords = v.location?.coordinates;
+            if (!coords) return;
 
-            const prod = PRODUCTION[v.id];
-            const initial = (v.shopName || 'V').charAt(0).toUpperCase();
-
+            const initial = escapeHtml((v.shopName || 'V').charAt(0).toUpperCase());
             const icon = L.divIcon({
                 html: `<div class="vpin">
                          <div class="vpin-body">${initial}</div>
@@ -1203,65 +1339,41 @@ export class RegionsComponent implements OnInit, AfterViewInit, OnDestroy {
                 tooltipAnchor: [0, -48]
             });
 
-            const marker = L.marker([lat, lng], { icon });
-
-            marker.bindTooltip(this.buildVendorTooltip(v, prod), {
+            const marker = L.marker([coords.lat, coords.lng], { icon, title: v.shopName, alt: v.shopName, keyboard: true });
+            marker.bindTooltip(this.buildVendorTooltip(v), {
                 direction: 'top',
                 offset: [0, -4],
                 className: 'vtt',
                 opacity: 1,
                 sticky: false
             });
-
-            marker.addTo(this.map);
+            marker.on('click', () => this.zone.run(() => this.router.navigate(['/vendors', v.id])));
+            marker.addTo(leafletMap);
             this.vendorMarkers.push(marker);
         });
     }
 
-    private buildVendorTooltip(v: any, prod: typeof PRODUCTION[number] | undefined): string {
-        const stars = Math.round(v.rating ?? 0);
+    private buildVendorTooltip(v: Vendor): string {
+        const stars = Math.max(0, Math.min(5, Math.round(v.rating ?? 0)));
         const starHtml = '★'.repeat(stars) + '☆'.repeat(5 - stars);
-        const cropsHtml = (prod?.crops ?? [v.category]).map(c =>
-            `<span class="vtc">${c}</span>`
-        ).join('');
-        const areaLine = prod?.area
-            ? `<div class="vtt-row"><span>📐</span><span>${prod.area}</span></div>`
-            : '';
         return `
           <div class="vtt-card">
             <div class="vtt-head">
-              <div class="vtt-type">${prod?.type ?? v.category}</div>
-              <div class="vtt-name">${v.shopName}</div>
-              <div class="vtt-loc">📍 ${v.location?.city ?? ''}</div>
+              <div class="vtt-type">${escapeHtml(v.category)}</div>
+              <div class="vtt-name">${escapeHtml(v.shopName)}</div>
+              <div class="vtt-loc">📍 ${escapeHtml(v.location?.city)}</div>
             </div>
             <div class="vtt-body">
-              <div class="vtt-crops">${cropsHtml}</div>
               <div class="vtt-output">
-                <span class="vto-v">${prod?.output ?? '—'}</span>
-                <span class="vto-l">Production annuelle</span>
+                <span class="vto-v">${escapeHtml(v.productCount)}</span>
+                <span class="vto-l">Produits en ligne</span>
               </div>
-              ${areaLine}
               <div class="vtt-footer">
                 <span class="vtt-stars">${starHtml}</span>
-                <span class="vtt-rating">${v.rating ?? '—'} · ${v.reviewCount ?? 0} avis</span>
+                <span class="vtt-rating">${escapeHtml((v.rating ?? 0).toFixed(1))} · ${escapeHtml(v.reviewCount ?? 0)} avis</span>
               </div>
             </div>
           </div>`;
-    }
-
-    getRegionColor(region: Region | null): string {
-        if (!region) return '#10b981';
-        const list = this.regions();
-        if (!list.length) return '#10b981';
-        const max = Math.max(...list.map(r => r.productCount));
-        return this.productionColor((region as RegionDisplay).productCount ?? 0, max);
-    }
-
-    getProductionPct(region: RegionDisplay): number {
-        const list = this.regions();
-        if (!list.length) return 0;
-        const max = Math.max(...list.map(r => r.productCount));
-        return max > 0 ? Math.round((region.productCount / max) * 100) : 0;
     }
 
     private productionColor(count: number, max: number): string {
@@ -1281,14 +1393,5 @@ export class RegionsComponent implements OnInit, AfterViewInit, OnDestroy {
         const [r1, g1, b1] = stops[i];
         const [r2, g2, b2] = stops[i + 1];
         return `rgb(${Math.round(r1 + f * (r2 - r1))},${Math.round(g1 + f * (g2 - g1))},${Math.round(b1 + f * (b2 - b1))})`;
-    }
-
-    private calculateStats(regions: RegionDisplay[]) {
-        this.stats.set({
-            totalRegions: regions.length,
-            activeRegions: regions.filter(r => r.isActive).length,
-            totalVendors: regions.reduce((s, r) => s + r.vendorCount, 0),
-            totalProducts: regions.reduce((s, r) => s + r.productCount, 0)
-        });
     }
 }

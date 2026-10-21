@@ -1,6 +1,10 @@
-import { Component, inject } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { catchError, filter, of, startWith, switchMap, tap } from 'rxjs';
+import { MatDividerModule } from '@angular/material/divider';
+import { VendorService } from '@core/services/vendor.service';
 import { MatSidenavModule } from '@angular/material/sidenav';
 import { MatListModule } from '@angular/material/list';
 import { MatIconModule } from '@angular/material/icon';
@@ -23,12 +27,13 @@ import { AuthService } from '@core/services/auth.service';
         MatIconModule,
         MatToolbarModule,
         MatButtonModule,
-        MatMenuModule
+        MatMenuModule,
+        MatDividerModule
     ],
     template: `
     <div class="dashboard-container">
       <!-- Mobile sidebar overlay -->
-      <div class="sidebar-overlay" *ngIf="sidebarOpen" (click)="sidebarOpen = false"></div>
+      <button type="button" class="sidebar-overlay" *ngIf="sidebarOpen" (click)="sidebarOpen = false" aria-label="Fermer le menu"></button>
 
       <!-- Compact Sidebar -->
       <aside class="sidebar" [class.mobile-open]="sidebarOpen">
@@ -39,56 +44,30 @@ import { AuthService } from '@core/services/auth.service';
           </div>
         </div>
 
-        <nav class="sidebar-nav">
+        <nav class="sidebar-nav" aria-label="Navigation administration">
           <div class="nav-section">
-            <div class="nav-label">MAIN MENU</div>
-            <a routerLink="./analytics" routerLinkActive="active" class="nav-item">
+            <div class="nav-label">MENU PRINCIPAL</div>
+            <a routerLink="analytics" routerLinkActive="active" class="nav-item" (click)="sidebarOpen = false">
               <mat-icon>dashboard</mat-icon>
-              <span>Dashboard</span>
+              <span>Tableau de bord</span>
             </a>
           </div>
 
           <div class="nav-section">
             <div class="nav-label">GESTION</div>
-            <a routerLink="./users" routerLinkActive="active" class="nav-item">
-              <mat-icon>people</mat-icon>
-              <span>Users</span>
-            </a>
-            <a routerLink="./vendors" routerLinkActive="active" class="nav-item">
-              <mat-icon>store</mat-icon>
-              <span>Vendors</span>
-            </a>
-            <a routerLink="./products" routerLinkActive="active" class="nav-item">
-              <mat-icon>inventory_2</mat-icon>
-              <span>Products</span>
-            </a>
-            <a routerLink="./orders" routerLinkActive="active" class="nav-item">
-              <mat-icon>shopping_cart</mat-icon>
-              <span>Orders</span>
-            </a>
-            <a routerLink="./regions" routerLinkActive="active" class="nav-item">
-              <mat-icon>map</mat-icon>
-              <span>Regions</span>
-            </a>
-          </div>
-
-          <div class="nav-section">
-            <div class="nav-label">SYSTÈME</div>
-            <a routerLink="./content" routerLinkActive="active" class="nav-item">
-              <mat-icon>article</mat-icon>
-              <span>Content</span>
-            </a>
-            <a routerLink="./system" routerLinkActive="active" class="nav-item">
-              <mat-icon>settings</mat-icon>
-              <span>Settings</span>
-            </a>
+            @for (item of navItems; track item.route) {
+              <a [routerLink]="item.route" routerLinkActive="active" class="nav-item" (click)="sidebarOpen = false">
+                <mat-icon>{{ item.icon }}</mat-icon>
+                <span>{{ item.label }}</span>
+              </a>
+            }
           </div>
         </nav>
 
         <div class="sidebar-footer">
           <button mat-button class="logout-btn" (click)="logout()">
             <mat-icon>logout</mat-icon>
-            <span>Log Out</span>
+            <span>Déconnexion</span>
           </button>
         </div>
       </aside>
@@ -98,31 +77,23 @@ import { AuthService } from '@core/services/auth.service';
         <!-- Top Header -->
         <header class="top-header">
           <div class="header-left">
-            <button mat-icon-button class="hamburger-btn" (click)="sidebarOpen = !sidebarOpen">
+            <button mat-icon-button class="hamburger-btn" (click)="sidebarOpen = !sidebarOpen" aria-label="Ouvrir le menu">
               <mat-icon>menu</mat-icon>
             </button>
-            <h1 class="page-title">Analytics</h1>
-            <div class="breadcrumb">
-              <span>Full Statistics</span>
-              <span class="separator">•</span>
-              <span class="active">Results Summary</span>
-            </div>
+            <h1 class="page-title">{{ pageTitle() }}</h1>
           </div>
 
           <div class="header-right">
-            <button mat-icon-button class="header-btn">
-              <mat-icon>search</mat-icon>
-            </button>
-            <button mat-icon-button class="header-btn notification-btn">
+            <a mat-icon-button class="header-btn notification-btn" routerLink="vendors" [queryParams]="{ status: 'pending' }"
+               [attr.aria-label]="pendingVendors() + ' boutique(s) en attente de validation'">
               <mat-icon>notifications_none</mat-icon>
-              <span class="badge">3</span>
-            </button>
-            <button mat-icon-button class="header-btn">
-              <mat-icon>add</mat-icon>
-            </button>
-            <button mat-button [matMenuTriggerFor]="userMenu" class="user-btn">
+              @if (pendingVendors() > 0) {
+                <span class="badge">{{ pendingVendors() }}</span>
+              }
+            </a>
+            <button mat-button [matMenuTriggerFor]="userMenu" class="user-btn" aria-label="Menu utilisateur">
               <div class="avatar">
-                <img src="https://ui-avatars.com/api/?name=Admin&background=4F46E5&color=fff" alt="Admin">
+                <img [src]="avatarUrl()" [alt]="userName()">
               </div>
             </button>
             <mat-menu #userMenu="matMenu" class="user-menu">
@@ -130,9 +101,9 @@ import { AuthService } from '@core/services/auth.service';
                 <mat-icon>home</mat-icon>
                 <span>Retour au site</span>
               </button>
-              <button mat-menu-item>
+              <button mat-menu-item routerLink="/profile">
                 <mat-icon>person</mat-icon>
-                <span>Profile</span>
+                <span>Profil</span>
               </button>
               <mat-divider></mat-divider>
               <button mat-menu-item (click)="logout()">
@@ -304,23 +275,6 @@ import { AuthService } from '@core/services/auth.service';
       margin: 0;
     }
 
-    .breadcrumb {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      font-size: 0.875rem;
-      color: #9ca3af;
-    }
-
-    .breadcrumb .separator {
-      color: #d1d5db;
-    }
-
-    .breadcrumb .active {
-      color: #4F46E5;
-      font-weight: 500;
-    }
-
     .header-right {
       display: flex;
       align-items: center;
@@ -439,6 +393,9 @@ import { AuthService } from '@core/services/auth.service';
         inset: 0;
         background: rgba(0, 0, 0, 0.45);
         z-index: 999;
+        border: none;
+        padding: 0;
+        cursor: pointer;
       }
 
       .top-header { padding: 0.75rem 1rem; }
@@ -447,10 +404,62 @@ import { AuthService } from '@core/services/auth.service';
   `]
 })
 export class AdminDashboardComponent {
-    authService = inject(AuthService);
+    private readonly authService = inject(AuthService);
+    private readonly vendorService = inject(VendorService);
+    private readonly router = inject(Router);
+    private readonly destroyRef = inject(DestroyRef);
+
     sidebarOpen = false;
 
-    logout() {
+    readonly navItems = [
+        { route: 'orders', label: 'Commandes', icon: 'shopping_cart' },
+        { route: 'users', label: 'Utilisateurs', icon: 'people' },
+        { route: 'vendors', label: 'Vendeurs', icon: 'store' },
+        { route: 'products', label: 'Produits', icon: 'inventory_2' },
+        { route: 'regions', label: 'Régions', icon: 'map' }
+    ];
+
+    private readonly titles: Record<string, string> = {
+        analytics: 'Tableau de bord',
+        orders: 'Commandes',
+        users: 'Utilisateurs',
+        vendors: 'Vendeurs',
+        products: 'Produits',
+        regions: 'Régions'
+    };
+
+    private readonly currentUrl = signal(this.router.url);
+    readonly pendingVendors = signal(0);
+
+    readonly pageTitle = computed(() => {
+        const segment = this.currentUrl().split('?')[0].split('/').filter(Boolean).pop() ?? '';
+        return this.titles[segment] ?? 'Administration';
+    });
+
+    readonly userName = computed(() => {
+        const user = this.authService.currentUser();
+        return user ? `${user.firstName} ${user.lastName}`.trim() : 'Administrateur';
+    });
+
+    readonly avatarUrl = computed(() => {
+        const user = this.authService.currentUser();
+        return user?.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(this.userName())}&background=4F46E5&color=fff`;
+    });
+
+    constructor() {
+        // Titre + compteur des boutiques en attente, rafraîchis à chaque navigation
+        this.router.events.pipe(
+            filter((event): event is NavigationEnd => event instanceof NavigationEnd),
+            startWith(null),
+            tap(() => this.currentUrl.set(this.router.url)),
+            switchMap(() => this.vendorService.getVendors({ status: 'pending', size: 1 }).pipe(catchError(() => of(null)))),
+            takeUntilDestroyed(this.destroyRef)
+        ).subscribe(page => {
+            if (page) this.pendingVendors.set(page.total);
+        });
+    }
+
+    logout(): void {
         this.authService.logout();
     }
 }

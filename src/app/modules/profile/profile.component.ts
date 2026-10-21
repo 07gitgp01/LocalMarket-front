@@ -1,10 +1,9 @@
 import { Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { MatSidenavModule } from '@angular/material/sidenav';
 import { MatListModule } from '@angular/material/list';
+import { MatDividerModule } from '@angular/material/divider';
 import { MatIconModule } from '@angular/material/icon';
-import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 
 import { AuthService } from '@core/services/auth.service';
@@ -17,10 +16,9 @@ import { AuthService } from '@core/services/auth.service';
         RouterLink,
         RouterLinkActive,
         RouterOutlet,
-        MatSidenavModule,
         MatListModule,
+        MatDividerModule,
         MatIconModule,
-        MatButtonModule,
         MatCardModule
     ],
     template: `
@@ -31,10 +29,10 @@ import { AuthService } from '@core/services/auth.service';
         <mat-card class="md:w-64 flex-shrink-0 h-fit p-0 overflow-hidden">
           <div class="p-6 bg-green-50 text-center border-b">
             <div class="w-20 h-20 bg-gray-200 rounded-full mx-auto mb-3 flex items-center justify-center text-2xl font-bold text-gray-500 overflow-hidden">
-              <span *ngIf="!user()?.avatar">
+              <span *ngIf="!user()?.avatar" aria-hidden="true">
                 {{ user()?.firstName?.charAt(0) }}{{ user()?.lastName?.charAt(0) }}
               </span>
-              <img *ngIf="user()?.avatar" [src]="user()?.avatar" class="w-full h-full object-cover">
+              <img *ngIf="user()?.avatar" [src]="user()?.avatar" [alt]="'Photo de profil de ' + (user()?.firstName ?? '') + ' ' + (user()?.lastName ?? '')" class="w-full h-full object-cover">
             </div>
             <h3 class="font-bold text-gray-800 truncate">{{ user()?.firstName }} {{ user()?.lastName }}</h3>
             <p class="text-xs text-gray-500 truncate">{{ user()?.email }}</p>
@@ -68,10 +66,10 @@ import { AuthService } from '@core/services/auth.service';
             
             <mat-divider class="my-2"></mat-divider>
             
-            <a mat-list-item (click)="logout()" class="hover:bg-red-50 text-red-600 cursor-pointer">
+            <button mat-list-item type="button" (click)="logout()" class="hover:bg-red-50 text-red-600 cursor-pointer">
               <mat-icon matListItemIcon class="text-red-600">logout</mat-icon>
               <span matListItemTitle>Déconnexion</span>
-            </a>
+            </button>
           </mat-nav-list>
         </mat-card>
 
@@ -90,10 +88,10 @@ import { AuthService } from '@core/services/auth.service';
   `]
 })
 export class ProfileComponent {
-    authService = inject(AuthService);
-    user = this.authService.currentUser;
+    private readonly authService = inject(AuthService);
+    readonly user = this.authService.currentUser;
 
-    logout() {
+    logout(): void {
         this.authService.logout();
     }
 }

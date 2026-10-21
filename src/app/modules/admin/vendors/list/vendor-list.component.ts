@@ -1,25 +1,64 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RouterLink } from '@angular/router';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { Observable, catchError, debounceTime, distinctUntilChanged, filter, forkJoin, map, of, switchMap, tap } from 'rxjs';
 import { MatTableModule } from '@angular/material/table';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatChipsModule } from '@angular/material/chips';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatCardModule } from '@angular/material/card';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { MatCheckboxModule } from '@angular/material/checkbox';
-import { MatDialogModule, MatDialog } from '@angular/material/dialog';
+import { MatDialog } from '@angular/material/dialog';
 import { MatDividerModule } from '@angular/material/divider';
-import { debounceTime, distinctUntilChanged } from 'rxjs';
+import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 
 import { VendorService } from '@core/services/vendor.service';
-import { Vendor } from '@shared/models/product.model';
+import { RegionService } from '@core/services/region.service';
+import { NotificationService } from '@core/services/notification.service';
+import { Vendor, VendorFilters, VendorStatus } from '@shared/models/product.model';
+import { Region } from '@shared/models/region.model';
+import { Page } from '@shared/models/common.model';
+import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
+import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
+import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
+import { ConfirmDialogComponent, ConfirmDialogData } from '@shared/components/confirm-dialog/confirm-dialog.component';
+import { ReasonDialogComponent, ReasonDialogData } from '../../shared/reason-dialog.component';
+
+type VendorSort = NonNullable<VendorFilters['sort']>;
+
+const VENDOR_STATUSES: VendorStatus[] = ['pending', 'active', 'suspended', 'rejected'];
+
+const STATUS_LABELS: Record<VendorStatus, string> = {
+  pending: 'En attente',
+  active: 'Active',
+  suspended: 'Suspendue',
+  rejected: 'Rejetée'
+};
+
+interface VendorQuery {
+  page: number;
+  size: number;
+  status: VendorStatus | '';
+  q: string;
+  regionId: number | null;
+  sort: VendorSort;
+  reload: number;
+}
+
+type LoadState = { kind: 'loading' } | { kind: 'error' } | { kind: 'loaded'; page: Page<Vendor> };
+
+interface VendorCounts {
+  total: number;
+  pending: number;
+  active: number;
+  suspended: number;
+  rejected: number;
+}
 
 @Component({
   selector: 'app-vendor-list',
@@ -31,17 +70,17 @@ import { Vendor } from '@shared/models/product.model';
     MatTableModule,
     MatButtonModule,
     MatIconModule,
-    MatChipsModule,
     MatFormFieldModule,
     MatInputModule,
     MatSelectModule,
     MatMenuModule,
     MatCardModule,
-    MatProgressSpinnerModule,
     MatTooltipModule,
-    MatCheckboxModule,
-    MatDialogModule,
-    MatDividerModule
+    MatDividerModule,
+    MatPaginatorModule,
+    LoadingSpinnerComponent,
+    EmptyStateComponent,
+    ErrorStateComponent
   ],
   template: `
     <div class="vendor-list-page">
@@ -51,93 +90,86 @@ import { Vendor } from '@shared/models/product.model';
           <h1>Gestion des Vendeurs</h1>
           <p class="text-gray-600">Gérez et supervisez tous les vendeurs de la plateforme</p>
         </div>
-        <button mat-raised-button color="primary" routerLink="/admin/vendors/pending">
+        <button mat-raised-button color="primary" (click)="setStatus('pending')">
           <mat-icon>pending_actions</mat-icon>
-          Vendeurs en attente ({{ pendingCount() }})
+          Vendeurs en attente ({{ counts()?.pending ?? 0 }})
         </button>
       </div>
 
       <!-- Stats Cards -->
-      <div class="stats-grid">
-        <mat-card class="stat-card">
-          <div class="stat-icon blue">
-            <mat-icon>store</mat-icon>
-          </div>
-          <div class="stat-content">
-            <p class="stat-label">Total Vendeurs</p>
-            <h3 class="stat-value">{{ stats().total }}</h3>
-            <p class="stat-change positive">+{{ stats().newThisMonth }} ce mois</p>
-          </div>
-        </mat-card>
+      @if (counts(); as c) {
+        <div class="stats-grid">
+          <mat-card class="stat-card">
+            <div class="stat-icon blue"><mat-icon>store</mat-icon></div>
+            <div class="stat-content">
+              <p class="stat-label">Total Vendeurs</p>
+              <h3 class="stat-value">{{ c.total | number }}</h3>
+            </div>
+          </mat-card>
 
-        <mat-card class="stat-card">
-          <div class="stat-icon green">
-            <mat-icon>check_circle</mat-icon>
-          </div>
-          <div class="stat-content">
-            <p class="stat-label">Actifs</p>
-            <h3 class="stat-value">{{ stats().active }}</h3>
-            <p class="stat-change">{{ ((stats().active / stats().total) * 100).toFixed(0) }}% du total</p>
-          </div>
-        </mat-card>
+          <mat-card class="stat-card">
+            <div class="stat-icon green"><mat-icon>check_circle</mat-icon></div>
+            <div class="stat-content">
+              <p class="stat-label">Actives</p>
+              <h3 class="stat-value">{{ c.active | number }}</h3>
+              <p class="stat-change">{{ c.total ? ((c.active / c.total) * 100 | number:'1.0-0') : 0 }}% du total</p>
+            </div>
+          </mat-card>
 
-        <mat-card class="stat-card">
-          <div class="stat-icon orange">
-            <mat-icon>hourglass_empty</mat-icon>
-          </div>
-          <div class="stat-content">
-            <p class="stat-label">En Attente</p>
-            <h3 class="stat-value">{{ stats().pending }}</h3>
-            <p class="stat-change">À approuver</p>
-          </div>
-        </mat-card>
+          <mat-card class="stat-card">
+            <div class="stat-icon orange"><mat-icon>hourglass_empty</mat-icon></div>
+            <div class="stat-content">
+              <p class="stat-label">En attente</p>
+              <h3 class="stat-value">{{ c.pending | number }}</h3>
+              <p class="stat-change">À examiner</p>
+            </div>
+          </mat-card>
 
-        <mat-card class="stat-card">
-          <div class="stat-icon purple">
-            <mat-icon>attach_money</mat-icon>
-          </div>
-          <div class="stat-content">
-            <p class="stat-label">Revenus Totaux</p>
-            <h3 class="stat-value">{{ stats().totalRevenue | number:'1.0-0' }} FCFA</h3>
-            <p class="stat-change positive">+12% vs mois dernier</p>
-          </div>
-        </mat-card>
-      </div>
+          <mat-card class="stat-card">
+            <div class="stat-icon purple"><mat-icon>block</mat-icon></div>
+            <div class="stat-content">
+              <p class="stat-label">Suspendues / rejetées</p>
+              <h3 class="stat-value">{{ c.suspended | number }} / {{ c.rejected | number }}</h3>
+            </div>
+          </mat-card>
+        </div>
+      }
 
       <!-- Filters -->
       <mat-card class="filters-card">
         <div class="filters-row">
           <mat-form-field appearance="outline" class="search-field">
             <mat-label>Rechercher</mat-label>
-            <input matInput [formControl]="searchControl" placeholder="Nom, email, boutique...">
+            <input matInput [formControl]="searchControl" placeholder="Nom de boutique...">
             <mat-icon matPrefix>search</mat-icon>
           </mat-form-field>
 
           <mat-form-field appearance="outline">
             <mat-label>Statut</mat-label>
-            <mat-select [formControl]="statusControl">
+            <mat-select [value]="query().status" (selectionChange)="setStatus($event.value)">
               <mat-option value="">Tous</mat-option>
-              <mat-option value="active">Actifs</mat-option>
-              <mat-option value="pending">En attente</mat-option>
-              <mat-option value="suspended">Suspendus</mat-option>
-              <mat-option value="rejected">Rejetés</mat-option>
+              @for (s of statuses; track s) {
+                <mat-option [value]="s">{{ statusLabels[s] }}</mat-option>
+              }
             </mat-select>
           </mat-form-field>
 
           <mat-form-field appearance="outline">
             <mat-label>Région</mat-label>
-            <mat-select [formControl]="regionControl">
-              <mat-option value="">Toutes</mat-option>
-              <mat-option *ngFor="let region of regions" [value]="region">{{ region }}</mat-option>
+            <mat-select [value]="query().regionId" (selectionChange)="setRegion($event.value)">
+              <mat-option [value]="null">Toutes</mat-option>
+              @for (region of regions(); track region.id) {
+                <mat-option [value]="region.id">{{ region.name }}</mat-option>
+              }
             </mat-select>
           </mat-form-field>
 
           <mat-form-field appearance="outline">
             <mat-label>Trier par</mat-label>
-            <mat-select [formControl]="sortControl">
-              <mat-option value="name">Nom</mat-option>
+            <mat-select [value]="query().sort" (selectionChange)="setSort($event.value)">
               <mat-option value="date">Date d'inscription</mat-option>
-              <mat-option value="revenue">Revenus</mat-option>
+              <mat-option value="name">Nom</mat-option>
+              <mat-option value="rating">Note</mat-option>
               <mat-option value="products">Produits</mat-option>
             </mat-select>
           </mat-form-field>
@@ -147,170 +179,166 @@ import { Vendor } from '@shared/models/product.model';
             Réinitialiser
           </button>
 
-          <button mat-stroked-button (click)="exportVendors()">
+          <button mat-stroked-button (click)="exportVendors()" [disabled]="vendors().length === 0">
             <mat-icon>download</mat-icon>
-            Exporter
+            Exporter (CSV)
           </button>
         </div>
       </mat-card>
 
-      <!-- Loading -->
-      <div *ngIf="isLoading()" class="loading-state">
-        <mat-progress-spinner mode="indeterminate" diameter="50"></mat-progress-spinner>
-      </div>
+      @switch (state().kind) {
+        @case ('loading') {
+          <app-loading-spinner message="Chargement des vendeurs..."></app-loading-spinner>
+        }
+        @case ('error') {
+          <app-error-state message="Impossible de charger les vendeurs." (retry)="refresh()"></app-error-state>
+        }
+        @default {
+          <mat-card class="table-card">
+            <div class="table-header">
+              <h3>Liste des Vendeurs ({{ total() | number }})</h3>
+            </div>
 
-      <!-- Vendors Table -->
-      <mat-card *ngIf="!isLoading()" class="table-card">
-        <div class="table-header">
-          <h3>Liste des Vendeurs ({{ filteredVendors().length }})</h3>
-          <div class="selected-actions" *ngIf="selectedVendors().length > 0">
-            <span>{{ selectedVendors().length }} sélectionné(s)</span>
-            <button mat-button (click)="approveSelected()">
-              <mat-icon>check</mat-icon>
-              Approuver
-            </button>
-            <button mat-button (click)="suspendSelected()">
-              <mat-icon>block</mat-icon>
-              Suspendre
-            </button>
-            <button mat-button color="warn" (click)="deleteSelected()">
-              <mat-icon>delete</mat-icon>
-              Supprimer
-            </button>
-          </div>
-        </div>
+            @if (vendors().length === 0) {
+              <app-empty-state [compact]="true" icon="store_mall_directory" title="Aucun vendeur trouvé"
+                description="Essayez de modifier vos filtres de recherche"></app-empty-state>
+            } @else {
+              <div class="table-container">
+                <table mat-table [dataSource]="vendors()" class="vendors-table">
+                  <!-- Vendor Column -->
+                  <ng-container matColumnDef="vendor">
+                    <th mat-header-cell *matHeaderCellDef>Vendeur</th>
+                    <td mat-cell *matCellDef="let vendor">
+                      <div class="vendor-cell">
+                        <img [src]="vendor.logo || avatarFor(vendor)" [alt]="'Logo de ' + vendor.shopName" class="vendor-avatar">
+                        <div>
+                          <a class="vendor-name" [routerLink]="['/vendors', vendor.id]">{{ vendor.shopName }}</a>
+                          <div class="vendor-email">{{ vendor.category }}</div>
+                        </div>
+                      </div>
+                    </td>
+                  </ng-container>
 
-        <div class="table-container">
-          <table mat-table [dataSource]="filteredVendors()" class="vendors-table">
-            <!-- Checkbox Column -->
-            <ng-container matColumnDef="select">
-              <th mat-header-cell *matHeaderCellDef>
-                <mat-checkbox
-                  (change)="toggleAllVendors($event.checked)"
-                  [checked]="allSelected()"
-                  [indeterminate]="someSelected()">
-                </mat-checkbox>
-              </th>
-              <td mat-cell *matCellDef="let vendor">
-                <mat-checkbox
-                  (change)="toggleVendor(vendor, $event.checked)"
-                  [checked]="isSelected(vendor)">
-                </mat-checkbox>
-              </td>
-            </ng-container>
+                  <!-- Contact Column -->
+                  <ng-container matColumnDef="contact">
+                    <th mat-header-cell *matHeaderCellDef>Contact</th>
+                    <td mat-cell *matCellDef="let vendor">
+                      <div class="contact-cell">
+                        <div><mat-icon class="small-icon" aria-hidden="true">email</mat-icon> {{ vendor.contact?.email || '—' }}</div>
+                        <div><mat-icon class="small-icon" aria-hidden="true">phone</mat-icon> {{ vendor.contact?.phone || '—' }}</div>
+                        <div><mat-icon class="small-icon" aria-hidden="true">place</mat-icon> {{ vendor.location?.city }}{{ vendor.location?.region ? ', ' + vendor.location.region : '' }}</div>
+                      </div>
+                    </td>
+                  </ng-container>
 
-            <!-- Vendor Column -->
-            <ng-container matColumnDef="vendor">
-              <th mat-header-cell *matHeaderCellDef>Vendeur</th>
-              <td mat-cell *matCellDef="let vendor">
-                <div class="vendor-cell">
-                  <img [src]="vendor.logo || 'https://ui-avatars.com/api/?name=' + vendor.shopName" 
-                       [alt]="vendor.shopName" class="vendor-avatar">
-                  <div>
-                    <div class="vendor-name">{{ vendor.shopName }}</div>
-                    <div class="vendor-email">{{ vendor.email }}</div>
-                  </div>
-                </div>
-              </td>
-            </ng-container>
+                  <!-- Status Column -->
+                  <ng-container matColumnDef="status">
+                    <th mat-header-cell *matHeaderCellDef>Statut</th>
+                    <td mat-cell *matCellDef="let vendor">
+                      <span class="status-pill" [ngClass]="'status-' + vendor.status">{{ statusLabels[asVendor(vendor).status] }}</span>
+                      @if (vendor.status === 'rejected' && vendor.rejectionReason) {
+                        <div class="reason">{{ vendor.rejectionReason }}</div>
+                      }
+                      @if (vendor.status === 'suspended' && vendor.suspensionReason) {
+                        <div class="reason">{{ vendor.suspensionReason }}</div>
+                      }
+                    </td>
+                  </ng-container>
 
-            <!-- Contact Column -->
-            <ng-container matColumnDef="contact">
-              <th mat-header-cell *matHeaderCellDef>Contact</th>
-              <td mat-cell *matCellDef="let vendor">
-                <div class="contact-cell">
-                  <div><mat-icon class="small-icon">phone</mat-icon> {{ vendor.phone || 'N/A' }}</div>
-                  <div><mat-icon class="small-icon">place</mat-icon> {{ vendor.location?.region || 'N/A' }}</div>
-                </div>
-              </td>
-            </ng-container>
+                  <!-- Products Column -->
+                  <ng-container matColumnDef="products">
+                    <th mat-header-cell *matHeaderCellDef>Produits</th>
+                    <td mat-cell *matCellDef="let vendor">
+                      <a class="products-cell" routerLink="/admin/products" [queryParams]="{ vendorId: vendor.id }">
+                        <strong>{{ vendor.productCount | number }}</strong>
+                        <span class="text-gray-500">produits</span>
+                      </a>
+                    </td>
+                  </ng-container>
 
-            <!-- Status Column -->
-            <ng-container matColumnDef="status">
-              <th mat-header-cell *matHeaderCellDef>Statut</th>
-              <td mat-cell *matCellDef="let vendor">
-                <mat-chip [class]="'status-' + (vendor.status || 'active')">
-                  {{ getStatusLabel(vendor.status || 'active') }}
-                </mat-chip>
-              </td>
-            </ng-container>
+                  <!-- Rating Column -->
+                  <ng-container matColumnDef="rating">
+                    <th mat-header-cell *matHeaderCellDef>Note</th>
+                    <td mat-cell *matCellDef="let vendor">
+                      <strong>{{ vendor.rating | number:'1.1-1' }}</strong>
+                      <span class="text-gray-500"> ({{ vendor.reviewCount }})</span>
+                    </td>
+                  </ng-container>
 
-            <!-- Products Column -->
-            <ng-container matColumnDef="products">
-              <th mat-header-cell *matHeaderCellDef>Produits</th>
-              <td mat-cell *matCellDef="let vendor">
-                <div class="products-cell">
-                  <strong>{{ vendor.productCount || 0 }}</strong>
-                  <span class="text-gray-500">produits</span>
-                </div>
-              </td>
-            </ng-container>
+                  <!-- Date Column -->
+                  <ng-container matColumnDef="date">
+                    <th mat-header-cell *matHeaderCellDef>Inscription</th>
+                    <td mat-cell *matCellDef="let vendor">
+                      {{ vendor.createdAt | date:'dd/MM/yyyy' }}
+                    </td>
+                  </ng-container>
 
-            <!-- Revenue Column -->
-            <ng-container matColumnDef="revenue">
-              <th mat-header-cell *matHeaderCellDef>Revenus</th>
-              <td mat-cell *matCellDef="let vendor">
-                <strong>{{ vendor.totalRevenue || 0 | number:'1.0-0' }} FCFA</strong>
-              </td>
-            </ng-container>
+                  <!-- Actions Column -->
+                  <ng-container matColumnDef="actions">
+                    <th mat-header-cell *matHeaderCellDef>Actions</th>
+                    <td mat-cell *matCellDef="let vendor">
+                      @if (vendor.status === 'pending') {
+                        <button mat-icon-button color="primary" (click)="approveVendor(vendor)" [disabled]="busyId() === vendor.id"
+                          matTooltip="Approuver" [attr.aria-label]="'Approuver ' + vendor.shopName">
+                          <mat-icon>check_circle</mat-icon>
+                        </button>
+                      }
+                      <button mat-icon-button [matMenuTriggerFor]="menu" [disabled]="busyId() === vendor.id"
+                        [attr.aria-label]="'Actions pour ' + vendor.shopName">
+                        <mat-icon>more_vert</mat-icon>
+                      </button>
+                      <mat-menu #menu="matMenu">
+                        <a mat-menu-item [routerLink]="['/vendors', vendor.id]">
+                          <mat-icon>visibility</mat-icon>
+                          <span>Voir la boutique</span>
+                        </a>
+                        @if (vendor.status === 'pending') {
+                          <button mat-menu-item (click)="approveVendor(vendor)">
+                            <mat-icon>check_circle</mat-icon>
+                            <span>Approuver</span>
+                          </button>
+                          <button mat-menu-item (click)="rejectVendor(vendor)">
+                            <mat-icon>cancel</mat-icon>
+                            <span>Rejeter…</span>
+                          </button>
+                        }
+                        @if (vendor.status === 'active') {
+                          <button mat-menu-item (click)="suspendVendor(vendor)">
+                            <mat-icon>block</mat-icon>
+                            <span>Suspendre…</span>
+                          </button>
+                        }
+                        @if (vendor.status === 'suspended' || vendor.status === 'rejected') {
+                          <button mat-menu-item (click)="reactivateVendor(vendor)">
+                            <mat-icon>check_circle</mat-icon>
+                            <span>Réactiver</span>
+                          </button>
+                        }
+                        <mat-divider></mat-divider>
+                        <button mat-menu-item (click)="deleteVendor(vendor)" class="danger">
+                          <mat-icon>delete</mat-icon>
+                          <span>Supprimer</span>
+                        </button>
+                      </mat-menu>
+                    </td>
+                  </ng-container>
 
-            <!-- Date Column -->
-            <ng-container matColumnDef="date">
-              <th mat-header-cell *matHeaderCellDef>Inscription</th>
-              <td mat-cell *matCellDef="let vendor">
-                {{ vendor.createdAt | date:'dd/MM/yyyy' }}
-              </td>
-            </ng-container>
-
-            <!-- Actions Column -->
-            <ng-container matColumnDef="actions">
-              <th mat-header-cell *matHeaderCellDef>Actions</th>
-              <td mat-cell *matCellDef="let vendor">
-                <button mat-icon-button [matMenuTriggerFor]="menu">
-                  <mat-icon>more_vert</mat-icon>
-                </button>
-                <mat-menu #menu="matMenu">
-                  <button mat-menu-item [routerLink]="['/admin/vendors', vendor.id]">
-                    <mat-icon>visibility</mat-icon>
-                    <span>Voir détails</span>
-                  </button>
-                  <button mat-menu-item *ngIf="vendor.status === 'pending'" (click)="approveVendor(vendor)">
-                    <mat-icon>check_circle</mat-icon>
-                    <span>Approuver</span>
-                  </button>
-                  <button mat-menu-item *ngIf="vendor.status === 'active'" (click)="suspendVendor(vendor)">
-                    <mat-icon>block</mat-icon>
-                    <span>Suspendre</span>
-                  </button>
-                  <button mat-menu-item *ngIf="vendor.status === 'suspended'" (click)="activateVendor(vendor)">
-                    <mat-icon>check_circle</mat-icon>
-                    <span>Activer</span>
-                  </button>
-                  <button mat-menu-item (click)="editVendor(vendor)">
-                    <mat-icon>edit</mat-icon>
-                    <span>Modifier</span>
-                  </button>
-                  <mat-divider></mat-divider>
-                  <button mat-menu-item (click)="deleteVendor(vendor)" class="text-red-600">
-                    <mat-icon>delete</mat-icon>
-                    <span>Supprimer</span>
-                  </button>
-                </mat-menu>
-              </td>
-            </ng-container>
-
-            <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
-            <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
-          </table>
-        </div>
-
-        <!-- Empty State -->
-        <div *ngIf="filteredVendors().length === 0" class="empty-state">
-          <mat-icon>store_mall_directory</mat-icon>
-          <h3>Aucun vendeur trouvé</h3>
-          <p>Essayez de modifier vos filtres de recherche</p>
-        </div>
-      </mat-card>
+                  <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+                  <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
+                </table>
+              </div>
+              <mat-paginator
+                [length]="total()"
+                [pageIndex]="query().page - 1"
+                [pageSize]="query().size"
+                [pageSizeOptions]="[10, 20, 50, 100]"
+                (page)="onPage($event)"
+                aria-label="Pagination des vendeurs">
+              </mat-paginator>
+            }
+          </mat-card>
+        }
+      }
     </div>
   `,
   styles: [`
@@ -434,12 +462,6 @@ import { Vendor } from '@shared/models/product.model';
       font-weight: 600;
     }
 
-    .selected-actions {
-      display: flex;
-      gap: 1rem;
-      align-items: center;
-    }
-
     .table-container {
       overflow-x: auto;
     }
@@ -496,251 +518,260 @@ import { Vendor } from '@shared/models/product.model';
       flex-direction: column;
     }
 
-    mat-chip {
-      font-size: 0.75rem !important;
-      height: 24px !important;
-      min-height: 24px !important;
-    }
+    a.vendor-name { text-decoration: none; display: block; }
+    a.vendor-name:hover { text-decoration: underline; }
+    a.products-cell { color: inherit; text-decoration: none; }
+    a.products-cell:hover strong { text-decoration: underline; }
 
-    mat-chip.status-active {
-      background: #d1fae5 !important;
-      color: #065f46 !important;
+    .status-pill {
+      display: inline-block;
+      padding: 0.25rem 0.625rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
     }
+    .status-pill.status-active { background: #d1fae5; color: #065f46; }
+    .status-pill.status-pending { background: #fed7aa; color: #9a3412; }
+    .status-pill.status-suspended { background: #fee2e2; color: #991b1b; }
+    .status-pill.status-rejected { background: #f3f4f6; color: #4b5563; }
 
-    mat-chip.status-pending {
-      background: #fed7aa !important;
-      color: #9a3412 !important;
-    }
-
-    mat-chip.status-suspended {
-      background: #fee2e2 !important;
-      color: #991b1b !important;
-    }
-
-    mat-chip.status-rejected {
-      background: #f3f4f6 !important;
-      color: #4b5563 !important;
-    }
-
-    /* Loading & Empty */
-    .loading-state,
-    .empty-state {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 4rem 2rem;
-      text-align: center;
-    }
-
-    .empty-state mat-icon {
-      font-size: 64px;
-      width: 64px;
-      height: 64px;
-      color: #d1d5db;
-      margin-bottom: 1rem;
-    }
-
-    .empty-state h3 {
-      font-size: 1.5rem;
-      font-weight: 700;
-      color: #1f2937;
-      margin: 0 0 0.5rem 0;
-    }
-
-    .empty-state p {
+    .reason {
+      margin-top: 0.25rem;
+      font-size: 0.75rem;
       color: #6b7280;
-      margin: 0;
+      max-width: 220px;
     }
-  `]
+
+    .danger { color: var(--danger); }
+`]
 })
-export class VendorListComponent implements OnInit {
-  private vendorService = inject(VendorService);
-  private dialog = inject(MatDialog);
+export class AdminVendorListComponent {
+  private readonly vendorService = inject(VendorService);
+  private readonly regionService = inject(RegionService);
+  private readonly notifications = inject(NotificationService);
+  private readonly dialog = inject(MatDialog);
+  private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
 
-  vendors = signal<Vendor[]>([]);
-  filteredVendors = signal<Vendor[]>([]);
-  selectedVendors = signal<Vendor[]>([]);
-  isLoading = signal(true);
-  pendingCount = signal(0);
+  readonly statuses = VENDOR_STATUSES;
+  readonly statusLabels = STATUS_LABELS;
+  readonly displayedColumns = ['vendor', 'contact', 'status', 'products', 'rating', 'date', 'actions'];
 
-  stats = signal({
-    total: 0,
-    active: 0,
-    pending: 0,
-    suspended: 0,
-    newThisMonth: 0,
-    totalRevenue: 0
+  readonly searchControl = new FormControl('', { nonNullable: true });
+
+  readonly query = signal<VendorQuery>({
+    page: 1,
+    size: 20,
+    status: this.parseStatus(this.route.snapshot.queryParamMap.get('status')),
+    q: '',
+    regionId: this.parseRegionId(this.route.snapshot.queryParamMap.get('regionId')),
+    sort: 'date',
+    reload: 0
+  });
+  readonly state = signal<LoadState>({ kind: 'loading' });
+  readonly counts = signal<VendorCounts | null>(null);
+  readonly busyId = signal<number | null>(null);
+
+  readonly regions = toSignal(
+    this.regionService.getRegions().pipe(catchError(() => of<Region[]>([]))),
+    { initialValue: [] as Region[] }
+  );
+
+  readonly vendors = computed(() => {
+    const s = this.state();
+    return s.kind === 'loaded' ? s.page.items : [];
+  });
+  readonly total = computed(() => {
+    const s = this.state();
+    return s.kind === 'loaded' ? s.page.total : 0;
   });
 
-  regions = ['Centre', 'Hauts-Bassins', 'Cascades', 'Sahel', 'Est', 'Nord', 'Boucle du Mouhoun', 
-             'Centre-Nord', 'Centre-Ouest', 'Centre-Est', 'Centre-Sud', 'Plateau-Central', 'Sud-Ouest'];
+  constructor() {
+    toObservable(this.query).pipe(
+      tap(() => this.state.set({ kind: 'loading' })),
+      switchMap(q => this.vendorService.getVendors({
+        page: q.page,
+        size: q.size,
+        status: q.status || undefined,
+        q: q.q || undefined,
+        regionId: q.regionId ?? undefined,
+        sort: q.sort
+      }).pipe(
+        map((page): LoadState => ({ kind: 'loaded', page })),
+        catchError(() => of<LoadState>({ kind: 'error' }))
+      )),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(state => this.state.set(state));
 
-  displayedColumns = ['select', 'vendor', 'contact', 'status', 'products', 'revenue', 'date', 'actions'];
+    this.searchControl.valueChanges.pipe(
+      debounceTime(350),
+      map(value => value.trim()),
+      distinctUntilChanged(),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(q => this.query.update(current => ({ ...current, q, page: 1 })));
 
-  searchControl = new FormControl('');
-  statusControl = new FormControl('');
-  regionControl = new FormControl('');
-  sortControl = new FormControl('name');
+    // Liens entrants : ?status=pending (en-tête admin, tableau de bord) et ?regionId= (régions)
+    this.route.queryParamMap.pipe(
+      map(params => ({
+        status: this.parseStatus(params.get('status')),
+        regionId: this.parseRegionId(params.get('regionId'))
+      })),
+      filter(({ status, regionId }) => status !== this.query().status || regionId !== this.query().regionId),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(({ status, regionId }) => this.query.update(current => ({ ...current, status, regionId, page: 1 })));
 
-  ngOnInit() {
-    this.loadVendors();
-    this.setupFilters();
+    this.loadCounts();
   }
 
-  loadVendors() {
-    this.isLoading.set(true);
-    this.vendorService.getVendors().subscribe({
-      next: (vendors) => {
-        this.vendors.set(vendors);
-        this.filteredVendors.set(vendors);
-        this.calculateStats(vendors);
-        this.isLoading.set(false);
-      },
-      error: () => this.isLoading.set(false)
-    });
-
-    this.vendorService.getPendingVendors().subscribe({
-      next: (pending) => this.pendingCount.set(pending.length)
-    });
+  asVendor(vendor: Vendor): Vendor {
+    return vendor;
   }
 
-  setupFilters() {
-    this.searchControl.valueChanges
-      .pipe(debounceTime(300), distinctUntilChanged())
-      .subscribe(() => this.applyFilters());
-
-    this.statusControl.valueChanges.subscribe(() => this.applyFilters());
-    this.regionControl.valueChanges.subscribe(() => this.applyFilters());
-    this.sortControl.valueChanges.subscribe(() => this.applyFilters());
+  avatarFor(vendor: Vendor): string {
+    return `https://ui-avatars.com/api/?name=${encodeURIComponent(vendor.shopName)}`;
   }
 
-  applyFilters() {
-    let filtered = [...this.vendors()];
-
-    const search = this.searchControl.value?.toLowerCase();
-    if (search) {
-      filtered = filtered.filter(v =>
-        v.shopName.toLowerCase().includes(search) ||
-        v.email?.toLowerCase().includes(search) ||
-        v.phone?.toLowerCase().includes(search)
-      );
-    }
-
-    const status = this.statusControl.value;
-    if (status) {
-      filtered = filtered.filter(v => (v as any).status === status);
-    }
-
-    const region = this.regionControl.value;
-    if (region) {
-      filtered = filtered.filter(v => v.location?.region === region);
-    }
-
-    this.filteredVendors.set(filtered);
+  setStatus(status: VendorStatus | ''): void {
+    this.query.update(current => ({ ...current, status, page: 1 }));
   }
 
-  calculateStats(vendors: Vendor[]) {
-    const now = new Date();
-    const thisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-
-    this.stats.set({
-      total: vendors.length,
-      active: vendors.filter(v => (v as any).status === 'active').length,
-      pending: vendors.filter(v => (v as any).status === 'pending').length,
-      suspended: vendors.filter(v => (v as any).status === 'suspended').length,
-      newThisMonth: vendors.filter(v => new Date(v.createdAt || '') >= thisMonth).length,
-      totalRevenue: vendors.reduce((sum, v) => sum + ((v as any).totalRevenue || 0), 0)
-    });
+  setRegion(regionId: number | null): void {
+    this.query.update(current => ({ ...current, regionId, page: 1 }));
   }
 
-  getStatusLabel(status: string): string {
-    const labels: any = {
-      active: 'Actif',
-      pending: 'En attente',
-      suspended: 'Suspendu',
-      rejected: 'Rejeté'
+  setSort(sort: VendorSort): void {
+    this.query.update(current => ({ ...current, sort, page: 1 }));
+  }
+
+  onPage(event: PageEvent): void {
+    this.query.update(current => ({ ...current, page: event.pageIndex + 1, size: event.pageSize }));
+  }
+
+  refresh(): void {
+    this.query.update(current => ({ ...current, reload: current.reload + 1 }));
+    this.loadCounts();
+  }
+
+  resetFilters(): void {
+    this.searchControl.setValue('', { emitEvent: false });
+    this.query.update(current => ({ ...current, page: 1, status: '', q: '', regionId: null, sort: 'date' }));
+  }
+
+  approveVendor(vendor: Vendor): void {
+    this.run(vendor, this.vendorService.approveVendor(vendor.id), `« ${vendor.shopName} » approuvée`);
+  }
+
+  rejectVendor(vendor: Vendor): void {
+    this.askReason({
+      title: `Rejeter « ${vendor.shopName} »`,
+      message: 'Le motif sera communiqué au vendeur.',
+      label: 'Motif du rejet',
+      confirmText: 'Rejeter',
+      required: true
+    }).subscribe(reason =>
+      this.run(vendor, this.vendorService.rejectVendor(vendor.id, reason), `« ${vendor.shopName} » rejetée`));
+  }
+
+  suspendVendor(vendor: Vendor): void {
+    this.askReason({
+      title: `Suspendre « ${vendor.shopName} »`,
+      message: 'La boutique et ses produits ne seront plus visibles du public.',
+      label: 'Motif de la suspension',
+      confirmText: 'Suspendre'
+    }).subscribe(reason =>
+      this.run(vendor, this.vendorService.suspendVendor(vendor.id, reason || undefined), `« ${vendor.shopName} » suspendue`));
+  }
+
+  reactivateVendor(vendor: Vendor): void {
+    this.run(vendor, this.vendorService.reactivateVendor(vendor.id), `« ${vendor.shopName} » réactivée`);
+  }
+
+  deleteVendor(vendor: Vendor): void {
+    const data: ConfirmDialogData = {
+      title: 'Supprimer cette boutique ?',
+      message: `« ${vendor.shopName} » et ses produits seront définitivement supprimés.`,
+      confirmText: 'Supprimer',
+      confirmColor: 'warn',
+      icon: 'delete_forever'
     };
-    return labels[status] || status;
+    this.dialog.open<ConfirmDialogComponent, ConfirmDialogData, boolean>(ConfirmDialogComponent, { data, width: '440px' })
+      .afterClosed()
+      .pipe(filter(Boolean), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.run(vendor, this.vendorService.deleteVendor(vendor.id), `« ${vendor.shopName} » supprimée`));
   }
 
-  toggleVendor(vendor: Vendor, checked: boolean) {
-    const selected = this.selectedVendors();
-    if (checked) {
-      this.selectedVendors.set([...selected, vendor]);
-    } else {
-      this.selectedVendors.set(selected.filter(v => v.id !== vendor.id));
-    }
+  /** Export CSV de la page affichée (généré côté client). */
+  exportVendors(): void {
+    const header = ['ID', 'Boutique', 'Catégorie', 'Email', 'Téléphone', 'Ville', 'Région', 'Statut', 'Produits', 'Note', 'Inscription'];
+    const rows = this.vendors().map(v => [
+      v.id,
+      v.shopName,
+      v.category,
+      v.contact?.email ?? '',
+      v.contact?.phone ?? '',
+      v.location?.city ?? '',
+      v.location?.region ?? '',
+      STATUS_LABELS[v.status],
+      v.productCount,
+      v.rating,
+      v.createdAt.slice(0, 10)
+    ]);
+    const csv = [header, ...rows].map(r => r.map(cell => this.csvCell(cell)).join(';')).join('\r\n');
+    const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `vendeurs-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
   }
 
-  toggleAllVendors(checked: boolean) {
-    this.selectedVendors.set(checked ? [...this.filteredVendors()] : []);
+  private askReason(data: ReasonDialogData): Observable<string> {
+    return this.dialog.open<ReasonDialogComponent, ReasonDialogData, string>(ReasonDialogComponent, { data, width: '480px' })
+      .afterClosed()
+      .pipe(
+        filter((reason): reason is string => reason !== undefined),
+        takeUntilDestroyed(this.destroyRef)
+      );
   }
 
-  isSelected(vendor: Vendor): boolean {
-    return this.selectedVendors().some(v => v.id === vendor.id);
-  }
-
-  allSelected(): boolean {
-    return this.filteredVendors().length > 0 && 
-           this.selectedVendors().length === this.filteredVendors().length;
-  }
-
-  someSelected(): boolean {
-    return this.selectedVendors().length > 0 && !this.allSelected();
-  }
-
-  approveVendor(vendor: Vendor) {
-    this.vendorService.approveVendor(vendor.id).subscribe(() => {
-      this.loadVendors();
+  private run(vendor: Vendor, action$: Observable<unknown>, message: string): void {
+    this.busyId.set(vendor.id);
+    action$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.busyId.set(null);
+        this.notifications.success(message);
+        this.refresh();
+      },
+      error: () => this.busyId.set(null)
     });
   }
 
-  suspendVendor(vendor: Vendor) {
-    this.vendorService.suspendVendor(vendor.id, 'Suspendu par admin').subscribe(() => {
-      this.loadVendors();
-    });
+  /** Effectifs par statut : un appel size=1 par statut (seul `total` est lu). */
+  private loadCounts(): void {
+    const count = (status?: VendorStatus) =>
+      this.vendorService.getVendors({ status, size: 1 }).pipe(map(page => page.total));
+    forkJoin({
+      total: count(),
+      pending: count('pending'),
+      active: count('active'),
+      suspended: count('suspended'),
+      rejected: count('rejected')
+    }).pipe(catchError(() => of(null)), takeUntilDestroyed(this.destroyRef))
+      .subscribe(counts => this.counts.set(counts));
   }
 
-  activateVendor(vendor: Vendor) {
-    this.vendorService.activateVendor(vendor.id).subscribe(() => {
-      this.loadVendors();
-    });
+  private parseStatus(value: string | null): VendorStatus | '' {
+    return value && (VENDOR_STATUSES as string[]).includes(value) ? value as VendorStatus : '';
   }
 
-  deleteVendor(vendor: Vendor) {
-    if (confirm(`Êtes-vous sûr de vouloir supprimer ${vendor.shopName} ?`)) {
-      this.vendorService.deleteVendor(vendor.id).subscribe(() => {
-        this.loadVendors();
-      });
-    }
+  private parseRegionId(value: string | null): number | null {
+    const id = Number(value);
+    return value && Number.isInteger(id) && id > 0 ? id : null;
   }
 
-  editVendor(vendor: Vendor) {
-    // TODO: Ouvrir dialog d'édition
-  }
-
-  approveSelected() {
-    // TODO: Approuver en masse
-  }
-
-  suspendSelected() {
-    // TODO: Suspendre en masse
-  }
-
-  deleteSelected() {
-    // TODO: Supprimer en masse
-  }
-
-  resetFilters() {
-    this.searchControl.setValue('');
-    this.statusControl.setValue('');
-    this.regionControl.setValue('');
-    this.sortControl.setValue('name');
-  }
-
-  exportVendors() {
-    // TODO: Export CSV
-    console.log('Export vendors');
+  private csvCell(value: string | number): string {
+    const text = String(value);
+    return /[";\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   }
 }

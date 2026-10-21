@@ -1,40 +1,22 @@
-import { Component, computed, Inject } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
-import { RouterLink } from '@angular/router';
-import { FormsModule } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
+import { catchError, debounceTime, map, of, switchMap } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatInputModule } from '@angular/material/input';
-import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatDividerModule } from '@angular/material/divider';
-import { MatDialog, MatDialogModule, MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatTooltipModule } from '@angular/material/tooltip';
 
 import { CartService } from '@core/services/cart.service';
+import { AuthService } from '@core/services/auth.service';
+import { OrderService } from '@core/services/order.service';
+import { PaymentService } from '@core/services/payment.service';
 import { NotificationService } from '@core/services/notification.service';
-
-const PROMO_CODES: Record<string, { discount: number; label: string }> = {
-  'welcome10': { discount: 0.10, label: '10%' },
-  'save20':    { discount: 0.20, label: '20%' },
-  'promo15':   { discount: 0.15, label: '15%' },
-  'localmarket': { discount: 0.05, label: '5%' }
-};
-
-@Component({
-  selector: 'app-cart-confirm-dialog',
-  standalone: true,
-  imports: [MatButtonModule, MatDialogModule],
-  template: `
-    <h2 mat-dialog-title>{{ data.title }}</h2>
-    <mat-dialog-content><p>{{ data.message }}</p></mat-dialog-content>
-    <mat-dialog-actions align="end">
-      <button mat-button mat-dialog-close>Annuler</button>
-      <button mat-flat-button color="warn" [mat-dialog-close]="true">Confirmer</button>
-    </mat-dialog-actions>
-  `
-})
-export class CartConfirmDialogComponent {
-  constructor(@Inject(MAT_DIALOG_DATA) public data: { title: string; message: string }) {}
-}
+import { PaymentMethodInfo, ShippingQuote } from '@shared/models/order.model';
+import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
+import { ConfirmDialogComponent, ConfirmDialogData } from '@shared/components/confirm-dialog/confirm-dialog.component';
 
 @Component({
   selector: 'app-cart',
@@ -42,13 +24,12 @@ export class CartConfirmDialogComponent {
   imports: [
     CommonModule,
     RouterLink,
-    FormsModule,
     MatButtonModule,
     MatIconModule,
-    MatInputModule,
-    MatFormFieldModule,
     MatDividerModule,
-    MatDialogModule
+    MatDialogModule,
+    MatTooltipModule,
+    LoadingSpinnerComponent
   ],
   template: `
     <div class="cart-container">
@@ -66,7 +47,9 @@ export class CartConfirmDialogComponent {
       </div>
 
       <!-- Empty Cart -->
-      <div *ngIf="cartCount() === 0" class="empty-cart">
+      <app-loading-spinner *ngIf="loading() && cartCount() === 0" message="Chargement du panier..."></app-loading-spinner>
+
+      <div *ngIf="!loading() && cartCount() === 0" class="empty-cart">
         <div class="empty-icon">
           <mat-icon>shopping_cart</mat-icon>
         </div>
@@ -96,14 +79,15 @@ export class CartConfirmDialogComponent {
             <div class="table-body">
               <div class="cart-item" *ngFor="let item of cartItems()">
                 <!-- Remove Button -->
-                <button class="remove-btn" (click)="removeItem(item.productId)" matTooltip="Supprimer">
+                <button type="button" class="remove-btn" (click)="removeItem(item.id)" matTooltip="Supprimer" [attr.aria-label]="'Retirer ' + (item.product?.name ?? 'l’article') + ' du panier'">
                   <mat-icon>close</mat-icon>
                 </button>
 
                 <!-- Product Info -->
                 <div class="product-info">
                   <a [routerLink]="['/products', item.productId]" class="product-image">
-                    <img [src]="item.product?.images?.[0]" [alt]="item.product?.name">
+                    <img *ngIf="item.product?.images?.[0]; else noImg" [src]="item.product?.images?.[0]" [alt]="item.product?.name ?? 'Produit'">
+                    <ng-template #noImg><mat-icon class="no-img" aria-hidden="true">image_not_supported</mat-icon></ng-template>
                   </a>
                   <div class="product-details">
                     <a [routerLink]="['/products', item.productId]" class="product-name">
@@ -115,15 +99,17 @@ export class CartConfirmDialogComponent {
 
                 <!-- Price -->
                 <div class="product-price">
-                  {{ item.product?.price | number }} FCFA
+                  {{ item.product?.price ?? 0 | number:'1.0-0' }} FCFA
                 </div>
 
                 <!-- Quantity Controls -->
                 <div class="quantity-controls">
                   <button 
-                    class="qty-btn" 
-                    (click)="updateQuantity(item.productId, item.quantity - 1)"
-                    [disabled]="item.quantity <= 1"
+                    type="button"
+                    class="qty-btn"
+                    (click)="updateQuantity(item.id, item.quantity - 1)"
+                    [disabled]="item.quantity <= (item.product?.minOrder ?? 1)"
+                    aria-label="Diminuer la quantité"
                   >
                     <mat-icon>remove</mat-icon>
                   </button>
@@ -131,12 +117,15 @@ export class CartConfirmDialogComponent {
                     type="number" 
                     class="qty-input" 
                     [value]="item.quantity"
-                    (change)="onQuantityChange($event, item.productId)"
-                    min="1"
+                    (change)="onQuantityChange($event, item.id)"
+                    [min]="item.product?.minOrder ?? 1"
+                    [attr.aria-label]="'Quantité de ' + (item.product?.name ?? 'l’article')"
                   >
                   <button 
-                    class="qty-btn" 
-                    (click)="updateQuantity(item.productId, item.quantity + 1)"
+                    type="button"
+                    class="qty-btn"
+                    (click)="updateQuantity(item.id, item.quantity + 1)"
+                    aria-label="Augmenter la quantité"
                   >
                     <mat-icon>add</mat-icon>
                   </button>
@@ -144,7 +133,7 @@ export class CartConfirmDialogComponent {
 
                 <!-- Subtotal -->
                 <div class="product-subtotal">
-                  {{ (item.product?.price || 0) * item.quantity | number }} FCFA
+                  {{ (item.product?.price ?? 0) * item.quantity | number:'1.0-0' }} FCFA
                 </div>
               </div>
             </div>
@@ -152,22 +141,7 @@ export class CartConfirmDialogComponent {
 
           <!-- Cart Actions -->
           <div class="cart-actions">
-            <div class="coupon-section">
-              <input
-                type="text"
-                class="coupon-input"
-                placeholder="Code promo (ex: SAVE20)"
-                [(ngModel)]="promoCode"
-                [disabled]="!!appliedCode"
-              >
-              <button mat-stroked-button class="apply-coupon-btn" (click)="applyCoupon()" *ngIf="!appliedCode">
-                Appliquer
-              </button>
-              <button mat-stroked-button color="warn" class="apply-coupon-btn" (click)="removeCoupon()" *ngIf="appliedCode">
-                <mat-icon>close</mat-icon> Retirer
-              </button>
-            </div>
-            <button mat-stroked-button color="warn" class="clear-cart-btn" (click)="clearCart()">
+            <button mat-stroked-button color="warn" type="button" class="clear-cart-btn" (click)="clearCart()">
               <mat-icon>delete_outline</mat-icon>
               Vider le panier
             </button>
@@ -181,41 +155,37 @@ export class CartConfirmDialogComponent {
           <div class="summary-content">
             <div class="summary-row">
               <span class="label">Articles ({{ cartCount() }})</span>
-              <span class="value">{{ subtotal() | number }} FCFA</span>
+              <span class="value">{{ subtotal() | number:'1.0-0' }} FCFA</span>
             </div>
 
             <div class="summary-row">
-              <span class="label">Sous-total</span>
-              <span class="value">{{ subtotal() | number }} FCFA</span>
+              <span class="label">Livraison standard (estimation)</span>
+              <span class="value" *ngIf="quote() as q; else quoteLoading" [class.free]="q.shippingCost === 0">
+                {{ q.shippingCost === 0 ? 'Offerte' : (q.shippingCost | number:'1.0-0') + ' FCFA' }}
+              </span>
+              <ng-template #quoteLoading><span class="value">—</span></ng-template>
             </div>
 
-            <div class="summary-row">
-              <span class="label">Livraison</span>
-              <span class="value">{{ shippingCost | number }} FCFA</span>
-            </div>
-
-            <div class="summary-row">
-              <span class="label">Taxes</span>
-              <span class="value free">Offertes</span>
-            </div>
-
-            <div class="summary-row discount" *ngIf="discount > 0">
-              <span class="label">Réduction</span>
-              <span class="value">- {{ discount | number }} FCFA</span>
-            </div>
+            <p class="shipping-hint" *ngIf="remainingForFreeShipping() > 0">
+              <mat-icon aria-hidden="true">local_shipping</mat-icon>
+              Plus que {{ remainingForFreeShipping() | number:'1.0-0' }} FCFA pour la livraison offerte
+              (dès {{ quote()?.freeShippingThreshold | number:'1.0-0' }} FCFA)
+            </p>
 
             <mat-divider></mat-divider>
 
             <div class="summary-row total">
-              <span class="label">Total</span>
-              <span class="value">{{ total() | number }} FCFA</span>
+              <span class="label">Total estimé</span>
+              <span class="value">{{ total() | number:'1.0-0' }} FCFA</span>
             </div>
           </div>
 
-          <a routerLink="/checkout" mat-flat-button color="primary" class="checkout-btn">
-            Procéder au paiement
+          <p class="estimate-note">Le montant définitif est calculé à la validation de la commande.</p>
+
+          <button type="button" mat-flat-button color="primary" class="checkout-btn" (click)="checkout()">
+            Commander
             <mat-icon>arrow_forward</mat-icon>
-          </a>
+          </button>
 
           <a routerLink="/products" class="continue-shopping">
             <mat-icon>arrow_back</mat-icon>
@@ -225,20 +195,19 @@ export class CartConfirmDialogComponent {
           <!-- Payment Methods -->
           <div class="payment-methods">
             <p>Paiement sécurisé</p>
-            <div class="payment-icons">
-              <div class="payment-icon orange-money">
-                <span>OM</span>
-              </div>
-              <div class="payment-icon moov">
-                <span>Moov</span>
-              </div>
-              <div class="payment-icon wave">
-                <span>Wave</span>
-              </div>
-              <div class="payment-icon visa">
-                <mat-icon>credit_card</mat-icon>
-              </div>
-            </div>
+            <ul class="payment-icons">
+              <li *ngFor="let method of paymentMethods()" class="payment-icon" [ngClass]="method.code"
+                  [title]="method.label">
+                <ng-container [ngSwitch]="method.code">
+                  <span *ngSwitchCase="'orange_money'" aria-hidden="true">OM</span>
+                  <span *ngSwitchCase="'moov_money'" aria-hidden="true">Moov</span>
+                  <span *ngSwitchCase="'wave'" aria-hidden="true">Wave</span>
+                  <mat-icon *ngSwitchCase="'cash_on_delivery'" aria-hidden="true">payments</mat-icon>
+                  <mat-icon *ngSwitchDefault aria-hidden="true">credit_card</mat-icon>
+                </ng-container>
+                <span class="sr-only">{{ method.label }}</span>
+              </li>
+            </ul>
           </div>
         </div>
 
@@ -584,31 +553,6 @@ export class CartConfirmDialogComponent {
       flex-wrap: wrap;
     }
 
-    .coupon-section {
-      display: flex;
-      gap: 0.75rem;
-      flex: 1;
-      min-width: 300px;
-    }
-
-    .coupon-input {
-      flex: 1;
-      padding: 0.875rem 1rem;
-      border: 2px solid #e5e7eb;
-      border-radius: 8px;
-      font-size: 0.95rem;
-      transition: all 0.3s ease;
-    }
-
-    .coupon-input:focus {
-      outline: none;
-      border-color: #10b981;
-    }
-
-    .apply-coupon-btn {
-      white-space: nowrap;
-    }
-
     .clear-cart-btn {
       white-space: nowrap;
     }
@@ -714,6 +658,49 @@ export class CartConfirmDialogComponent {
       height: 18px;
     }
 
+    .shipping-hint {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin: 0;
+      padding: 0.75rem;
+      border-radius: 8px;
+      background: var(--primary-tint);
+      color: var(--primary);
+      font-size: 0.85rem;
+    }
+
+    .shipping-hint mat-icon {
+      font-size: 18px;
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+
+    .estimate-note {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin: 0 0 1rem 0;
+    }
+
+    .product-image .no-img {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-muted);
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+
     /* Payment Methods */
     .payment-methods {
       margin-top: 2rem;
@@ -729,6 +716,9 @@ export class CartConfirmDialogComponent {
     }
 
     .payment-icons {
+      list-style: none;
+      margin: 0;
+      padding: 0;
       display: flex;
       justify-content: center;
       gap: 0.75rem;
@@ -753,16 +743,20 @@ export class CartConfirmDialogComponent {
       box-shadow: 0 2px 8px rgba(16, 185, 129, 0.2);
     }
 
-    .payment-icon.orange-money {
+    .payment-icon.orange_money {
       background: #ff6b00;
       color: white;
       border-color: #ff6b00;
     }
 
-    .payment-icon.moov {
+    .payment-icon.moov_money {
       background: #009fe3;
       color: white;
       border-color: #009fe3;
+    }
+
+    .payment-icon {
+      position: relative;
     }
 
     .payment-icon.wave {
@@ -771,84 +765,100 @@ export class CartConfirmDialogComponent {
       border-color: #00d9a3;
     }
 
-    .payment-icon.visa {
+    .payment-icon.card,
+    .payment-icon.cash_on_delivery {
       color: #1a1f71;
     }
   `]
 })
 export class CartComponent {
-  cartItems = this.cartService.cartItems;
-  cartCount = this.cartService.itemCount;
-  subtotal = this.cartService.totalAmount;
+  private readonly cartService = inject(CartService);
+  private readonly orderService = inject(OrderService);
+  private readonly paymentService = inject(PaymentService);
+  private readonly auth = inject(AuthService);
+  private readonly notification = inject(NotificationService);
+  private readonly dialog = inject(MatDialog);
+  private readonly router = inject(Router);
 
-  shippingCost = 2000;
-  discountRate = 0;
-  appliedCode = '';
-  promoCode = '';
+  readonly cartItems = this.cartService.cartItems;
+  readonly cartCount = this.cartService.itemCount;
+  readonly loading = this.cartService.loading;
+  readonly subtotal = this.cartService.totalAmount;
 
-  discountAmount = computed(() => this.subtotal() * this.discountRate);
-  total = computed(() => this.subtotal() + this.shippingCost - this.discountAmount());
+  /** Région de l'adresse par défaut de l'utilisateur connecté (sinon tarif national). */
+  private readonly region = computed(() => this.auth.currentUser()?.address?.region ?? null);
 
-  constructor(
-    private cartService: CartService,
-    private notification: NotificationService,
-    private dialog: MatDialog
-  ) { }
+  /** Estimation des frais de livraison standard, recalculée quand le panier change. */
+  readonly quote = toSignal(
+    toObservable(computed(() => ({ subtotal: this.subtotal(), region: this.region() }))).pipe(
+      debounceTime(250),
+      switchMap(({ subtotal, region }) =>
+        subtotal > 0
+          ? this.orderService.getShippingQuote(subtotal, region, 'standard').pipe(catchError(() => of(null)))
+          : of(null)
+      )
+    ),
+    { initialValue: null as ShippingQuote | null }
+  );
 
-  updateQuantity(productId: number, quantity: number) {
+  readonly remainingForFreeShipping = computed(() => {
+    const q = this.quote();
+    return q && q.shippingCost > 0 ? Math.max(0, q.freeShippingThreshold - this.subtotal()) : 0;
+  });
+
+  readonly total = computed(() => this.subtotal() + (this.quote()?.shippingCost ?? 0));
+
+  readonly paymentMethods = toSignal(
+    this.paymentService.getMethods().pipe(
+      map(methods => methods.filter(m => m.enabled)),
+      catchError(() => of([] as PaymentMethodInfo[]))
+    ),
+    { initialValue: [] as PaymentMethodInfo[] }
+  );
+
+  updateQuantity(itemId: number, quantity: number): void {
     if (quantity > 0) {
-      this.cartService.updateQuantity(productId, quantity);
+      this.cartService.updateQuantity(itemId, quantity);
     }
   }
 
-  onQuantityChange(event: any, productId: number) {
-    const quantity = parseInt(event.target.value);
+  onQuantityChange(event: Event, itemId: number): void {
+    const input = event.target as HTMLInputElement;
+    const quantity = parseInt(input.value, 10);
     if (quantity > 0) {
-      this.updateQuantity(productId, quantity);
+      this.updateQuantity(itemId, quantity);
+    } else {
+      const current = this.cartItems().find(i => i.id === itemId);
+      input.value = String(current?.quantity ?? 1);
     }
   }
 
-  removeItem(productId: number) {
-    this.cartService.removeFromCart(productId);
+  removeItem(itemId: number): void {
+    this.cartService.removeFromCart(itemId);
   }
 
-  clearCart() {
-    this.dialog.open(CartConfirmDialogComponent, {
-      data: { title: 'Vider le panier', message: 'Êtes-vous sûr de vouloir supprimer tous les articles de votre panier ?' },
+  clearCart(): void {
+    this.dialog.open<ConfirmDialogComponent, ConfirmDialogData, boolean>(ConfirmDialogComponent, {
+      data: {
+        title: 'Vider le panier',
+        message: 'Êtes-vous sûr de vouloir supprimer tous les articles de votre panier ?',
+        confirmText: 'Vider',
+        icon: 'remove_shopping_cart'
+      },
       width: '400px'
     }).afterClosed().subscribe(confirmed => {
       if (confirmed) {
         this.cartService.clearCart();
-        this.removeCoupon();
         this.notification.info('Panier vidé');
       }
     });
   }
 
-  applyCoupon() {
-    const code = this.promoCode.trim().toLowerCase();
-    if (!code) {
-      this.notification.warning('Veuillez entrer un code promo');
-      return;
-    }
-    const promo = PROMO_CODES[code];
-    if (promo) {
-      this.discountRate = promo.discount;
-      this.appliedCode = this.promoCode.trim().toUpperCase();
-      this.notification.success(`Code "${this.appliedCode}" appliqué ! -${promo.label} de réduction`, 'Code Promo');
+  checkout(): void {
+    if (this.auth.isAuthenticated()) {
+      this.router.navigate(['/checkout']);
     } else {
-      this.notification.error('Code promo invalide ou expiré', 'Code Promo');
+      this.router.navigate(['/auth/login'], { queryParams: { returnUrl: '/checkout' } });
     }
-  }
-
-  removeCoupon() {
-    this.discountRate = 0;
-    this.appliedCode = '';
-    this.promoCode = '';
-    this.notification.info('Code promo retiré');
-  }
-
-  get discount() {
-    return this.discountAmount();
   }
 }

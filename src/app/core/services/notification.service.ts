@@ -1,5 +1,4 @@
-import { Injectable } from '@angular/core';
-import { MatSnackBar } from '@angular/material/snack-bar';
+import { Injectable, inject } from '@angular/core';
 import { ToastrService } from 'ngx-toastr';
 
 @Injectable({
@@ -7,10 +6,7 @@ import { ToastrService } from 'ngx-toastr';
 })
 export class NotificationService {
 
-    constructor(
-        private snackBar: MatSnackBar,
-        private toastr: ToastrService
-    ) { }
+    private readonly toastr = inject(ToastrService);
 
     success(message: string, title: string = 'Succès') {
         this.toastr.success(message, title, {
@@ -45,25 +41,6 @@ export class NotificationService {
             progressBar: true,
             closeButton: true,
             positionClass: 'toast-top-right'
-        });
-    }
-
-    /**
-     * Simule l'envoi d'un SMS
-     */
-    sendSms(phoneNumber: string, message: string): void {
-        console.log(`📱 SMS envoyé au ${phoneNumber}: ${message}`);
-        this.info(`SMS envoyé au ${phoneNumber}`, 'Simulation SMS');
-    }
-
-    /**
-     * Affiche une simple notification Material (SnackBar)
-     */
-    showSnackBar(message: string, action: string = 'Fermer', duration: number = 3000) {
-        this.snackBar.open(message, action, {
-            duration: duration,
-            horizontalPosition: 'center',
-            verticalPosition: 'bottom',
         });
     }
 }

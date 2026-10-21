@@ -1,35 +1,21 @@
-/**
- * Interface représentant une catégorie de produits
- */
 export interface Category {
     id: number;
     name: string;
     slug: string;
     description: string;
     icon: string;
-    image: string;
-    productCount: number;
+    image: string | null;
     order: number;
     isActive: boolean;
-    parentId?: number; // Pour les sous-catégories
-    children?: Category[];
+    parentId: number | null;
+    productCount: number;
 }
 
-/**
- * Requête de création de catégorie
- */
-export interface CreateCategoryRequest {
+export interface CategoryInput {
     name: string;
     description?: string;
     icon?: string;
-    image?: string;
-    parentId?: number;
-}
-
-/**
- * Requête de mise à jour de catégorie
- */
-export interface UpdateCategoryRequest extends Partial<CreateCategoryRequest> {
-    isActive?: boolean;
+    image?: string | null;
     order?: number;
+    isActive?: boolean;
 }

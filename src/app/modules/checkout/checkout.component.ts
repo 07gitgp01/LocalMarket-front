@@ -1,7 +1,10 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, effect, inject, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
-import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
+import { HttpErrorResponse } from '@angular/common/http';
+import { catchError, combineLatest, debounceTime, forkJoin, map, of, startWith, switchMap, tap } from 'rxjs';
 import { MatStepperModule } from '@angular/material/stepper';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -9,23 +12,59 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatRadioModule } from '@angular/material/radio';
 import { MatSelectModule } from '@angular/material/select';
 import { MatIconModule } from '@angular/material/icon';
-import { MatCardModule } from '@angular/material/card';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
 import { AuthService } from '@core/services/auth.service';
 import { CartService } from '@core/services/cart.service';
 import { OrderService } from '@core/services/order.service';
-import { NotificationService } from '@core/services/notification.service';
-import { CheckoutData, PaymentMethod } from '@shared/models/order.model';
+import { PaymentService } from '@core/services/payment.service';
+import { RegionService } from '@core/services/region.service';
+import { UserService } from '@core/services/user.service';
+import { apiErrorCode, apiErrorMessage } from '@core/interceptors/http.interceptor';
+import {
+    DeliveryMethod,
+    Order,
+    PAYMENT_METHOD_LABELS,
+    PaymentMethod,
+    PaymentMethodInfo,
+    ShippingAddress,
+    ShippingQuote
+} from '@shared/models/order.model';
+import { Address } from '@shared/models/user.model';
+import { Region } from '@shared/models/region.model';
+import { PHONE_PATTERN, PaymentFlowComponent } from '@shared/components/payment-flow/payment-flow.component';
+import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
+
+interface DeliveryOption {
+    code: DeliveryMethod;
+    label: string;
+    icon: string;
+    iconClass: string;
+    tag?: { label: string; cls: string };
+}
+
+const DELIVERY_OPTIONS: DeliveryOption[] = [
+    { code: 'standard', label: 'Livraison standard', icon: 'schedule', iconClass: 'co-oi-std' },
+    { code: 'express', label: 'Express', icon: 'bolt', iconClass: 'co-oi-exp', tag: { label: 'Rapide', cls: 'co-tag-amb' } },
+    { code: 'pickup', label: 'Retrait en point relais', icon: 'store', iconClass: 'co-oi-pur', tag: { label: 'Économique', cls: 'co-tag-grn' } }
+];
+
+interface StockIssue {
+    productId: number;
+    name: string;
+    message: string;
+}
 
 @Component({
     selector: 'app-checkout',
     standalone: true,
     imports: [
-        CommonModule, ReactiveFormsModule, MatStepperModule, MatFormFieldModule,
-        MatInputModule, MatButtonModule, MatRadioModule, MatSelectModule,
-        MatIconModule, MatCardModule, MatDividerModule, MatProgressSpinnerModule
+        CommonModule, RouterLink, ReactiveFormsModule, MatStepperModule, MatFormFieldModule,
+        MatInputModule, MatButtonModule, MatRadioModule, MatSelectModule, MatCheckboxModule,
+        MatIconModule, MatDividerModule, MatProgressSpinnerModule,
+        PaymentFlowComponent, LoadingSpinnerComponent
     ],
     template: `
 <div class="co-page">
@@ -37,18 +76,19 @@ import { CheckoutData, PaymentMethod } from '@shared/models/order.model';
         <h1 class="co-hero-title">Finaliser la commande</h1>
         <p class="co-hero-sub">Quelques étapes pour recevoir vos produits</p>
       </div>
-      <div class="co-steps-bar">
+      <ol class="co-steps-bar" aria-label="Étapes de la commande">
         <ng-container *ngFor="let s of steps; let i = index">
-          <div class="co-step-dot" [class.co-step-dot--done]="stepper.selectedIndex > i" [class.co-step-dot--active]="stepper.selectedIndex === i">
+          <li class="co-step-dot" [class.co-step-dot--done]="stepper.selectedIndex > i" [class.co-step-dot--active]="stepper.selectedIndex === i"
+              [attr.aria-current]="stepper.selectedIndex === i ? 'step' : null">
             <div class="co-step-num">
-              <mat-icon *ngIf="stepper.selectedIndex > i" class="co-chk">check</mat-icon>
+              <mat-icon *ngIf="stepper.selectedIndex > i" class="co-chk" aria-hidden="true">check</mat-icon>
               <span *ngIf="stepper.selectedIndex <= i">{{ i + 1 }}</span>
             </div>
             <span class="co-step-lbl">{{ s }}</span>
-          </div>
-          <div *ngIf="i < steps.length - 1" class="co-step-line" [class.co-step-line--done]="stepper.selectedIndex > i"></div>
+          </li>
+          <li *ngIf="i < steps.length - 1" class="co-step-line" [class.co-step-line--done]="stepper.selectedIndex > i" aria-hidden="true"></li>
         </ng-container>
-      </div>
+      </ol>
     </div>
   </div>
 
@@ -59,10 +99,10 @@ import { CheckoutData, PaymentMethod } from '@shared/models/order.model';
     <div class="co-main">
       <mat-stepper linear #stepper class="co-stepper">
 
-        <!-- ── STEP 1: LIVRAISON ── -->
-        <mat-step [stepControl]="shippingForm">
-          <ng-template matStepLabel>Livraison</ng-template>
-          <form [formGroup]="shippingForm" class="co-card">
+        <!-- ── STEP 1: ADRESSE ── -->
+        <mat-step [stepControl]="addressForm" [editable]="!placedOrder()">
+          <ng-template matStepLabel>Adresse</ng-template>
+          <form [formGroup]="addressForm" class="co-card">
             <div class="co-card-hdr">
               <div class="co-card-ic co-ic-grn"><mat-icon>location_on</mat-icon></div>
               <div>
@@ -71,32 +111,66 @@ import { CheckoutData, PaymentMethod } from '@shared/models/order.model';
               </div>
             </div>
 
-            <div class="co-f2">
-              <mat-form-field appearance="outline" class="co-f"><mat-label>Prénom</mat-label><input matInput formControlName="firstName" required></mat-form-field>
-              <mat-form-field appearance="outline" class="co-f"><mat-label>Nom</mat-label><input matInput formControlName="lastName" required></mat-form-field>
+            <app-loading-spinner *ngIf="addressesLoading()" [size]="32" message="Chargement de vos adresses..."></app-loading-spinner>
+
+            <mat-radio-group *ngIf="!addressesLoading()" formControlName="choice" class="co-opts" aria-label="Adresse de livraison">
+              <label class="co-opt" *ngFor="let address of addresses()" [class.co-opt--sel]="addressForm.controls.choice.value === address.id">
+                <mat-radio-button [value]="address.id" class="co-radio"></mat-radio-button>
+                <div class="co-opt-ic co-oi-cash"><mat-icon>home</mat-icon></div>
+                <div class="co-opt-txt">
+                  <div class="co-opt-name">
+                    {{ address.label || 'Adresse' }}
+                    <span class="co-tag co-tag-grn" *ngIf="address.isDefault">Par défaut</span>
+                  </div>
+                  <div class="co-opt-desc">{{ address.fullName || fullUserName() }} — {{ address.phone || userPhone() }}</div>
+                  <div class="co-opt-desc">{{ address.street }}, {{ address.city }} ({{ address.region }})</div>
+                </div>
+              </label>
+              <label class="co-opt" [class.co-opt--sel]="addressForm.controls.choice.value === 'new'">
+                <mat-radio-button value="new" class="co-radio"></mat-radio-button>
+                <div class="co-opt-ic co-oi-std"><mat-icon>add_location_alt</mat-icon></div>
+                <div class="co-opt-txt">
+                  <div class="co-opt-name">Nouvelle adresse</div>
+                  <div class="co-opt-desc">Saisir une autre adresse de livraison</div>
+                </div>
+              </label>
+            </mat-radio-group>
+
+            <div *ngIf="addressForm.controls.choice.value === 'new'" formGroupName="newAddress" class="co-new-addr">
+              <div class="co-f2">
+                <mat-form-field appearance="outline" class="co-f">
+                  <mat-label>Nom complet</mat-label>
+                  <input matInput formControlName="fullName" autocomplete="name" required>
+                </mat-form-field>
+                <mat-form-field appearance="outline" class="co-f">
+                  <mat-label>Téléphone</mat-label>
+                  <input matInput type="tel" formControlName="phone" autocomplete="tel" required placeholder="+226 70 00 00 00">
+                  <mat-error>Numéro invalide (8 à 20 chiffres)</mat-error>
+                </mat-form-field>
+              </div>
+              <mat-form-field appearance="outline" class="co-fw">
+                <mat-label>Quartier / Secteur / Rue</mat-label>
+                <textarea matInput formControlName="street" rows="2" required autocomplete="street-address"
+                          placeholder="Ex: Patte d'oie, Secteur 15, face à la pharmacie..."></textarea>
+                <mat-hint>Donnez des précisions pour faciliter la livraison</mat-hint>
+              </mat-form-field>
+              <div class="co-f2">
+                <mat-form-field appearance="outline" class="co-f">
+                  <mat-label>Ville</mat-label>
+                  <input matInput formControlName="city" autocomplete="address-level2" required>
+                </mat-form-field>
+                <mat-form-field appearance="outline" class="co-f">
+                  <mat-label>Région</mat-label>
+                  <mat-select formControlName="region" required>
+                    <mat-option *ngFor="let region of regions()" [value]="region.name">{{ region.name }}</mat-option>
+                  </mat-select>
+                </mat-form-field>
+              </div>
+              <mat-checkbox formControlName="saveToBook">Enregistrer dans mon carnet d'adresses</mat-checkbox>
             </div>
-            <mat-form-field appearance="outline" class="co-fw">
-              <mat-label>Téléphone</mat-label>
-              <span matTextPrefix>+226 &nbsp;</span>
-              <input matInput formControlName="phone" required placeholder="70 00 00 00">
-            </mat-form-field>
-            <mat-form-field appearance="outline" class="co-fw">
-              <mat-label>Ville / Région</mat-label>
-              <mat-select formControlName="city" required>
-                <mat-option value="Ouagadougou">Ouagadougou</mat-option>
-                <mat-option value="Bobo-Dioulasso">Bobo-Dioulasso</mat-option>
-                <mat-option value="Koudougou">Koudougou</mat-option>
-                <mat-option value="Kaya">Kaya</mat-option>
-              </mat-select>
-            </mat-form-field>
-            <mat-form-field appearance="outline" class="co-fw">
-              <mat-label>Quartier / Secteur / Rue</mat-label>
-              <textarea matInput formControlName="street" rows="2" required placeholder="Ex: Patte d'oie, Secteur 15, face à la pharmacie..."></textarea>
-              <mat-hint>Donnez des précisions pour faciliter la livraison</mat-hint>
-            </mat-form-field>
 
             <div class="co-actions">
-              <button class="co-btn-next" matStepperNext [disabled]="shippingForm.invalid">
+              <button type="button" class="co-btn-next" matStepperNext [disabled]="addressForm.invalid">
                 Suivant <mat-icon>east</mat-icon>
               </button>
             </div>
@@ -104,58 +178,51 @@ import { CheckoutData, PaymentMethod } from '@shared/models/order.model';
         </mat-step>
 
         <!-- ── STEP 2: MODE DE LIVRAISON ── -->
-        <mat-step [stepControl]="deliveryForm">
-          <ng-template matStepLabel>Mode de Livraison</ng-template>
+        <mat-step [stepControl]="deliveryForm" [editable]="!placedOrder()">
+          <ng-template matStepLabel>Livraison</ng-template>
           <form [formGroup]="deliveryForm" class="co-card">
             <div class="co-card-hdr">
               <div class="co-card-ic co-ic-blue"><mat-icon>local_shipping</mat-icon></div>
               <div>
                 <h2 class="co-card-title">Mode de livraison</h2>
-                <p class="co-card-sub">Choisissez la méthode qui vous convient</p>
+                <p class="co-card-sub">Livraison en {{ selectedRegion() || 'Burkina Faso' }}</p>
               </div>
             </div>
 
-            <mat-radio-group formControlName="method" class="co-opts">
-              <label class="co-opt" [class.co-opt--sel]="deliveryForm.value.method === 'standard'" (click)="setDeliveryMethod('standard', 1000)">
-                <mat-radio-button value="standard" class="co-radio"></mat-radio-button>
-                <div class="co-opt-ic co-oi-std"><mat-icon>schedule</mat-icon></div>
+            <mat-radio-group formControlName="method" class="co-opts" aria-label="Mode de livraison">
+              <label class="co-opt" *ngFor="let option of deliveryOptions" [class.co-opt--sel]="deliveryForm.controls.method.value === option.code">
+                <mat-radio-button [value]="option.code" class="co-radio"></mat-radio-button>
+                <div class="co-opt-ic" [ngClass]="option.iconClass"><mat-icon>{{ option.icon }}</mat-icon></div>
                 <div class="co-opt-txt">
-                  <div class="co-opt-name">Livraison Standard</div>
-                  <div class="co-opt-desc">24h - 48h à domicile</div>
+                  <div class="co-opt-name">
+                    {{ option.label }}
+                    <span *ngIf="option.tag" class="co-tag" [ngClass]="option.tag.cls">{{ option.tag.label }}</span>
+                  </div>
+                  <div class="co-opt-desc" *ngIf="quotes()?.[option.code] as q">
+                    Délai estimé : {{ q.estimatedDays }} jour(s)
+                  </div>
                 </div>
-                <span class="co-opt-cost">1 000 FCFA</span>
-              </label>
-
-              <label class="co-opt" [class.co-opt--sel]="deliveryForm.value.method === 'express'" (click)="setDeliveryMethod('express', 2000)">
-                <mat-radio-button value="express" class="co-radio"></mat-radio-button>
-                <div class="co-opt-ic co-oi-exp"><mat-icon>bolt</mat-icon></div>
-                <div class="co-opt-txt">
-                  <div class="co-opt-name">Express <span class="co-tag co-tag-amb">Rapide</span></div>
-                  <div class="co-opt-desc">Dans la journée (commande avant 12h)</div>
-                </div>
-                <span class="co-opt-cost co-cost-amb">2 000 FCFA</span>
-              </label>
-
-              <label class="co-opt" [class.co-opt--sel]="deliveryForm.value.method === 'pickup'" (click)="setDeliveryMethod('pickup', 500)">
-                <mat-radio-button value="pickup" class="co-radio"></mat-radio-button>
-                <div class="co-opt-ic co-oi-pur"><mat-icon>store</mat-icon></div>
-                <div class="co-opt-txt">
-                  <div class="co-opt-name">Point Relais <span class="co-tag co-tag-grn">Économique</span></div>
-                  <div class="co-opt-desc">Récupérer dans un point partenaire</div>
-                </div>
-                <span class="co-opt-cost co-cost-grn">500 FCFA</span>
+                <span class="co-opt-cost" *ngIf="quotes()?.[option.code] as q; else costLoading">
+                  {{ q.shippingCost === 0 ? 'Offerte' : (q.shippingCost | number:'1.0-0') + ' FCFA' }}
+                </span>
+                <ng-template #costLoading><span class="co-opt-cost">—</span></ng-template>
               </label>
             </mat-radio-group>
 
+            <p class="co-hint" *ngIf="freeShippingThreshold() as threshold">
+              <mat-icon aria-hidden="true">info</mat-icon>
+              Livraison standard offerte dès {{ threshold | number:'1.0-0' }} FCFA d'achat.
+            </p>
+
             <div class="co-actions co-actions-2">
-              <button class="co-btn-back" matStepperPrevious><mat-icon>west</mat-icon> Retour</button>
-              <button class="co-btn-next" matStepperNext>Suivant <mat-icon>east</mat-icon></button>
+              <button type="button" class="co-btn-back" matStepperPrevious><mat-icon>west</mat-icon> Retour</button>
+              <button type="button" class="co-btn-next" matStepperNext>Suivant <mat-icon>east</mat-icon></button>
             </div>
           </form>
         </mat-step>
 
         <!-- ── STEP 3: PAIEMENT ── -->
-        <mat-step [stepControl]="paymentForm">
+        <mat-step [stepControl]="paymentForm" [editable]="!placedOrder()">
           <ng-template matStepLabel>Paiement</ng-template>
           <form [formGroup]="paymentForm" class="co-card">
             <div class="co-card-hdr">
@@ -166,65 +233,64 @@ import { CheckoutData, PaymentMethod } from '@shared/models/order.model';
               </div>
             </div>
 
-            <mat-radio-group formControlName="method" class="co-opts">
-              <label class="co-opt" [class.co-opt--sel]="paymentForm.value.method === 'orange_money'">
-                <mat-radio-button value="orange_money" class="co-radio"></mat-radio-button>
-                <div class="co-pay-logo co-pl-om">OM</div>
-                <div class="co-opt-txt">
-                  <div class="co-opt-name">Orange Money</div>
-                  <div class="co-opt-desc">Paiement mobile sécurisé</div>
-                </div>
-                <span class="co-tag co-tag-org">Populaire</span>
-              </label>
+            <app-loading-spinner *ngIf="methodsLoading()" [size]="32" message="Chargement des moyens de paiement..."></app-loading-spinner>
 
-              <label class="co-opt" [class.co-opt--sel]="paymentForm.value.method === 'wave'">
-                <mat-radio-button value="wave" class="co-radio"></mat-radio-button>
-                <div class="co-pay-logo co-pl-wave">W</div>
+            <mat-radio-group formControlName="method" class="co-opts" aria-label="Moyen de paiement">
+              <label class="co-opt" *ngFor="let method of paymentMethods()" [class.co-opt--sel]="paymentForm.controls.method.value === method.code"
+                     [class.co-opt--off]="!method.enabled">
+                <mat-radio-button [value]="method.code" class="co-radio" [disabled]="!method.enabled"></mat-radio-button>
+                <ng-container [ngSwitch]="method.code">
+                  <div *ngSwitchCase="'orange_money'" class="co-pay-logo co-pl-om" aria-hidden="true">OM</div>
+                  <div *ngSwitchCase="'moov_money'" class="co-pay-logo co-pl-moov" aria-hidden="true">Moov</div>
+                  <div *ngSwitchCase="'wave'" class="co-pay-logo co-pl-wave" aria-hidden="true">W</div>
+                  <div *ngSwitchCase="'cash_on_delivery'" class="co-opt-ic co-oi-cash"><mat-icon>payments</mat-icon></div>
+                  <div *ngSwitchDefault class="co-opt-ic co-oi-pur"><mat-icon>credit_card</mat-icon></div>
+                </ng-container>
                 <div class="co-opt-txt">
-                  <div class="co-opt-name">Wave</div>
-                  <div class="co-opt-desc">1% de frais seulement</div>
+                  <div class="co-opt-name">
+                    {{ method.label }}
+                    <span class="co-tag co-tag-neu" *ngIf="!method.enabled">Indisponible</span>
+                  </div>
+                  <div class="co-opt-desc">{{ method.description }}</div>
                 </div>
-                <span class="co-tag co-tag-grn">Économique</span>
-              </label>
-
-              <label class="co-opt" [class.co-opt--sel]="paymentForm.value.method === 'cash_on_delivery'">
-                <mat-radio-button value="cash_on_delivery" class="co-radio"></mat-radio-button>
-                <div class="co-opt-ic co-oi-cash"><mat-icon>payments</mat-icon></div>
-                <div class="co-opt-txt">
-                  <div class="co-opt-name">Paiement à la livraison</div>
-                  <div class="co-opt-desc">Espèces à la réception du colis</div>
-                </div>
-                <span class="co-tag co-tag-neu">Sans frais</span>
               </label>
             </mat-radio-group>
 
+            <mat-form-field appearance="outline" class="co-fw co-pay-phone" *ngIf="selectedMethodInfo()?.requiresPhone">
+              <mat-label>Numéro {{ selectedMethodInfo()?.label }}</mat-label>
+              <input matInput type="tel" formControlName="phone" autocomplete="tel" placeholder="+226 70 00 00 00">
+              <mat-hint>Le numéro qui recevra la demande de paiement</mat-hint>
+              <mat-error>Numéro invalide (8 à 20 chiffres)</mat-error>
+            </mat-form-field>
+
             <div class="co-actions co-actions-2">
-              <button class="co-btn-back" matStepperPrevious><mat-icon>west</mat-icon> Retour</button>
-              <button class="co-btn-next" matStepperNext [disabled]="paymentForm.invalid">Suivant <mat-icon>east</mat-icon></button>
+              <button type="button" class="co-btn-back" matStepperPrevious><mat-icon>west</mat-icon> Retour</button>
+              <button type="button" class="co-btn-next" matStepperNext [disabled]="paymentForm.invalid">Suivant <mat-icon>east</mat-icon></button>
             </div>
           </form>
         </mat-step>
 
-        <!-- ── STEP 4: CONFIRMATION ── -->
+        <!-- ── STEP 4: RÉCAPITULATIF ── -->
         <mat-step>
-          <ng-template matStepLabel>Confirmation</ng-template>
+          <ng-template matStepLabel>Récapitulatif</ng-template>
           <div class="co-card">
             <div class="co-card-hdr">
               <div class="co-card-ic co-ic-grn"><mat-icon>fact_check</mat-icon></div>
               <div>
-                <h2 class="co-card-title">Vérifiez votre commande</h2>
-                <p class="co-card-sub">Tout est correct ? Confirmez pour passer commande.</p>
+                <h2 class="co-card-title">{{ placedOrder() ? 'Commande ' + placedOrder()!.orderNumber : 'Vérifiez votre commande' }}</h2>
+                <p class="co-card-sub" *ngIf="!placedOrder()">Tout est correct ? Confirmez pour passer commande.</p>
+                <p class="co-card-sub" *ngIf="placedOrder()">Votre commande est enregistrée. Il reste à régler le paiement.</p>
               </div>
             </div>
 
             <div class="co-confirm-box">
               <div class="co-conf-row">
                 <div class="co-conf-ic co-conf-ic-grn"><mat-icon>location_on</mat-icon></div>
-                <div class="co-conf-body">
+                <div class="co-conf-body" *ngIf="shippingAddress() as address">
                   <div class="co-conf-lbl">Adresse de livraison</div>
-                  <div class="co-conf-val">{{ shippingForm.value.firstName }} {{ shippingForm.value.lastName }}</div>
-                  <div class="co-conf-sub">{{ shippingForm.value.city }} — {{ shippingForm.value.street }}</div>
-                  <div class="co-conf-sub">+226 {{ shippingForm.value.phone }}</div>
+                  <div class="co-conf-val">{{ address.fullName }}</div>
+                  <div class="co-conf-sub">{{ address.street }}, {{ address.city }} ({{ address.region }})</div>
+                  <div class="co-conf-sub">{{ address.phone }}</div>
                 </div>
               </div>
               <div class="co-conf-div"></div>
@@ -232,8 +298,7 @@ import { CheckoutData, PaymentMethod } from '@shared/models/order.model';
                 <div class="co-conf-ic co-conf-ic-blue"><mat-icon>local_shipping</mat-icon></div>
                 <div class="co-conf-body">
                   <div class="co-conf-lbl">Mode de livraison</div>
-                  <div class="co-conf-val">{{ getDeliveryLabel() }}</div>
-                  <div class="co-conf-sub">{{ deliveryCost | number }} FCFA</div>
+                  <div class="co-conf-val">{{ deliveryLabel() }}</div>
                 </div>
               </div>
               <div class="co-conf-div"></div>
@@ -241,24 +306,58 @@ import { CheckoutData, PaymentMethod } from '@shared/models/order.model';
                 <div class="co-conf-ic co-conf-ic-pur"><mat-icon>credit_card</mat-icon></div>
                 <div class="co-conf-body">
                   <div class="co-conf-lbl">Paiement</div>
-                  <div class="co-conf-val">{{ getPaymentLabel() }}</div>
+                  <div class="co-conf-val">{{ paymentLabel() }}</div>
+                  <div class="co-conf-sub" *ngIf="selectedMethodInfo()?.requiresPhone">{{ paymentForm.controls.phone.value }}</div>
                 </div>
               </div>
             </div>
 
-            <div class="co-secure-badge">
-              <mat-icon>lock</mat-icon>
-              <span>Vos données sont protégées. En confirmant, vous acceptez nos CGV.</span>
-            </div>
+            <ng-container *ngIf="!placedOrder(); else payStep">
+              <mat-form-field appearance="outline" class="co-fw">
+                <mat-label>Note pour la livraison (facultatif)</mat-label>
+                <textarea matInput [formControl]="notes" rows="2" maxlength="1000"></textarea>
+              </mat-form-field>
 
-            <div class="co-actions co-actions-2">
-              <button class="co-btn-back" matStepperPrevious><mat-icon>west</mat-icon> Retour</button>
-              <button class="co-btn-confirm" (click)="placeOrder()" [disabled]="isLoading">
-                <mat-spinner *ngIf="isLoading" diameter="20" class="co-spin"></mat-spinner>
-                <mat-icon *ngIf="!isLoading">check_circle</mat-icon>
-                <span>{{ isLoading ? 'Traitement...' : 'Confirmer · ' + (totalAmount | number) + ' FCFA' }}</span>
-              </button>
-            </div>
+              <div class="co-stock-err" role="alert" *ngIf="stockIssues().length">
+                <div class="co-stock-title"><mat-icon>inventory</mat-icon> Certains articles ne peuvent pas être commandés</div>
+                <ul>
+                  <li *ngFor="let issue of stockIssues()"><strong>{{ issue.name }}</strong> : {{ issue.message }}</li>
+                </ul>
+                <a routerLink="/cart" class="co-link">Modifier mon panier</a>
+              </div>
+              <p class="co-err" role="alert" *ngIf="orderError()">{{ orderError() }}</p>
+
+              <div class="co-secure-badge">
+                <mat-icon>lock</mat-icon>
+                <span>Le montant définitif (prix et frais de livraison) est calculé par le serveur à la validation.</span>
+              </div>
+
+              <div class="co-actions co-actions-2">
+                <button type="button" class="co-btn-back" matStepperPrevious><mat-icon>west</mat-icon> Retour</button>
+                <button type="button" class="co-btn-confirm" (click)="placeOrder()" [disabled]="placing()">
+                  <mat-spinner *ngIf="placing()" diameter="20" class="co-spin"></mat-spinner>
+                  <mat-icon *ngIf="!placing()">check_circle</mat-icon>
+                  <span>{{ placing() ? 'Traitement...' : (isCashOnDelivery() ? 'Commander' : 'Payer') + ' · ' + (estimatedTotal() | number:'1.0-0') + ' FCFA' }}</span>
+                </button>
+              </div>
+            </ng-container>
+
+            <ng-template #payStep>
+              <app-payment-flow
+                *ngIf="placedOrder() as order"
+                [orderId]="order.id"
+                [method]="order.paymentMethod"
+                [methodInfo]="selectedMethodInfo()"
+                [amount]="order.total"
+                [initialPhone]="paymentForm.controls.phone.value"
+                [autoStart]="true"
+                (succeeded)="goToSuccess(order.id)">
+              </app-payment-flow>
+              <p class="co-later">
+                Vous pourrez aussi payer plus tard depuis
+                <a class="co-link" [routerLink]="['/orders', placedOrder()!.id]">le détail de la commande</a>.
+              </p>
+            </ng-template>
           </div>
         </mat-step>
 
@@ -270,30 +369,60 @@ import { CheckoutData, PaymentMethod } from '@shared/models/order.model';
       <div class="co-aside-wrap">
         <div class="co-aside-hdr">
           <mat-icon>shopping_bag</mat-icon>
-          <span>Votre panier ({{ cartCount() }})</span>
+          <span>{{ placedOrder() ? 'Votre commande' : 'Votre panier (' + cartCount() + ')' }}</span>
         </div>
 
-        <div class="co-aside-items">
-          <div *ngFor="let item of cartItems()" class="co-aitem">
-            <div class="co-aitem-img-wrap">
-              <img [src]="item.product?.images?.[0]" class="co-aitem-img" alt="">
-              <span class="co-aitem-qty">{{ item.quantity }}</span>
-            </div>
-            <div class="co-aitem-info">
-              <div class="co-aitem-name">{{ item.product?.name }}</div>
-              <div class="co-aitem-price">{{ (item.product?.price || 0) * item.quantity | number }} FCFA</div>
+        <!-- Après validation : montants renvoyés par l'API -->
+        <ng-container *ngIf="placedOrder() as order; else cartSummary">
+          <div class="co-aside-items">
+            <div *ngFor="let item of order.items" class="co-aitem">
+              <div class="co-aitem-img-wrap">
+                <img *ngIf="item.image" [src]="item.image" class="co-aitem-img" [alt]="item.name">
+                <span class="co-aitem-qty">{{ item.quantity }}</span>
+              </div>
+              <div class="co-aitem-info">
+                <div class="co-aitem-name">{{ item.name }}</div>
+                <div class="co-aitem-price">{{ item.total | number:'1.0-0' }} FCFA</div>
+              </div>
             </div>
           </div>
-        </div>
+          <div class="co-aside-totals">
+            <div class="co-atot-row"><span>Sous-total</span><span>{{ order.subtotal | number:'1.0-0' }} FCFA</span></div>
+            <div class="co-atot-row"><span>Livraison</span><span>{{ order.shippingCost | number:'1.0-0' }} FCFA</span></div>
+            <div class="co-atot-row" *ngIf="order.discount"><span>Réduction</span><span>-{{ order.discount | number:'1.0-0' }} FCFA</span></div>
+            <div class="co-atot-row" *ngIf="order.tax"><span>Taxes</span><span>{{ order.tax | number:'1.0-0' }} FCFA</span></div>
+            <div class="co-atot-final">
+              <span>Total à payer</span>
+              <strong>{{ order.total | number:'1.0-0' }} FCFA</strong>
+            </div>
+          </div>
+        </ng-container>
 
-        <div class="co-aside-totals">
-          <div class="co-atot-row"><span>Sous-total</span><span>{{ subtotal() | number }} FCFA</span></div>
-          <div class="co-atot-row"><span>Livraison</span><span>{{ deliveryCost | number }} FCFA</span></div>
-          <div class="co-atot-final">
-            <span>Total à payer</span>
-            <strong>{{ totalAmount | number }} FCFA</strong>
+        <ng-template #cartSummary>
+          <div class="co-aside-items">
+            <div *ngFor="let item of cartItems()" class="co-aitem">
+              <div class="co-aitem-img-wrap">
+                <img *ngIf="item.product?.images?.[0]" [src]="item.product?.images?.[0]" class="co-aitem-img" [alt]="item.product?.name ?? 'Produit'">
+                <span class="co-aitem-qty">{{ item.quantity }}</span>
+              </div>
+              <div class="co-aitem-info">
+                <div class="co-aitem-name">{{ item.product?.name }}</div>
+                <div class="co-aitem-price">{{ (item.product?.price ?? 0) * item.quantity | number:'1.0-0' }} FCFA</div>
+              </div>
+            </div>
           </div>
-        </div>
+          <div class="co-aside-totals">
+            <div class="co-atot-row"><span>Sous-total</span><span>{{ subtotal() | number:'1.0-0' }} FCFA</span></div>
+            <div class="co-atot-row">
+              <span>Livraison</span>
+              <span>{{ selectedQuote() ? (selectedQuote()!.shippingCost | number:'1.0-0') + ' FCFA' : '—' }}</span>
+            </div>
+            <div class="co-atot-final">
+              <span>Total estimé</span>
+              <strong>{{ estimatedTotal() | number:'1.0-0' }} FCFA</strong>
+            </div>
+          </div>
+        </ng-template>
 
         <div class="co-trust-grid">
           <div class="co-trust-item"><div class="co-tric co-tric-g"><mat-icon>security</mat-icon></div><span>Sécurisé</span></div>
@@ -437,123 +566,261 @@ import { CheckoutData, PaymentMethod } from '@shared/models/order.model';
   .co-body { padding: 0 16px; margin: 16px auto; }
   .co-card { padding: 20px 16px; }
 }
+.co-steps-bar { list-style: none; margin: 0; padding: 0; }
+.co-new-addr { margin-top: 20px; }
+.co-opt--off { opacity: 0.55; cursor: not-allowed; }
+.co-pl-moov { background: #009fe3; color: white; font-size: 0.7rem; }
+.co-pay-phone { margin-top: 16px; }
+.co-hint { display: flex; align-items: center; gap: 8px; margin: 16px 0 0; font-size: 0.82rem; color: var(--text-muted); }
+.co-hint mat-icon { font-size: 18px; width: 18px; height: 18px; color: var(--primary); }
+.co-stock-err { background: var(--danger-soft); color: var(--danger); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; font-size: 0.875rem; }
+.co-stock-title { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.co-stock-err ul { margin: 8px 0; padding-left: 20px; }
+.co-err { background: var(--danger-soft); color: var(--danger); border-radius: 10px; padding: 12px 16px; margin: 0 0 16px; font-size: 0.875rem; }
+.co-link { color: var(--primary); font-weight: 600; }
+.co-later { font-size: 0.82rem; color: var(--text-muted); margin: 16px 0 0; }
     `]
 })
 export class CheckoutComponent implements OnInit {
-    readonly steps = ['Livraison', 'Mode de livraison', 'Paiement', 'Confirmation'];
+    private readonly fb = inject(FormBuilder);
+    private readonly cartService = inject(CartService);
+    private readonly orderService = inject(OrderService);
+    private readonly paymentService = inject(PaymentService);
+    private readonly regionService = inject(RegionService);
+    private readonly userService = inject(UserService);
+    private readonly auth = inject(AuthService);
+    private readonly router = inject(Router);
+    private readonly destroyRef = inject(DestroyRef);
 
-    shippingForm: FormGroup;
-    deliveryForm: FormGroup;
-    paymentForm: FormGroup;
+    readonly steps = ['Adresse', 'Livraison', 'Paiement', 'Récapitulatif'];
+    readonly deliveryOptions = DELIVERY_OPTIONS;
 
-    cartItems = this.cartService.cartItems;
-    cartCount = this.cartService.itemCount;
-    subtotal = this.cartService.totalAmount;
+    readonly cartItems = this.cartService.cartItems;
+    readonly cartCount = this.cartService.itemCount;
+    readonly subtotal = this.cartService.totalAmount;
 
-    deliveryCost = 1000;
-    isLoading = false;
+    // --- Formulaires -----------------------------------------------------------
+    readonly addressForm = this.fb.nonNullable.group({
+        choice: this.fb.nonNullable.control<number | 'new'>('new', Validators.required),
+        newAddress: this.fb.nonNullable.group({
+            fullName: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(200)]],
+            phone: ['', [Validators.required, Validators.pattern(PHONE_PATTERN)]],
+            street: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(255)]],
+            city: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(100)]],
+            region: ['', Validators.required],
+            saveToBook: [true]
+        })
+    });
+    readonly deliveryForm = this.fb.nonNullable.group({
+        method: this.fb.nonNullable.control<DeliveryMethod>('standard', Validators.required)
+    });
+    readonly paymentForm = this.fb.nonNullable.group({
+        method: this.fb.nonNullable.control<PaymentMethod | ''>('', Validators.required),
+        phone: ['']
+    });
+    readonly notes = this.fb.nonNullable.control('');
 
-    constructor(
-        private fb: FormBuilder,
-        private cartService: CartService,
-        private orderService: OrderService,
-        private authService: AuthService,
-        private router: Router,
-        private notification: NotificationService
-    ) {
-        this.shippingForm = this.fb.group({
-            firstName: ['', Validators.required],
-            lastName: ['', Validators.required],
-            phone: ['', Validators.required],
-            city: ['Ouagadougou', Validators.required],
-            street: ['', Validators.required]
-        });
-        this.deliveryForm = this.fb.group({ method: ['standard', Validators.required] });
-        this.paymentForm = this.fb.group({ method: ['cash_on_delivery', Validators.required] });
-    }
+    // --- Données ----------------------------------------------------------------
+    readonly addresses = signal<Address[]>([]);
+    readonly addressesLoading = signal(true);
+    readonly regions = toSignal(this.regionService.getRegions().pipe(
+        map(regions => regions.filter(r => r.isActive)),
+        catchError(() => of([] as Region[]))
+    ), { initialValue: [] as Region[] });
 
-    ngOnInit() {
-        if (this.cartItems().length === 0) {
-            this.router.navigate(['/cart']);
-            return;
+    readonly methodsLoading = signal(true);
+    readonly paymentMethods = toSignal(this.paymentService.getMethods().pipe(
+        catchError(() => of([] as PaymentMethodInfo[])),
+        tap(() => this.methodsLoading.set(false))
+    ), { initialValue: [] as PaymentMethodInfo[] });
+
+    private readonly addressValue = toSignal(this.addressForm.valueChanges.pipe(map(() => this.addressForm.getRawValue())), {
+        initialValue: this.addressForm.getRawValue()
+    });
+    private readonly deliveryMethod = toSignal(this.deliveryForm.controls.method.valueChanges, { initialValue: this.deliveryForm.controls.method.value });
+    private readonly paymentMethod = toSignal(this.paymentForm.controls.method.valueChanges, { initialValue: this.paymentForm.controls.method.value });
+
+    readonly fullUserName = computed(() => {
+        const user = this.auth.currentUser();
+        return user ? `${user.firstName} ${user.lastName}`.trim() : '';
+    });
+    readonly userPhone = computed(() => this.auth.currentUser()?.phone ?? '');
+
+    /** Adresse de livraison telle qu'elle sera envoyée à l'API. */
+    readonly shippingAddress = computed<ShippingAddress | null>(() => {
+        const value = this.addressValue();
+        if (value.choice === 'new') {
+            const a = value.newAddress;
+            return { fullName: a.fullName.trim(), phone: a.phone.trim(), street: a.street.trim(), city: a.city.trim(), region: a.region };
         }
-        const user = this.authService.currentUser();
-        if (user) {
-            this.shippingForm.patchValue({
-                firstName: user.firstName,
-                lastName: user.lastName,
-                phone: user.phone,
-                city: user.address?.city || 'Ouagadougou',
-                street: user.address?.street || ''
-            });
-        }
-    }
-
-    setDeliveryMethod(method: string, cost: number) {
-        this.deliveryForm.get('method')?.setValue(method);
-        this.deliveryCost = cost;
-    }
-
-    get totalAmount() { return this.subtotal() + this.deliveryCost; }
-
-    getDeliveryLabel() {
-        const method = this.deliveryForm.get('method')?.value;
-        switch (method) {
-            case 'express': return 'Express (dans la journée)';
-            case 'pickup': return 'Point Relais';
-            default: return 'Standard (24h - 48h)';
-        }
-    }
-
-    getPaymentLabel() {
-        const method = this.paymentForm.get('method')?.value;
-        switch (method) {
-            case 'orange_money': return 'Orange Money';
-            case 'wave': return 'Wave';
-            case 'cash_on_delivery': return 'Paiement à la livraison';
-            default: return method;
-        }
-    }
-
-    placeOrder() {
-        if (this.shippingForm.invalid || this.paymentForm.invalid) return;
-        this.isLoading = true;
-        const mockOrder: any = {
-            userId: this.authService.currentUser()?.id || 1,
-            orderNumber: 'ORD-' + Date.now(),
-            status: 'pending',
-            items: this.cartItems().map(item => ({
-                productId: item.productId,
-                quantity: item.quantity,
-                price: item.product?.price || 0,
-                total: (item.product?.price || 0) * item.quantity,
-                name: item.product?.name || 'Produit',
-                vendorId: item.product?.vendorId || 0
-            })),
-            subtotal: this.subtotal(),
-            shippingCost: this.deliveryCost,
-            tax: 0, discount: 0,
-            total: this.totalAmount,
-            paymentMethod: this.paymentForm.value.method,
-            paymentStatus: 'pending',
-            shippingAddress: {
-                street: this.shippingForm.value.street,
-                city: this.shippingForm.value.city,
-                region: 'Centre', postalCode: '00000', country: 'Burkina Faso'
-            },
-            createdAt: new Date().toISOString()
+        const saved = this.addresses().find(a => a.id === value.choice);
+        if (!saved) return null;
+        return {
+            fullName: saved.fullName || this.fullUserName(),
+            phone: saved.phone || this.userPhone(),
+            street: saved.street,
+            city: saved.city,
+            region: saved.region,
+            postalCode: saved.postalCode || undefined,
+            country: saved.country || undefined
         };
-        this.orderService.createOrder(mockOrder).subscribe({
-            next: (order) => {
-                this.isLoading = false;
-                this.cartService.clearCart();
-                this.notification.success('Commande validée avec succès !');
-                this.router.navigate(['/checkout/success', order.id]);
-            },
-            error: () => {
-                this.isLoading = false;
-                this.notification.error('Erreur lors de la commande. Veuillez réessayer.');
+    });
+    readonly selectedRegion = computed(() => this.shippingAddress()?.region || null);
+
+    /** Devis des trois modes de livraison, recalculés quand la région ou le panier change. */
+    readonly quotes = toSignal(
+        combineLatest([toObservable(this.subtotal), toObservable(this.selectedRegion)]).pipe(
+            debounceTime(250),
+            switchMap(([subtotal, region]) => forkJoin({
+                standard: this.orderService.getShippingQuote(subtotal, region, 'standard'),
+                express: this.orderService.getShippingQuote(subtotal, region, 'express'),
+                pickup: this.orderService.getShippingQuote(subtotal, region, 'pickup')
+            }).pipe(catchError(() => of(null))))
+        ),
+        { initialValue: null as Record<DeliveryMethod, ShippingQuote> | null }
+    );
+    readonly selectedQuote = computed(() => this.quotes()?.[this.deliveryMethod()] ?? null);
+    readonly freeShippingThreshold = computed(() => this.quotes()?.standard.freeShippingThreshold ?? null);
+    readonly estimatedTotal = computed(() => this.subtotal() + (this.selectedQuote()?.shippingCost ?? 0));
+
+    readonly selectedMethodInfo = computed(() => this.paymentMethods().find(m => m.code === this.paymentMethod()) ?? null);
+    readonly isCashOnDelivery = computed(() => this.paymentMethod() === PaymentMethod.CASH_ON_DELIVERY);
+    readonly deliveryLabel = computed(() => DELIVERY_OPTIONS.find(o => o.code === this.deliveryMethod())?.label ?? '');
+    readonly paymentLabel = computed(() => {
+        const code = this.paymentMethod();
+        return code ? (this.selectedMethodInfo()?.label ?? PAYMENT_METHOD_LABELS[code]) : '';
+    });
+
+    // --- État de la commande ---------------------------------------------------
+    readonly placing = signal(false);
+    readonly placedOrder = signal<Order | null>(null);
+    readonly stockIssues = signal<StockIssue[]>([]);
+    readonly orderError = signal<string | null>(null);
+
+    constructor() {
+        // Panier vide (et aucune commande en cours) : retour au panier.
+        effect(() => {
+            if (!this.cartService.loading() && this.cartService.isEmpty() && !this.placedOrder() && !this.placing()) {
+                this.router.navigate(['/cart']);
             }
+        });
+        // Sélection par défaut du premier moyen de paiement disponible.
+        effect(() => {
+            const methods = this.paymentMethods();
+            if (!this.paymentForm.controls.method.value) {
+                const first = methods.find(m => m.enabled);
+                if (first) this.paymentForm.controls.method.setValue(first.code);
+            }
+        });
+        // Numéro obligatoire uniquement pour les moyens qui l'exigent (mobile money).
+        effect(() => {
+            const phone = this.paymentForm.controls.phone;
+            if (this.selectedMethodInfo()?.requiresPhone) {
+                phone.setValidators([Validators.required, Validators.pattern(PHONE_PATTERN)]);
+            } else {
+                phone.clearValidators();
+            }
+            phone.updateValueAndValidity({ emitEvent: false });
+        });
+    }
+
+    ngOnInit(): void {
+        this.addressForm.controls.choice.valueChanges
+            .pipe(startWith(this.addressForm.controls.choice.value), takeUntilDestroyed(this.destroyRef))
+            .subscribe(choice => {
+                const group = this.addressForm.controls.newAddress;
+                if (choice === 'new') group.enable({ emitEvent: false });
+                else group.disable({ emitEvent: false });
+                this.prefillPhone();
+            });
+
+        const user = this.auth.currentUser();
+        if (user) {
+            this.addressForm.controls.newAddress.patchValue({ fullName: this.fullUserName(), phone: user.phone ?? '' });
+        }
+        this.userService.getMyAddresses().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+            next: addresses => {
+                this.addresses.set(addresses);
+                this.addressesLoading.set(false);
+                const preferred = addresses.find(a => a.isDefault) ?? addresses[0];
+                if (preferred) this.addressForm.controls.choice.setValue(preferred.id);
+            },
+            error: () => this.addressesLoading.set(false)
+        });
+    }
+
+    placeOrder(): void {
+        const address = this.shippingAddress();
+        const method = this.paymentForm.controls.method.value;
+        if (!address || !method || this.addressForm.invalid || this.paymentForm.invalid || this.placing()) return;
+
+        const items = this.cartItems().map(item => ({ productId: item.productId, quantity: item.quantity }));
+        const notes = this.notes.value.trim();
+        this.placing.set(true);
+        this.stockIssues.set([]);
+        this.orderError.set(null);
+
+        this.orderService.placeOrder({
+            items,
+            shippingAddress: address,
+            paymentMethod: method,
+            deliveryMethod: this.deliveryForm.controls.method.value,
+            ...(notes ? { notes } : {})
+        }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+            next: order => {
+                this.placedOrder.set(order);
+                this.placing.set(false);
+                this.cartService.removeOrderedProducts(order.items.map(i => i.productId));
+                this.saveAddressIfRequested();
+                if (order.paymentMethod === PaymentMethod.CASH_ON_DELIVERY) {
+                    this.goToSuccess(order.id);
+                }
+            },
+            error: (err: unknown) => {
+                this.placing.set(false);
+                if (apiErrorCode(err) === 'stock_error') {
+                    this.stockIssues.set(this.toStockIssues(err));
+                } else {
+                    this.orderError.set(apiErrorMessage(err));
+                }
+            }
+        });
+    }
+
+    goToSuccess(orderId: number): void {
+        this.router.navigate(['/checkout/success', orderId]);
+    }
+
+    private saveAddressIfRequested(): void {
+        const value = this.addressForm.getRawValue();
+        if (value.choice !== 'new' || !value.newAddress.saveToBook) return;
+        const a = value.newAddress;
+        this.userService.addAddress({
+            label: 'Livraison',
+            fullName: a.fullName.trim(),
+            phone: a.phone.trim(),
+            street: a.street.trim(),
+            city: a.city.trim(),
+            region: a.region,
+            isDefault: this.addresses().length === 0
+        }).subscribe();
+    }
+
+    private prefillPhone(): void {
+        const phone = this.paymentForm.controls.phone;
+        if (phone.value) return;
+        const value = this.addressForm.getRawValue();
+        const saved = value.choice === 'new' ? null : this.addresses().find(a => a.id === value.choice);
+        phone.setValue((value.choice === 'new' ? value.newAddress.phone : saved?.phone) || this.userPhone());
+    }
+
+    private toStockIssues(err: unknown): StockIssue[] {
+        const details = err instanceof HttpErrorResponse ? (err.error as { details?: unknown } | null)?.details : null;
+        if (!Array.isArray(details)) return [];
+        return details.map((d: { productId?: number; message?: string }) => {
+            const productId = d.productId ?? 0;
+            const item = this.cartItems().find(i => i.productId === productId);
+            return { productId, name: item?.product?.name ?? `Produit #${productId}`, message: d.message ?? 'Indisponible' };
         });
     }
 }

@@ -1,16 +1,28 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
+import { catchError, filter, forkJoin, of, switchMap, tap } from 'rxjs';
 import { MatCardModule } from '@angular/material/card';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatChipsModule } from '@angular/material/chips';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatDividerModule } from '@angular/material/divider';
+import { MatDialog } from '@angular/material/dialog';
 
-import { RegionService, Region } from '@core/services/region.service';
+import { RegionService } from '@core/services/region.service';
+import { NotificationService } from '@core/services/notification.service';
+import { Region, RegionStats } from '@shared/models/region.model';
+import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
+import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
+import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
+import { ConfirmDialogComponent, ConfirmDialogData } from '@shared/components/confirm-dialog/confirm-dialog.component';
+import { RegionFormDialogComponent, RegionFormDialogData } from '../form/region-form-dialog.component';
+
+interface RegionRow extends Region {
+  stats: RegionStats | null;
+}
 
 @Component({
   selector: 'app-region-list',
@@ -21,11 +33,12 @@ import { RegionService, Region } from '@core/services/region.service';
     MatCardModule,
     MatButtonModule,
     MatIconModule,
-    MatChipsModule,
-    MatProgressSpinnerModule,
     MatTooltipModule,
     MatMenuModule,
-    MatDividerModule
+    MatDividerModule,
+    LoadingSpinnerComponent,
+    EmptyStateComponent,
+    ErrorStateComponent
   ],
   template: `
     <div class="region-list-page">
@@ -33,162 +46,161 @@ import { RegionService, Region } from '@core/services/region.service';
       <div class="page-header">
         <div>
           <h1>Gestion des Régions</h1>
-          <p class="text-gray-600">Gérez les 13 régions du Burkina Faso</p>
+          <p class="text-gray-600">Régions de livraison et de rattachement des boutiques</p>
         </div>
-        <button mat-raised-button color="primary" routerLink="/admin/regions/new">
-          <mat-icon>add</mat-icon>
-          Ajouter une région
-        </button>
-      </div>
-
-      <!-- Stats Cards -->
-      <div class="stats-grid">
-        <mat-card class="stat-card">
-          <div class="stat-icon blue">
+        <div class="header-actions">
+          <a mat-stroked-button routerLink="/regions">
             <mat-icon>map</mat-icon>
-          </div>
-          <div class="stat-content">
-            <p class="stat-label">Total Régions</p>
-            <h3 class="stat-value">{{ stats().total }}</h3>
-            <p class="stat-change">{{ stats().active }} actives</p>
-          </div>
-        </mat-card>
-
-        <mat-card class="stat-card">
-          <div class="stat-icon green">
-            <mat-icon>store</mat-icon>
-          </div>
-          <div class="stat-content">
-            <p class="stat-label">Vendeurs Totaux</p>
-            <h3 class="stat-value">{{ stats().totalVendors }}</h3>
-            <p class="stat-change">Toutes régions</p>
-          </div>
-        </mat-card>
-
-        <mat-card class="stat-card">
-          <div class="stat-icon purple">
-            <mat-icon>inventory_2</mat-icon>
-          </div>
-          <div class="stat-content">
-            <p class="stat-label">Produits Totaux</p>
-            <h3 class="stat-value">{{ stats().totalProducts }}</h3>
-            <p class="stat-change">Disponibles</p>
-          </div>
-        </mat-card>
-
-        <mat-card class="stat-card">
-          <div class="stat-icon orange">
-            <mat-icon>trending_up</mat-icon>
-          </div>
-          <div class="stat-content">
-            <p class="stat-label">Région la Plus Active</p>
-            <h3 class="stat-value">{{ stats().topRegion }}</h3>
-            <p class="stat-change">{{ stats().topRegionVendors }} vendeurs</p>
-          </div>
-        </mat-card>
-      </div>
-
-      <!-- Map Placeholder -->
-      <mat-card class="map-card">
-        <h3>Carte du Burkina Faso</h3>
-        <div class="map-container">
-          <div class="map-placeholder">
-            <mat-icon>map</mat-icon>
-            <p>Carte interactive des régions</p>
-            <small>Cliquez sur une région pour voir les détails</small>
-          </div>
+            Voir la carte publique
+          </a>
+          <button mat-raised-button color="primary" (click)="openForm(null)">
+            <mat-icon>add</mat-icon>
+            Ajouter une région
+          </button>
         </div>
-      </mat-card>
-
-      <!-- Loading -->
-      <div *ngIf="isLoading()" class="loading-state">
-        <mat-progress-spinner mode="indeterminate" diameter="50"></mat-progress-spinner>
       </div>
 
-      <!-- Regions Grid -->
-      <div *ngIf="!isLoading()" class="regions-grid">
-        <mat-card *ngFor="let region of regions()" class="region-card">
-          <div class="region-header">
-            <div class="region-title">
-              <h3>{{ region.name }}</h3>
-              <mat-chip [class]="region.isActive ? 'status-active' : 'status-inactive'">
-                {{ region.isActive ? 'Active' : 'Inactive' }}
-              </mat-chip>
+      @if (isLoading()) {
+        <app-loading-spinner message="Chargement des régions..."></app-loading-spinner>
+      } @else if (hasError()) {
+        <app-error-state message="Impossible de charger les régions." (retry)="loadRegions()"></app-error-state>
+      } @else {
+        <!-- Stats Cards -->
+        <div class="stats-grid">
+          <mat-card class="stat-card">
+            <div class="stat-icon blue"><mat-icon>map</mat-icon></div>
+            <div class="stat-content">
+              <p class="stat-label">Total Régions</p>
+              <h3 class="stat-value">{{ summary().total }}</h3>
+              <p class="stat-change">{{ summary().active }} actives</p>
             </div>
-            <button mat-icon-button [matMenuTriggerFor]="menu">
-              <mat-icon>more_vert</mat-icon>
-            </button>
-            <mat-menu #menu="matMenu">
-              <button mat-menu-item [routerLink]="['/admin/regions', region.id]">
-                <mat-icon>visibility</mat-icon>
-                <span>Voir détails</span>
-              </button>
-              <button mat-menu-item [routerLink]="['/admin/regions', region.id, 'edit']">
-                <mat-icon>edit</mat-icon>
-                <span>Modifier</span>
-              </button>
-              <button mat-menu-item (click)="toggleRegionStatus(region)">
-                <mat-icon>{{ region.isActive ? 'block' : 'check_circle' }}</mat-icon>
-                <span>{{ region.isActive ? 'Désactiver' : 'Activer' }}</span>
-              </button>
-              <mat-divider></mat-divider>
-              <button mat-menu-item (click)="deleteRegion(region)" class="text-red-600">
-                <mat-icon>delete</mat-icon>
-                <span>Supprimer</span>
-              </button>
-            </mat-menu>
-          </div>
+          </mat-card>
 
-          <div class="region-info">
-            <div class="info-item">
-              <mat-icon>location_city</mat-icon>
-              <span>Chef-lieu: <strong>{{ region.capital }}</strong></span>
+          <mat-card class="stat-card">
+            <div class="stat-icon green"><mat-icon>store</mat-icon></div>
+            <div class="stat-content">
+              <p class="stat-label">Boutiques</p>
+              <h3 class="stat-value">{{ summary().vendors | number }}</h3>
+              <p class="stat-change">Toutes régions</p>
             </div>
-            <div class="info-item">
-              <mat-icon>code</mat-icon>
-              <span>Code: <strong>{{ region.code }}</strong></span>
-            </div>
-          </div>
+          </mat-card>
 
-          <div class="region-stats">
-            <div class="stat-item">
-              <div class="stat-number">{{ region.vendorCount || 0 }}</div>
-              <div class="stat-label">Vendeurs</div>
+          <mat-card class="stat-card">
+            <div class="stat-icon purple"><mat-icon>inventory_2</mat-icon></div>
+            <div class="stat-content">
+              <p class="stat-label">Produits</p>
+              <h3 class="stat-value">{{ summary().products | number }}</h3>
+              <p class="stat-change">{{ summary().revenue | number:'1.0-0' }} FCFA de ventes</p>
             </div>
-            <div class="stat-item">
-              <div class="stat-number">{{ region.productCount || 0 }}</div>
-              <div class="stat-label">Produits</div>
+          </mat-card>
+
+          <mat-card class="stat-card">
+            <div class="stat-icon orange"><mat-icon>trending_up</mat-icon></div>
+            <div class="stat-content">
+              <p class="stat-label">Région la plus active</p>
+              <h3 class="stat-value">{{ summary().top?.name ?? '—' }}</h3>
+              <p class="stat-change">{{ summary().top?.vendorCount ?? 0 }} boutiques</p>
             </div>
-            <div class="stat-item">
-              <div class="stat-number">{{ region.orderCount || 0 }}</div>
-              <div class="stat-label">Commandes</div>
-            </div>
-          </div>
+          </mat-card>
+        </div>
 
-          <div class="region-revenue">
-            <mat-icon>attach_money</mat-icon>
-            <span>{{ region.revenue || 0 | number:'1.0-0' }} FCFA</span>
-          </div>
+        @if (regions().length === 0) {
+          <app-empty-state icon="map" title="Aucune région trouvée"
+            description="Commencez par ajouter les régions du Burkina Faso"
+            actionLabel="Ajouter une région" actionIcon="add" [actionClick]="openCreate"></app-empty-state>
+        } @else {
+          <!-- Regions Grid -->
+          <div class="regions-grid">
+            @for (region of regions(); track region.id) {
+              <mat-card class="region-card" [class.inactive]="!region.isActive">
+                <div class="region-header">
+                  <div class="region-title">
+                    <h3>{{ region.name }}</h3>
+                    <span class="status-pill" [class.active]="region.isActive">{{ region.isActive ? 'Active' : 'Inactive' }}</span>
+                  </div>
+                  <button mat-icon-button [matMenuTriggerFor]="menu" [disabled]="busyId() === region.id"
+                    [attr.aria-label]="'Actions pour la région ' + region.name">
+                    <mat-icon>more_vert</mat-icon>
+                  </button>
+                  <mat-menu #menu="matMenu">
+                    <button mat-menu-item (click)="openForm(region)">
+                      <mat-icon>edit</mat-icon>
+                      <span>Modifier</span>
+                    </button>
+                    <button mat-menu-item (click)="toggleRegionStatus(region)">
+                      <mat-icon>{{ region.isActive ? 'block' : 'check_circle' }}</mat-icon>
+                      <span>{{ region.isActive ? 'Désactiver' : 'Activer' }}</span>
+                    </button>
+                    <a mat-menu-item routerLink="/admin/vendors" [queryParams]="{ regionId: region.id }">
+                      <mat-icon>store</mat-icon>
+                      <span>Voir les boutiques</span>
+                    </a>
+                    <mat-divider></mat-divider>
+                    <button mat-menu-item (click)="deleteRegion(region)" class="danger">
+                      <mat-icon>delete</mat-icon>
+                      <span>Supprimer</span>
+                    </button>
+                  </mat-menu>
+                </div>
 
-          <div class="region-actions">
-            <button mat-button color="primary" [routerLink]="['/admin/regions', region.id]">
-              Voir détails
-              <mat-icon>arrow_forward</mat-icon>
-            </button>
-          </div>
-        </mat-card>
-      </div>
+                <div class="region-info">
+                  <div class="info-item">
+                    <mat-icon aria-hidden="true">location_city</mat-icon>
+                    <span>Chef-lieu : <strong>{{ region.capital }}</strong></span>
+                  </div>
+                  <div class="info-item">
+                    <mat-icon aria-hidden="true">code</mat-icon>
+                    <span>Code : <strong>{{ region.code }}</strong></span>
+                  </div>
+                  <div class="info-item">
+                    <mat-icon aria-hidden="true">local_shipping</mat-icon>
+                    <span>Livraison : <strong>{{ region.deliveryFee | number:'1.0-0' }} FCFA</strong></span>
+                  </div>
+                  @if (region.population) {
+                    <div class="info-item">
+                      <mat-icon aria-hidden="true">groups</mat-icon>
+                      <span>Population : <strong>{{ region.population | number }}</strong></span>
+                    </div>
+                  }
+                  @if (region.provinces.length) {
+                    <div class="info-item">
+                      <mat-icon aria-hidden="true">account_tree</mat-icon>
+                      <span>{{ region.provinces.length }} province(s) : {{ region.provinces.join(', ') }}</span>
+                    </div>
+                  }
+                </div>
 
-      <!-- Empty State -->
-      <div *ngIf="!isLoading() && regions().length === 0" class="empty-state">
-        <mat-icon>map</mat-icon>
-        <h3>Aucune région trouvée</h3>
-        <p>Commencez par ajouter les régions du Burkina Faso</p>
-        <button mat-raised-button color="primary" routerLink="/admin/regions/new">
-          <mat-icon>add</mat-icon>
-          Ajouter une région
-        </button>
-      </div>
+                <div class="region-stats">
+                  <div class="stat-item">
+                    <div class="stat-number">{{ region.stats?.vendorCount ?? 0 }}</div>
+                    <div class="stat-label">Boutiques</div>
+                  </div>
+                  <div class="stat-item">
+                    <div class="stat-number">{{ region.stats?.productCount ?? 0 }}</div>
+                    <div class="stat-label">Produits</div>
+                  </div>
+                  <div class="stat-item">
+                    <div class="stat-number">{{ region.stats?.orderCount ?? 0 }}</div>
+                    <div class="stat-label">Commandes</div>
+                  </div>
+                </div>
+
+                <div class="region-revenue">
+                  <mat-icon aria-hidden="true">payments</mat-icon>
+                  <span>{{ region.stats?.revenue ?? 0 | number:'1.0-0' }} FCFA</span>
+                </div>
+
+                <div class="region-actions">
+                  <a mat-button color="primary" routerLink="/admin/vendors" [queryParams]="{ regionId: region.id }">
+                    Boutiques de la région
+                    <mat-icon>arrow_forward</mat-icon>
+                  </a>
+                </div>
+              </mat-card>
+            }
+          </div>
+        }
+      }
     </div>
   `,
   styles: [`
@@ -268,40 +280,6 @@ import { RegionService, Region } from '@core/services/region.service';
       font-size: 0.875rem;
       color: #6b7280;
       margin: 0;
-    }
-
-    /* Map Card */
-    .map-card {
-      margin-bottom: 2rem;
-      padding: 1.5rem !important;
-    }
-
-    .map-card h3 {
-      margin: 0 0 1rem 0;
-      font-size: 1.25rem;
-      font-weight: 600;
-    }
-
-    .map-container {
-      background: #f9fafb;
-      border-radius: 8px;
-      overflow: hidden;
-    }
-
-    .map-placeholder {
-      height: 400px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      color: #9ca3af;
-    }
-
-    .map-placeholder mat-icon {
-      font-size: 64px;
-      width: 64px;
-      height: 64px;
-      margin-bottom: 1rem;
     }
 
     /* Regions Grid */
@@ -410,118 +388,126 @@ import { RegionService, Region } from '@core/services/region.service';
       justify-content: flex-end;
     }
 
-    mat-chip.status-active {
-      background: #d1fae5 !important;
-      color: #065f46 !important;
-      font-size: 0.75rem !important;
-      height: 24px !important;
-    }
+    .header-actions { display: flex; gap: 0.75rem; flex-wrap: wrap; }
 
-    mat-chip.status-inactive {
-      background: #f3f4f6 !important;
-      color: #4b5563 !important;
-      font-size: 0.75rem !important;
-      height: 24px !important;
-    }
+    .region-card.inactive { opacity: 0.75; }
 
-    /* Loading & Empty */
-    .loading-state,
-    .empty-state {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 4rem 2rem;
-      text-align: center;
+    .status-pill {
+      display: inline-block;
+      padding: 0.25rem 0.625rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: #f3f4f6;
+      color: #4b5563;
     }
+    .status-pill.active { background: #d1fae5; color: #065f46; }
 
-    .empty-state mat-icon {
-      font-size: 64px;
-      width: 64px;
-      height: 64px;
-      color: #d1d5db;
-      margin-bottom: 1rem;
-    }
-
-    .empty-state h3 {
-      font-size: 1.5rem;
-      font-weight: 700;
-      color: #1f2937;
-      margin: 0 0 0.5rem 0;
-    }
-
-    .empty-state p {
-      color: #6b7280;
-      margin: 0 0 1.5rem 0;
-    }
-  `]
+    .danger { color: var(--danger); }
+`]
 })
 export class RegionListComponent implements OnInit {
-  private regionService = inject(RegionService);
+  private readonly regionService = inject(RegionService);
+  private readonly notifications = inject(NotificationService);
+  private readonly dialog = inject(MatDialog);
+  private readonly destroyRef = inject(DestroyRef);
 
-  regions = signal<any[]>([]);
-  isLoading = signal(true);
+  readonly regions = signal<RegionRow[]>([]);
+  readonly isLoading = signal(true);
+  readonly hasError = signal(false);
+  readonly busyId = signal<number | null>(null);
 
-  stats = signal({
-    total: 0,
-    active: 0,
-    totalVendors: 0,
-    totalProducts: 0,
-    topRegion: '-',
-    topRegionVendors: 0
+  readonly summary = computed(() => {
+    const regions = this.regions();
+    const stats = regions.map(r => r.stats).filter((s): s is RegionStats => s !== null);
+    const top = [...stats].sort((a, b) => b.vendorCount - a.vendorCount)[0];
+    return {
+      total: regions.length,
+      active: regions.filter(r => r.isActive).length,
+      vendors: stats.reduce((sum, s) => sum + s.vendorCount, 0),
+      products: stats.reduce((sum, s) => sum + s.productCount, 0),
+      revenue: stats.reduce((sum, s) => sum + s.revenue, 0),
+      top: top && top.vendorCount > 0 ? top : null
+    };
   });
 
-  ngOnInit() {
+  /** Callback passé à app-empty-state */
+  readonly openCreate = (): void => this.openForm(null);
+
+  ngOnInit(): void {
     this.loadRegions();
   }
 
-  loadRegions() {
+  loadRegions(): void {
     this.isLoading.set(true);
-    this.regionService.getRegions().subscribe({
-      next: (regions) => {
-        // Enrichir avec des stats mockées pour l'instant
-        const enrichedRegions = regions.map(r => ({
-          ...r,
-          vendorCount: Math.floor(Math.random() * 50),
-          productCount: Math.floor(Math.random() * 200),
-          orderCount: Math.floor(Math.random() * 100),
-          revenue: Math.floor(Math.random() * 5000000)
-        }));
-
-        this.regions.set(enrichedRegions);
-        this.calculateStats(enrichedRegions);
-        this.isLoading.set(false);
-      },
-      error: () => this.isLoading.set(false)
-    });
+    this.hasError.set(false);
+    forkJoin({
+      regions: this.regionService.getRegions(),
+      stats: this.regionService.getRegionsStats().pipe(catchError(() => of<RegionStats[]>([])))
+    }).pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ regions, stats }) => {
+          const byId = new Map(stats.map(s => [s.regionId, s]));
+          this.regions.set(regions.map(r => ({ ...r, stats: byId.get(r.id) ?? null })));
+          this.isLoading.set(false);
+        },
+        error: () => {
+          this.hasError.set(true);
+          this.isLoading.set(false);
+        }
+      });
   }
 
-  calculateStats(regions: any[]) {
-    const totalVendors = regions.reduce((sum, r) => sum + (r.vendorCount || 0), 0);
-    const totalProducts = regions.reduce((sum, r) => sum + (r.productCount || 0), 0);
-    const topRegion = regions.sort((a, b) => (b.vendorCount || 0) - (a.vendorCount || 0))[0];
-
-    this.stats.set({
-      total: regions.length,
-      active: regions.filter(r => r.isActive).length,
-      totalVendors,
-      totalProducts,
-      topRegion: topRegion?.name || '-',
-      topRegionVendors: topRegion?.vendorCount || 0
-    });
-  }
-
-  toggleRegionStatus(region: any) {
-    this.regionService.toggleRegionStatus(region.id, !region.isActive).subscribe(() => {
-      this.loadRegions();
-    });
-  }
-
-  deleteRegion(region: any) {
-    if (confirm(`Êtes-vous sûr de vouloir supprimer la région ${region.name} ?`)) {
-      this.regionService.deleteRegion(region.id).subscribe(() => {
+  openForm(region: Region | null): void {
+    this.dialog.open<RegionFormDialogComponent, RegionFormDialogData, Region>(RegionFormDialogComponent, {
+      data: { region },
+      width: '640px',
+      maxWidth: '95vw'
+    }).afterClosed()
+      .pipe(filter((saved): saved is Region => !!saved), takeUntilDestroyed(this.destroyRef))
+      .subscribe(saved => {
+        this.notifications.success(region ? `Région ${saved.name} mise à jour` : `Région ${saved.name} créée`);
         this.loadRegions();
       });
-    }
+  }
+
+  toggleRegionStatus(region: RegionRow): void {
+    this.busyId.set(region.id);
+    this.regionService.toggleRegionStatus(region.id, !region.isActive)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: updated => {
+          this.busyId.set(null);
+          this.regions.update(list => list.map(r => (r.id === updated.id ? { ...updated, stats: r.stats } : r)));
+          this.notifications.success(`Région ${updated.name} ${updated.isActive ? 'activée' : 'désactivée'}`);
+        },
+        error: () => this.busyId.set(null)
+      });
+  }
+
+  deleteRegion(region: RegionRow): void {
+    const data: ConfirmDialogData = {
+      title: 'Supprimer cette région ?',
+      message: `La région ${region.name} sera définitivement supprimée.`,
+      confirmText: 'Supprimer',
+      confirmColor: 'warn',
+      icon: 'delete_forever'
+    };
+    this.dialog.open<ConfirmDialogComponent, ConfirmDialogData, boolean>(ConfirmDialogComponent, { data, width: '440px' })
+      .afterClosed()
+      .pipe(
+        filter(Boolean),
+        tap(() => this.busyId.set(region.id)),
+        switchMap(() => this.regionService.deleteRegion(region.id)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: () => {
+          this.busyId.set(null);
+          this.notifications.success(`Région ${region.name} supprimée`);
+          this.loadRegions();
+        },
+        error: () => this.busyId.set(null)
+      });
   }
 }

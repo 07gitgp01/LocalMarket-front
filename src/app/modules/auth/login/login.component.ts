@@ -1,17 +1,24 @@
-import { Component } from '@angular/core';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
-import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
-import { Router, RouterLink, ActivatedRoute } from '@angular/router';
+import { FormBuilder, Validators, ReactiveFormsModule } from '@angular/forms';
+import { RouterLink, ActivatedRoute } from '@angular/router';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatDividerModule } from '@angular/material/divider';
 
 import { AuthService } from '@core/services/auth.service';
-import { NotificationService } from '@core/services/notification.service';
+import { apiErrorCode, apiErrorMessage } from '@core/interceptors/http.interceptor';
+import { environment } from '@environments/environment';
+
+const DEMO_PASSWORD = 'Password123!';
+const DEMO_ACCOUNTS: Record<'admin' | 'vendor' | 'customer', string> = {
+  admin: 'admin@localmarket.bf',
+  vendor: 'user5@localmarket.bf',
+  customer: 'user2@localmarket.bf'
+};
 
 @Component({
   selector: 'app-login',
@@ -24,9 +31,7 @@ import { NotificationService } from '@core/services/notification.service';
     MatInputModule,
     MatButtonModule,
     MatIconModule,
-    MatCheckboxModule,
-    MatProgressSpinnerModule,
-    MatDividerModule
+    MatProgressSpinnerModule
   ],
   template: `
     <div class="login-form">
@@ -64,7 +69,8 @@ import { NotificationService } from '@core/services/notification.service';
               placeholder="Entrez votre mot de passe"
               class="form-input"
             >
-            <button type="button" class="password-toggle" (click)="hidePassword = !hidePassword">
+            <button type="button" class="password-toggle" (click)="hidePassword = !hidePassword"
+              [attr.aria-label]="hidePassword ? 'Afficher le mot de passe' : 'Masquer le mot de passe'">
               <mat-icon>{{hidePassword ? 'visibility_off' : 'visibility'}}</mat-icon>
             </button>
           </div>
@@ -74,57 +80,32 @@ import { NotificationService } from '@core/services/notification.service';
         </div>
 
         <div class="form-options">
-          <label class="checkbox-label">
-            <input type="checkbox" formControlName="rememberMe">
-            <span>Se souvenir de moi</span>
-          </label>
           <a routerLink="/auth/forgot-password" class="forgot-link">
             Mot de passe oublié ?
           </a>
         </div>
 
-        <button type="submit" class="submit-btn" [disabled]="loginForm.invalid || isLoading">
-          <span *ngIf="!isLoading">Connexion - Continuer l'exploration</span>
-          <mat-spinner *ngIf="isLoading" diameter="20" color="accent"></mat-spinner>
+        <div class="api-error" role="alert" *ngIf="errorMessage()">
+          <mat-icon>error_outline</mat-icon>
+          <span>{{ errorMessage() }}</span>
+        </div>
+
+        <button type="submit" class="submit-btn" [disabled]="loginForm.invalid || isLoading()">
+          <span *ngIf="!isLoading()">Connexion - Continuer l'exploration</span>
+          <mat-spinner *ngIf="isLoading()" diameter="20" color="accent"></mat-spinner>
         </button>
 
         <!-- Quick Login Demo -->
-        <div class="quick-login">
+        <div class="quick-login" *ngIf="showDemoLogin">
           <p class="quick-title">Connexion rapide (Démo)</p>
           <div class="quick-buttons">
-            <button type="button" (click)="quickLogin('admin')" class="quick-btn">Admin</button>
-            <button type="button" (click)="quickLogin('vendor')" class="quick-btn">Vendeur</button>
-            <button type="button" (click)="quickLogin('customer')" class="quick-btn">Client</button>
+            <button type="button" (click)="quickLogin('admin')" class="quick-btn" [disabled]="isLoading()">Admin</button>
+            <button type="button" (click)="quickLogin('vendor')" class="quick-btn" [disabled]="isLoading()">Vendeur</button>
+            <button type="button" (click)="quickLogin('customer')" class="quick-btn" [disabled]="isLoading()">Client</button>
           </div>
         </div>
 
       </form>
-
-      <div class="divider">
-        <span>Ou</span>
-      </div>
-
-      <div class="social-login">
-        <button class="social-btn google-btn">
-          <svg width="18" height="18" viewBox="0 0 18 18">
-            <path fill="#4285F4" d="M16.51 8H8.98v3h4.3c-.18 1-.74 1.48-1.6 2.04v2.01h2.6a7.8 7.8 0 0 0 2.38-5.88c0-.57-.05-.66-.15-1.18z"/>
-            <path fill="#34A853" d="M8.98 17c2.16 0 3.97-.72 5.3-1.94l-2.6-2a4.8 4.8 0 0 1-7.18-2.54H1.83v2.07A8 8 0 0 0 8.98 17z"/>
-            <path fill="#FBBC05" d="M4.5 10.52a4.8 4.8 0 0 1 0-3.04V5.41H1.83a8 8 0 0 0 0 7.18l2.67-2.07z"/>
-            <path fill="#EA4335" d="M8.98 4.18c1.17 0 2.23.4 3.06 1.2l2.3-2.3A8 8 0 0 0 1.83 5.4L4.5 7.49a4.77 4.77 0 0 1 4.48-3.3z"/>
-          </svg>
-          <span>Se connecter avec Google</span>
-        </button>
-        <button class="social-btn apple-btn">
-          <mat-icon>apple</mat-icon>
-          <span>Se connecter avec Apple</span>
-        </button>
-        <button class="social-btn facebook-btn">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="#1877F2">
-            <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/>
-          </svg>
-          <span>Se connecter avec Facebook</span>
-        </button>
-      </div>
 
       <div class="register-link">
         <p>Nouveau sur LocalMarket ? <a routerLink="/auth/register">Créer un compte</a></p>
@@ -223,28 +204,28 @@ import { NotificationService } from '@core/services/notification.service';
       margin-top: -0.25rem;
     }
 
-    .form-options {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-top: -0.5rem;
-    }
-
-    .checkbox-label {
+    .api-error {
       display: flex;
       align-items: center;
       gap: 0.5rem;
-      cursor: pointer;
-      font-weight: 400;
-      color: #374151;
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      background: var(--danger-soft);
+      color: var(--danger);
       font-size: 0.9rem;
     }
 
-    .checkbox-label input[type="checkbox"] {
-      width: 18px;
-      height: 18px;
-      cursor: pointer;
-      accent-color: #10b981;
+    .api-error mat-icon {
+      font-size: 20px;
+      width: 20px;
+      height: 20px;
+    }
+
+    .form-options {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      margin-top: -0.5rem;
     }
 
     .forgot-link {
@@ -327,71 +308,6 @@ import { NotificationService } from '@core/services/notification.service';
       color: white;
     }
 
-    .divider {
-      display: flex;
-      align-items: center;
-      gap: 1rem;
-      margin: 1.5rem 0;
-    }
-
-    .divider::before,
-    .divider::after {
-      content: '';
-      flex: 1;
-      height: 1px;
-      background: #e5e7eb;
-    }
-
-    .divider span {
-      color: #9ca3af;
-      font-size: 0.85rem;
-      font-weight: 500;
-    }
-
-    .social-login {
-      display: flex;
-      flex-direction: column;
-      gap: 0.75rem;
-    }
-
-    .social-btn {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 0.75rem;
-      padding: 0.875rem 1rem;
-      border: 2px solid #e5e7eb;
-      border-radius: 8px;
-      background: white;
-      font-size: 0.95rem;
-      font-weight: 500;
-      cursor: pointer;
-      transition: all 0.3s ease;
-    }
-
-    .social-btn:hover {
-      border-color: #d1d5db;
-      background: #f9fafb;
-    }
-
-    .google-btn {
-      color: #3c4043;
-    }
-
-    .apple-btn {
-      color: #000;
-    }
-
-    .apple-btn mat-icon {
-      font-size: 20px;
-      width: 20px;
-      height: 20px;
-    }
-
-    .facebook-btn {
-      color: #1877F2;
-    }
-
     .register-link {
       text-align: center;
       margin-top: 1.5rem;
@@ -417,53 +333,47 @@ import { NotificationService } from '@core/services/notification.service';
   `]
 })
 export class LoginComponent {
-  loginForm: FormGroup;
+  private readonly fb = inject(FormBuilder);
+  private readonly authService = inject(AuthService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
+
+  readonly showDemoLogin = !environment.production;
+  readonly isLoading = signal(false);
+  readonly errorMessage = signal<string | null>(null);
   hidePassword = true;
-  isLoading = false;
-  returnUrl = '/';
 
-  constructor(
-    private fb: FormBuilder,
-    private authService: AuthService,
-    private router: Router,
-    private route: ActivatedRoute,
-    private notification: NotificationService
-  ) {
-    this.loginForm = this.fb.group({
-      email: ['', [Validators.required, Validators.email]],
-      password: ['', [Validators.required]],
-      rememberMe: [false]
-    });
+  readonly loginForm = this.fb.nonNullable.group({
+    email: ['', [Validators.required, Validators.email]],
+    password: ['', [Validators.required]]
+  });
 
-    this.returnUrl = this.route.snapshot.queryParams['returnUrl'] || '/';
-  }
+  onSubmit(): void {
+    if (this.loginForm.invalid || this.isLoading()) return;
+    this.isLoading.set(true);
+    this.errorMessage.set(null);
+    const returnUrl: string | undefined = this.route.snapshot.queryParamMap.get('returnUrl') ?? undefined;
 
-  onSubmit() {
-    if (this.loginForm.valid) {
-      this.isLoading = true;
-      const { email, password } = this.loginForm.value;
-
-      this.authService.login({ email, password }).subscribe({
-        next: () => {
-          this.isLoading = false;
-        },
-        error: (err) => {
-          this.isLoading = false;
-          this.notification.error('Email ou mot de passe incorrect');
+    this.authService.login(this.loginForm.getRawValue(), returnUrl)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => this.isLoading.set(false),
+        error: (err: unknown) => {
+          this.isLoading.set(false);
+          const code = apiErrorCode(err);
+          if (code === 'invalid_credentials') {
+            this.errorMessage.set('E-mail ou mot de passe incorrect');
+          } else if (code === 'account_disabled') {
+            this.errorMessage.set('Ce compte est désactivé. Contactez le support.');
+          } else {
+            this.errorMessage.set(apiErrorMessage(err));
+          }
         }
       });
-    }
   }
 
-  quickLogin(role: 'admin' | 'vendor' | 'customer') {
-    const credentials = {
-      admin: { email: 'admin@localmarket.bf', password: 'password123' },
-      vendor: { email: 'user5@localmarket.bf', password: 'password123' },
-      customer: { email: 'user2@localmarket.bf', password: 'password123' }
-    };
-
-    const creds = credentials[role];
-    this.loginForm.patchValue(creds);
+  quickLogin(role: keyof typeof DEMO_ACCOUNTS): void {
+    this.loginForm.setValue({ email: DEMO_ACCOUNTS[role], password: DEMO_PASSWORD });
     this.onSubmit();
   }
 }

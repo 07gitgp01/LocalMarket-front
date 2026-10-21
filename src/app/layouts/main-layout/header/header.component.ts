@@ -1,7 +1,8 @@
-import { Component, computed, HostListener } from '@angular/core';
+import { Component, DestroyRef, HostListener, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink, RouterLinkActive, Router, NavigationEnd } from '@angular/router';
-import { filter } from 'rxjs/operators';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { catchError, filter, map, of } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatButtonModule } from '@angular/material/button';
@@ -15,7 +16,10 @@ import { MatDividerModule } from '@angular/material/divider';
 
 import { AuthService } from '@core/services/auth.service';
 import { CartService } from '@core/services/cart.service';
-import { NotificationService } from '@core/services/notification.service';
+import { WishlistService } from '@core/services/wishlist.service';
+import { InboxService } from '@core/services/inbox.service';
+import { RegionService } from '@core/services/region.service';
+import { Region } from '@shared/models/region.model';
 
 @Component({
   selector: 'app-header',
@@ -53,14 +57,15 @@ import { NotificationService } from '@core/services/notification.service';
         <div class="search-section">
           <div class="search-wrapper">
             <mat-icon class="search-icon">search</mat-icon>
-            <input 
-              type="text" 
-              placeholder="Rechercher des produits locaux..." 
+            <input
+              type="text"
+              placeholder="Rechercher des produits locaux..."
+              aria-label="Rechercher des produits"
               class="search-input"
               [(ngModel)]="searchQuery"
               (keyup.enter)="onSearch()"
             >
-            <button mat-icon-button class="search-btn" (click)="onSearch()">
+            <button mat-icon-button type="button" class="search-btn" (click)="onSearch()" aria-label="Lancer la recherche">
               <mat-icon>arrow_forward</mat-icon>
             </button>
           </div>
@@ -85,14 +90,31 @@ import { NotificationService } from '@core/services/notification.service';
         <!-- Actions -->
         <div class="header-actions">
           <!-- Region Selector -->
-          <button mat-button [matMenuTriggerFor]="regionMenu" class="region-btn">
+          <button mat-button type="button" [matMenuTriggerFor]="regionMenu" class="region-btn" aria-label="Choisir une région">
             <mat-icon>place</mat-icon>
-            <span class="region-text">{{ selectedRegion }}</span>
+            <span class="region-text">{{ selectedRegionName() }}</span>
             <mat-icon class="dropdown-icon">arrow_drop_down</mat-icon>
           </button>
 
+          <!-- Notifications -->
+          <a *ngIf="isAuthenticated()" routerLink="/profile/notifications" class="cart-btn" mat-icon-button
+             [attr.aria-label]="unreadCount() ? 'Notifications, ' + unreadCount() + ' non lue(s)' : 'Notifications'">
+            <mat-icon [matBadge]="unreadCount()" [matBadgeHidden]="unreadCount() === 0" matBadgeColor="warn" aria-hidden="false">
+              notifications
+            </mat-icon>
+          </a>
+
+          <!-- Wishlist -->
+          <a routerLink="/profile/wishlist" class="cart-btn wishlist-btn" mat-icon-button
+             [attr.aria-label]="'Mes favoris, ' + wishlistCount() + ' article(s)'">
+            <mat-icon [matBadge]="wishlistCount()" [matBadgeHidden]="wishlistCount() === 0" matBadgeColor="warn">
+              favorite_border
+            </mat-icon>
+          </a>
+
           <!-- Cart -->
-          <a routerLink="/cart" class="cart-btn" mat-icon-button>
+          <a routerLink="/cart" class="cart-btn" mat-icon-button
+             [attr.aria-label]="'Mon panier, ' + cartCount() + ' article(s)'">
             <mat-icon [matBadge]="cartCount()" [matBadgeHidden]="cartCount() === 0" matBadgeColor="warn">
               shopping_cart
             </mat-icon>
@@ -100,12 +122,9 @@ import { NotificationService } from '@core/services/notification.service';
 
           <!-- User Menu -->
           <ng-container *ngIf="isAuthenticated(); else loginBtn">
-            <button mat-button [matMenuTriggerFor]="userMenu" class="user-btn">
-              <img 
-                [src]="userAvatar() || 'https://ui-avatars.com/api/?name=' + userName() + '&background=10b981&color=fff'" 
-                class="user-avatar"
-                alt="Avatar"
-              >
+            <button mat-button type="button" [matMenuTriggerFor]="userMenu" class="user-btn" aria-label="Menu du compte">
+              <img *ngIf="userAvatar() as avatar; else headerInitials" [src]="avatar" class="user-avatar" [alt]="'Photo de ' + userName()">
+              <ng-template #headerInitials><span class="user-avatar avatar-initials" aria-hidden="true">{{ userInitials() }}</span></ng-template>
               <span class="user-name">{{ userName() }}</span>
               <mat-icon class="dropdown-icon">arrow_drop_down</mat-icon>
             </button>
@@ -119,7 +138,8 @@ import { NotificationService } from '@core/services/notification.service';
           </ng-template>
 
               <!-- Mobile Menu Button -->
-          <button mat-icon-button class="mobile-menu-btn" (click)="toggleMobileMenu()">
+          <button mat-icon-button type="button" class="mobile-menu-btn" (click)="toggleMobileMenu()"
+                  [attr.aria-label]="mobileMenuOpen ? 'Fermer le menu' : 'Ouvrir le menu'" [attr.aria-expanded]="mobileMenuOpen">
             <mat-icon>{{ mobileMenuOpen ? 'close' : 'menu' }}</mat-icon>
           </button>
         </div>
@@ -136,7 +156,7 @@ import { NotificationService } from '@core/services/notification.service';
           <mat-icon>storefront</mat-icon>
           <span>LocalMarket<span class="bf">.bf</span></span>
         </div>
-        <button mat-icon-button (click)="closeMobileMenu()" style="color:white">
+        <button mat-icon-button type="button" (click)="closeMobileMenu()" style="color:white" aria-label="Fermer le menu">
           <mat-icon>close</mat-icon>
         </button>
       </div>
@@ -144,7 +164,7 @@ import { NotificationService } from '@core/services/notification.service';
       <div class="mobile-search">
         <div class="mob-search-wrap">
           <mat-icon>search</mat-icon>
-          <input type="text" placeholder="Rechercher..." [(ngModel)]="searchQuery" (keyup.enter)="onSearch(); closeMobileMenu()">
+          <input type="search" placeholder="Rechercher..." aria-label="Rechercher des produits" [(ngModel)]="searchQuery" (keyup.enter)="onSearch(); closeMobileMenu()">
         </div>
       </div>
 
@@ -165,11 +185,16 @@ import { NotificationService } from '@core/services/notification.service';
           <mat-icon>shopping_cart</mat-icon> Panier
           <span class="mob-cart-badge" *ngIf="cartCount() > 0">{{ cartCount() }}</span>
         </a>
+        <a routerLink="/profile/wishlist" class="mobile-nav-link" (click)="closeMobileMenu()">
+          <mat-icon>favorite_border</mat-icon> Favoris
+          <span class="mob-cart-badge" *ngIf="wishlistCount() > 0">{{ wishlistCount() }}</span>
+        </a>
       </nav>
 
       <ng-container *ngIf="isAuthenticated(); else mobileLoginSection">
         <div class="mobile-user-info">
-          <img [src]="userAvatar() || 'https://ui-avatars.com/api/?name=' + userName() + '&background=10b981&color=fff'" class="mob-avatar" alt="Avatar">
+          <img *ngIf="userAvatar() as avatar; else mobileInitials" [src]="avatar" class="mob-avatar" [alt]="'Photo de ' + userName()">
+          <ng-template #mobileInitials><span class="mob-avatar avatar-initials" aria-hidden="true">{{ userInitials() }}</span></ng-template>
           <div>
             <div class="mob-user-name">{{ userName() }}</div>
             <div class="mob-user-email">{{ userEmail() }}</div>
@@ -181,6 +206,16 @@ import { NotificationService } from '@core/services/notification.service';
           </a>
           <a routerLink="/orders" class="mobile-nav-link" (click)="closeMobileMenu()">
             <mat-icon>receipt</mat-icon> Mes Commandes
+          </a>
+          <a routerLink="/profile/notifications" class="mobile-nav-link" (click)="closeMobileMenu()">
+            <mat-icon>notifications</mat-icon> Notifications
+            <span class="mob-cart-badge" *ngIf="unreadCount() > 0">{{ unreadCount() }}</span>
+          </a>
+          <a *ngIf="isVendor()" routerLink="/vendor-dashboard" class="mobile-nav-link" (click)="closeMobileMenu()">
+            <mat-icon>store</mat-icon> Espace Vendeur
+          </a>
+          <a *ngIf="isAdmin()" routerLink="/admin" class="mobile-nav-link" (click)="closeMobileMenu()">
+            <mat-icon>admin_panel_settings</mat-icon> Administration
           </a>
           <button class="mobile-nav-link logout-link" (click)="logout(); closeMobileMenu()">
             <mat-icon>logout</mat-icon> Déconnexion
@@ -202,28 +237,21 @@ import { NotificationService } from '@core/services/notification.service';
 
     <!-- Menus -->
     <mat-menu #regionMenu="matMenu" class="custom-menu">
-      <button mat-menu-item (click)="selectRegion('Toutes')">
+      <button mat-menu-item type="button" (click)="selectRegion(null)">
         <mat-icon>public</mat-icon>
         <span>Toutes les régions</span>
       </button>
       <mat-divider></mat-divider>
-      <button mat-menu-item (click)="selectRegion('Ouagadougou')">
+      <button mat-menu-item type="button" *ngFor="let region of regions()" (click)="selectRegion(region)">
         <mat-icon>location_city</mat-icon>
-        <span>Ouagadougou</span>
-      </button>
-      <button mat-menu-item (click)="selectRegion('Bobo-Dioulasso')">
-        <mat-icon>location_city</mat-icon>
-        <span>Bobo-Dioulasso</span>
-      </button>
-      <button mat-menu-item (click)="selectRegion('Koudougou')">
-        <mat-icon>location_city</mat-icon>
-        <span>Koudougou</span>
+        <span>{{ region.name }}</span>
       </button>
     </mat-menu>
 
     <mat-menu #userMenu="matMenu" class="custom-menu user-menu">
       <div class="user-menu-header">
-        <img [src]="userAvatar() || 'https://ui-avatars.com/api/?name=' + userName()" class="menu-avatar">
+        <img *ngIf="userAvatar() as avatar; else menuInitials" [src]="avatar" class="menu-avatar" [alt]="'Photo de ' + userName()">
+        <ng-template #menuInitials><span class="menu-avatar avatar-initials" aria-hidden="true">{{ userInitials() }}</span></ng-template>
         <div class="menu-user-info">
           <div class="menu-user-name">{{ userName() }}</div>
           <div class="menu-user-email">{{ userEmail() }}</div>
@@ -238,10 +266,14 @@ import { NotificationService } from '@core/services/notification.service';
         <mat-icon>receipt</mat-icon>
         <span>Mes Commandes</span>
       </button>
-      
+      <button mat-menu-item routerLink="/profile/notifications">
+        <mat-icon>notifications</mat-icon>
+        <span>Notifications<ng-container *ngIf="unreadCount() > 0"> ({{ unreadCount() }})</ng-container></span>
+      </button>
+
       <ng-container *ngIf="isVendor()">
         <mat-divider></mat-divider>
-        <button mat-menu-item routerLink="/vendors/dashboard" class="vendor-link">
+        <button mat-menu-item routerLink="/vendor-dashboard" class="vendor-link">
           <mat-icon>store</mat-icon>
           <span>Espace Vendeur</span>
         </button>
@@ -491,6 +523,27 @@ import { NotificationService } from '@core/services/notification.service';
       object-fit: cover;
     }
 
+    .avatar-initials {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--primary-soft);
+      color: var(--primary-strong);
+      font-weight: 700;
+      font-size: 0.8rem;
+      flex-shrink: 0;
+    }
+
+    .wishlist-btn {
+      display: none !important;
+    }
+
+    @media (min-width: 640px) {
+      .wishlist-btn {
+        display: inline-flex !important;
+      }
+    }
+
     .user-name {
       max-width: 120px;
       overflow: hidden;
@@ -690,32 +743,62 @@ import { NotificationService } from '@core/services/notification.service';
   `]
 })
 export class HeaderComponent {
+  private readonly authService = inject(AuthService);
+  private readonly cartService = inject(CartService);
+  private readonly wishlistService = inject(WishlistService);
+  private readonly inboxService = inject(InboxService);
+  private readonly regionService = inject(RegionService);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
+
   searchQuery = '';
-  selectedRegion = 'Burkina Faso';
   isScrolled = false;
   mobileMenuOpen = false;
 
   // Signals
-  cartCount = this.cartService.itemCount;
-  isAuthenticated = this.authService.isAuthenticated;
-  currentUser = this.authService.currentUser;
+  readonly cartCount = this.cartService.itemCount;
+  readonly wishlistCount = this.wishlistService.itemCount;
+  readonly unreadCount = this.inboxService.unreadCount;
+  readonly isAuthenticated = this.authService.isAuthenticated;
+  readonly currentUser = this.authService.currentUser;
+  readonly isVendor = this.authService.isVendor;
+  readonly isAdmin = this.authService.isAdmin;
+
+  readonly regions = toSignal(
+    this.regionService.getRegions().pipe(
+      map(regions => regions.filter(region => region.isActive)),
+      catchError(() => of([] as Region[]))
+    ),
+    { initialValue: [] as Region[] }
+  );
+  private readonly selectedRegionId = signal<number | null>(null);
+  readonly selectedRegionName = computed(() => {
+    const id = this.selectedRegionId();
+    return (id && this.regions().find(region => region.id === id)?.name) || 'Burkina Faso';
+  });
 
   // Computed helpers
-  userName = computed(() => this.currentUser()?.firstName || 'Utilisateur');
-  userEmail = computed(() => this.currentUser()?.email || '');
-  userAvatar = computed(() => this.currentUser()?.avatar);
-  isVendor = this.authService.isVendor;
-  isAdmin = this.authService.isAdmin;
+  readonly userName = computed(() => this.currentUser()?.firstName || 'Utilisateur');
+  readonly userEmail = computed(() => this.currentUser()?.email || '');
+  readonly userAvatar = computed(() => this.currentUser()?.avatar || null);
+  readonly userInitials = computed(() => {
+    const user = this.currentUser();
+    const initials = `${user?.firstName?.charAt(0) ?? ''}${user?.lastName?.charAt(0) ?? ''}`.toUpperCase();
+    return initials || 'U';
+  });
 
-  constructor(
-    private authService: AuthService,
-    private cartService: CartService,
-    private router: Router,
-    private notification: NotificationService
-  ) {
-    this.router.events.pipe(filter(e => e instanceof NavigationEnd)).subscribe(() => {
-      this.mobileMenuOpen = false;
-    });
+  constructor() {
+    this.router.events
+      .pipe(
+        filter((event): event is NavigationEnd => event instanceof NavigationEnd),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(() => {
+        this.mobileMenuOpen = false;
+        // Région active = celle filtrée dans l'URL du catalogue.
+        const regionId = Number(this.router.parseUrl(this.router.url).queryParamMap.get('regionId'));
+        this.selectedRegionId.set(Number.isInteger(regionId) && regionId > 0 ? regionId : null);
+      });
   }
 
   @HostListener('window:scroll')
@@ -723,26 +806,27 @@ export class HeaderComponent {
     this.isScrolled = window.scrollY > 20;
   }
 
-  onSearch() {
-    if (this.searchQuery.trim()) {
-      this.router.navigate(['/products'], { queryParams: { search: this.searchQuery } });
+  onSearch(): void {
+    const q = this.searchQuery.trim();
+    if (q) {
+      this.router.navigate(['/products'], { queryParams: { q } });
     }
   }
 
-  selectRegion(region: string) {
-    this.selectedRegion = region;
-    this.notification.info(`Région sélectionnée: ${region}`);
+  selectRegion(region: Region | null): void {
+    this.selectedRegionId.set(region?.id ?? null);
+    this.router.navigate(['/products'], { queryParams: region ? { regionId: region.id } : {} });
   }
 
-  logout() {
+  logout(): void {
     this.authService.logout();
   }
 
-  toggleMobileMenu() {
+  toggleMobileMenu(): void {
     this.mobileMenuOpen = !this.mobileMenuOpen;
   }
 
-  closeMobileMenu() {
+  closeMobileMenu(): void {
     this.mobileMenuOpen = false;
   }
 }

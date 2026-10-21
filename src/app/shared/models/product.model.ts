@@ -1,122 +1,137 @@
-import { Category } from './category.model';
-import { Review } from './review.model';
+import { Coordinates, PageQuery } from './common.model';
 
-/**
- * Unité de mesure pour les produits
- */
-export type ProductUnit = 'kg' | 'g' | 'l' | 'ml' | 'pièce' | 'carton' | 'sac' | 'm';
+export type ProductUnit = 'kg' | 'g' | 'l' | 'ml' | 'pièce' | 'carton' | 'sac' | 'm' | 'botte' | 'tas' | 'litre';
+export const PRODUCT_UNITS: ProductUnit[] = ['kg', 'g', 'l', 'ml', 'pièce', 'carton', 'sac', 'botte', 'tas'];
 
-/**
- * Interface représentant un produit
- */
+export type ProductSort = 'price_asc' | 'price_desc' | 'newest' | 'rating' | 'popularity' | 'name';
+
+/** Résumé de la boutique embarqué dans chaque produit. */
+export interface VendorSummary {
+    id: number;
+    shopName: string;
+    slug: string;
+    logo: string | null;
+    rating: number;
+    verified: boolean;
+    regionId: number | null;
+    location: { city: string; region: string };
+}
+
 export interface Product {
     id: number;
     vendorId: number;
+    regionId: number | null;
     name: string;
     slug: string;
     description: string;
-    category: string; // Nom de la catégorie principale
-    subCategory?: string;
+    category: string;
+    categoryId: number | null;
+    subCategory: string | null;
     price: number;
-    compareAtPrice?: number | null; // Prix barré
+    compareAtPrice: number | null;
     unit: ProductUnit;
     images: string[];
     stock: number;
+    inStock: boolean;
     minOrder: number;
-    maxOrder?: number;
+    maxOrder: number | null;
     rating: number;
     reviewCount: number;
+    soldCount: number;
     featured: boolean;
     tags: string[];
-    attributes?: Record<string, string>; // Ex: { origin: 'Koudougou', color: 'Red' }
+    attributes: Record<string, string>;
     isActive: boolean;
     createdAt: string;
-    updatedAt?: string;
-
-    // Relations optionnelles
-    vendor?: Vendor; // Définition ci-dessous
+    updatedAt: string | null;
+    vendor: VendorSummary | null;
 }
 
-/**
- * Interface représentant un vendeur
- */
+export interface ProductInput {
+    name: string;
+    description?: string;
+    categoryId?: number | null;
+    category?: string;
+    subCategory?: string | null;
+    price: number;
+    compareAtPrice?: number | null;
+    unit?: ProductUnit;
+    images?: string[];
+    stock?: number;
+    minOrder?: number;
+    maxOrder?: number | null;
+    tags?: string[];
+    attributes?: Record<string, string>;
+    isActive?: boolean;
+    featured?: boolean;
+}
+
+export interface ProductFilters extends PageQuery {
+    q?: string;
+    category?: string;
+    categoryId?: number;
+    subCategory?: string;
+    minPrice?: number;
+    maxPrice?: number;
+    vendorId?: number;
+    regionId?: number;
+    featured?: boolean;
+    inStock?: boolean;
+    minRating?: number;
+    ids?: number[];
+    sort?: ProductSort;
+}
+
+// --- Vendeurs ----------------------------------------------------------------
+export type VendorStatus = 'pending' | 'active' | 'suspended' | 'rejected';
+
 export interface Vendor {
     id: number;
     userId: number;
     shopName: string;
+    slug: string;
     description: string;
-    logo: string;
-    banner: string;
+    logo: string | null;
+    banner: string | null;
     category: string;
     rating: number;
     reviewCount: number;
     productCount: number;
     verified: boolean;
-    regionId: number;
-    location: {
-        street: string;
-        city: string;
-        region: string;
-        coordinates: {
-            lat: number;
-            lng: number;
-        };
-    };
-    contact: {
-        phone: string;
-        email: string;
-        whatsapp?: string;
-    };
-    businessHours: {
-        [key: string]: string; // monday: "08:00-18:00"
-    };
+    status: VendorStatus;
+    regionId: number | null;
+    location: { street: string; city: string; region: string; coordinates: Coordinates | null };
+    contact: { phone: string; email: string; whatsapp: string | null };
+    businessHours: Record<string, string>;
     createdAt: string;
-    
-    // Propriétés additionnelles pour l'admin
-    status?: 'active' | 'pending' | 'suspended' | 'rejected';
-    email?: string;
-    phone?: string;
-    totalRevenue?: number;
-    approvedAt?: string;
-    rejectedAt?: string;
-    rejectionReason?: string;
-    suspendedAt?: string;
-    suspensionReason?: string;
-    updatedAt?: string;
+    updatedAt: string | null;
+    // Vue propriétaire / admin
+    taxId?: string | null;
+    rejectionReason?: string | null;
+    suspensionReason?: string | null;
+    approvedAt?: string | null;
+    rejectedAt?: string | null;
+    suspendedAt?: string | null;
 }
 
-/**
- * Filtres de recherche produits
- */
-export interface ProductFilters {
-    search?: string;
+export interface VendorInput {
+    shopName?: string;
+    description?: string;
+    logo?: string | null;
+    banner?: string | null;
     category?: string;
-    subCategory?: string;
-    minPrice?: number;
-    maxPrice?: number;
-    vendorId?: number;
-    featured?: boolean;
-    rating?: number;
-    inStock?: boolean;
-    regionId?: number;
-    tags?: string[];
-    sort?: 'price_asc' | 'price_desc' | 'newest' | 'rating' | 'popularity';
-    page?: number;
-    limit?: number;
+    taxId?: string | null;
+    regionId?: number | null;
+    location?: { street: string; city: string; region: string; coordinates?: Coordinates | null };
+    contact?: { phone: string; email: string; whatsapp?: string | null };
+    businessHours?: Record<string, string>;
 }
 
-/**
- * Requête de création de produit
- */
-export interface CreateProductRequest {
-    name: string;
-    description: string;
-    category: string;
-    subCategory?: string;
-    price: number;
-    unit: ProductUnit;
-    stock: number;
-    images: string[];
-    tags?: string[];
-    attributes?: Record<string, string>;
+export interface VendorFilters extends PageQuery {
+    status?: VendorStatus;
+    regionId?: number;
+    region?: string;
+    category?: string;
+    q?: string;
+    sort?: 'name' | 'date' | 'rating' | 'products';
 }

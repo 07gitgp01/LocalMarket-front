@@ -1,13 +1,14 @@
-import { Component } from '@angular/core';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
-import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
+import { FormBuilder, Validators, ReactiveFormsModule } from '@angular/forms';
+import { finalize } from 'rxjs';
 import { RouterLink } from '@angular/router';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { NotificationService } from '@core/services/notification.service';
-import { ApiService } from '@core/services/api.service';
+import { AuthService } from '@core/services/auth.service';
 
 @Component({
     selector: 'app-forgot-password',
@@ -29,7 +30,7 @@ import { ApiService } from '@core/services/api.service';
         <p class="text-gray-600 mt-2">Entrez votre email pour recevoir les instructions de réinitialisation.</p>
       </div>
       
-      <form *ngIf="!submitted" [formGroup]="forgotForm" (ngSubmit)="onSubmit()" class="flex flex-col gap-4">
+      <form *ngIf="!submitted()" [formGroup]="forgotForm" (ngSubmit)="onSubmit()" class="flex flex-col gap-4">
         
         <mat-form-field appearance="outline" class="w-full">
           <mat-label>Email</mat-label>
@@ -38,16 +39,16 @@ import { ApiService } from '@core/services/api.service';
           <mat-error *ngIf="forgotForm.get('email')?.hasError('email')">Email invalide</mat-error>
         </mat-form-field>
 
-        <button mat-flat-button color="primary" type="submit" [disabled]="forgotForm.invalid || isLoading" class="w-full !py-6 !text-lg">
-          {{ isLoading ? 'Envoi...' : 'Réinitialiser mon mot de passe' }}
+        <button mat-flat-button color="primary" type="submit" [disabled]="forgotForm.invalid || isLoading()" class="w-full !py-6 !text-lg">
+          {{ isLoading() ? 'Envoi...' : 'Réinitialiser mon mot de passe' }}
         </button>
 
       </form>
 
-      <div *ngIf="submitted" class="text-center animate-fade-in-up">
+      <div *ngIf="submitted()" class="text-center animate-fade-in-up">
         <div class="bg-green-100 text-green-800 p-4 rounded mb-6">
-          <p class="font-bold">Email envoyé !</p>
-          <p class="text-sm">Vérifiez votre boîte de réception pour les instructions.</p>
+          <p class="font-bold">Demande enregistrée</p>
+          <p class="text-sm">Si un compte existe pour cette adresse, vous recevrez un e-mail avec les instructions de réinitialisation.</p>
         </div>
         <button mat-stroked-button color="primary" (click)="reset()">Renvoyer un email</button>
       </div>
@@ -62,34 +63,29 @@ import { ApiService } from '@core/services/api.service';
     styles: [`:host { display: block; width: 100%; display: flex; justify-content: center; }`]
 })
 export class ForgotPasswordComponent {
-    forgotForm: FormGroup;
-    isLoading = false;
-    submitted = false;
+    private readonly fb = inject(FormBuilder);
+    private readonly authService = inject(AuthService);
+    private readonly destroyRef = inject(DestroyRef);
 
-    constructor(
-        private fb: FormBuilder,
-        private notification: NotificationService,
-        private api: ApiService
-    ) {
-        this.forgotForm = this.fb.group({
-            email: ['', [Validators.required, Validators.email]]
-        });
+    readonly isLoading = signal(false);
+    readonly submitted = signal(false);
+
+    readonly forgotForm = this.fb.nonNullable.group({
+        email: ['', [Validators.required, Validators.email]]
+    });
+
+    onSubmit(): void {
+        if (this.forgotForm.invalid || this.isLoading()) return;
+        this.isLoading.set(true);
+        this.authService.forgotPassword(this.forgotForm.getRawValue().email.trim())
+            .pipe(
+                finalize(() => this.isLoading.set(false)),
+                takeUntilDestroyed(this.destroyRef)
+            )
+            .subscribe(() => this.submitted.set(true));
     }
 
-    onSubmit() {
-        if (this.forgotForm.valid) {
-            this.isLoading = true;
-            // Simulation appel API
-            setTimeout(() => {
-                this.isLoading = false;
-                this.submitted = true;
-                this.notification.success('Instructions envoyées par email');
-            }, 1500);
-        }
-    }
-
-    reset() {
-        this.submitted = false;
-        this.forgotForm.reset();
+    reset(): void {
+        this.submitted.set(false);
     }
 }

@@ -1,20 +1,8 @@
-import { Component, OnInit, inject, signal, computed, Inject } from '@angular/core';
+import { Component, DestroyRef, OnDestroy, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatTabsModule } from '@angular/material/tabs';
-import { MatChipsModule } from '@angular/material/chips';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatDividerModule } from '@angular/material/divider';
-import { MatCardModule } from '@angular/material/card';
-import { MatBadgeModule } from '@angular/material/badge';
-import { MatSelectModule } from '@angular/material/select';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatDialogModule, MatDialog, MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { MatTooltipModule } from '@angular/material/tooltip';
 
 @Component({
   selector: 'app-image-zoom-dialog',
@@ -22,24 +10,26 @@ import { MatTooltipModule } from '@angular/material/tooltip';
   imports: [CommonModule, MatButtonModule, MatIconModule, MatDialogModule],
   template: `
     <div class="zoom-dialog">
-      <button mat-icon-button class="close-btn" (click)="dialogRef.close()">
+      <button mat-icon-button class="close-btn" (click)="dialogRef.close()" aria-label="Fermer">
         <mat-icon>close</mat-icon>
       </button>
       <div class="zoom-image-wrapper">
         <img [src]="images[currentIndex]" [alt]="'Image ' + (currentIndex + 1)" class="zoom-image">
       </div>
       <div class="zoom-controls" *ngIf="images.length > 1">
-        <button mat-icon-button (click)="prev()" [disabled]="currentIndex === 0">
+        <button mat-icon-button (click)="prev()" [disabled]="currentIndex === 0" aria-label="Image précédente">
           <mat-icon>chevron_left</mat-icon>
         </button>
         <span class="zoom-counter">{{ currentIndex + 1 }} / {{ images.length }}</span>
-        <button mat-icon-button (click)="next()" [disabled]="currentIndex === images.length - 1">
+        <button mat-icon-button (click)="next()" [disabled]="currentIndex === images.length - 1" aria-label="Image suivante">
           <mat-icon>chevron_right</mat-icon>
         </button>
       </div>
       <div class="zoom-thumbnails" *ngIf="images.length > 1">
-        <img *ngFor="let img of images; let i = index" [src]="img" class="thumb"
-          [class.active]="i === currentIndex" (click)="currentIndex = i">
+        <button type="button" *ngFor="let img of images; let i = index" class="thumb-btn"
+                [attr.aria-label]="'Afficher l’image ' + (i + 1)" (click)="currentIndex = i">
+          <img [src]="img" [alt]="'Miniature ' + (i + 1)" class="thumb" [class.active]="i === currentIndex">
+        </button>
       </div>
     </div>
   `,
@@ -55,6 +45,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
     .thumb { width: 60px; height: 60px; object-fit: cover; border-radius: 4px; cursor: pointer; opacity: 0.6; border: 2px solid transparent; transition: all 0.2s; }
     .thumb.active { opacity: 1; border-color: #10b981; }
     .thumb:hover { opacity: 0.9; }
+    .thumb-btn { padding: 0; border: none; background: none; cursor: pointer; }
   `]
 })
 export class ImageZoomDialogComponent {
@@ -66,45 +57,79 @@ export class ImageZoomDialogComponent {
   next() { if (this.currentIndex < this.images.length - 1) this.currentIndex++; }
 }
 
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { FormsModule, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { MatTabsModule } from '@angular/material/tabs';
+import { MatSelectModule } from '@angular/material/select';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { catchError, distinctUntilChanged, filter, map, of, switchMap, tap } from 'rxjs';
+
 import { ProductService } from '@core/services/product.service';
+import { VendorService } from '@core/services/vendor.service';
 import { CartService } from '@core/services/cart.service';
 import { WishlistService } from '@core/services/wishlist.service';
+import { AuthService } from '@core/services/auth.service';
+import { NotificationService } from '@core/services/notification.service';
 import { SeoService } from '@core/services/seo.service';
-import { Product } from '@shared/models/product.model';
-import { Review } from '@shared/models/review.model';
+import { apiErrorCode } from '@core/interceptors/http.interceptor';
+import { Product, Vendor } from '@shared/models/product.model';
+import { Category } from '@shared/models/category.model';
+import { Review, ReviewSort } from '@shared/models/review.model';
+import { Page } from '@shared/models/common.model';
 import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
 import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
+import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
+import { RatingStarsComponent } from '@shared/components/rating-stars/rating-stars.component';
+import { PRODUCT_IMAGE_FALLBACK, useImageFallback } from '@shared/components/product-card/product-card.component';
+
+const REVIEWS_PAGE_SIZE = 5;
 
 @Component({
   selector: 'app-product-detail',
   standalone: true,
   imports: [
-    CommonModule, RouterLink, FormsModule,
-    MatButtonModule, MatIconModule, MatTabsModule, MatChipsModule,
-    MatProgressSpinnerModule, MatDividerModule, MatCardModule, MatBadgeModule,
-    MatSelectModule, MatFormFieldModule, MatPaginatorModule,
+    CommonModule, RouterLink, FormsModule, ReactiveFormsModule,
+    MatButtonModule, MatIconModule, MatTabsModule,
+    MatSelectModule, MatFormFieldModule, MatInputModule,
     MatDialogModule, MatTooltipModule,
-    LoadingSpinnerComponent, EmptyStateComponent
+    LoadingSpinnerComponent, EmptyStateComponent, ErrorStateComponent, RatingStarsComponent
   ],
   template: `
-<app-loading-spinner *ngIf="isLoading" [fullscreen]="false" message="Chargement du produit..."></app-loading-spinner>
+<app-loading-spinner *ngIf="loading()" message="Chargement du produit..."></app-loading-spinner>
 
-<div *ngIf="!isLoading && product" class="pd-page">
+<app-error-state
+  *ngIf="!loading() && loadError()"
+  [title]="notFound() ? 'Produit introuvable' : 'Une erreur est survenue'"
+  [message]="notFound() ? 'Ce produit n\\'existe pas ou n\\'est plus disponible.' : 'Impossible de charger ce produit.'"
+  [showRetry]="!notFound()"
+  [showHome]="true"
+  (retry)="retry()"
+  (goHome)="goHome()">
+</app-error-state>
+
+<div *ngIf="!loading() && product() as product" class="pd-page">
 
   <!-- ── BREADCRUMB ── -->
   <div class="bc-bar">
-    <nav class="bc-nav">
+    <nav class="bc-nav" aria-label="Fil d'Ariane">
       <a routerLink="/">Accueil</a>
-      <mat-icon>chevron_right</mat-icon>
+      <mat-icon aria-hidden="true">chevron_right</mat-icon>
       <a routerLink="/products">Produits</a>
-      <mat-icon>chevron_right</mat-icon>
-      <a [routerLink]="['/products']" [queryParams]="{category: product.category}">{{ product.category }}</a>
-      <mat-icon>chevron_right</mat-icon>
-      <span>{{ product.name }}</span>
+      <ng-container *ngIf="categorySlug() as slug">
+        <mat-icon aria-hidden="true">chevron_right</mat-icon>
+        <a [routerLink]="['/products']" [queryParams]="{ category: slug }">{{ product.category }}</a>
+      </ng-container>
+      <mat-icon aria-hidden="true">chevron_right</mat-icon>
+      <span aria-current="page">{{ product.name }}</span>
     </nav>
     <div class="bc-acts">
-      <button class="bc-btn" (click)="toggleWishlist()"
-              [matTooltip]="isInWishlist() ? 'Retirer des favoris' : 'Ajouter aux favoris'">
+      <button type="button" class="bc-btn" (click)="toggleWishlist()"
+              [matTooltip]="isInWishlist() ? 'Retirer des favoris' : 'Ajouter aux favoris'"
+              [attr.aria-label]="isInWishlist() ? 'Retirer des favoris' : 'Ajouter aux favoris'"
+              [attr.aria-pressed]="isInWishlist()">
         <mat-icon [class.wl-on]="isInWishlist()">{{ isInWishlist() ? 'favorite' : 'favorite_border' }}</mat-icon>
       </button>
     </div>
@@ -115,33 +140,36 @@ import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.
 
     <!-- Gallery -->
     <div class="gallery-col">
-      <div class="main-img-wrap" (click)="openImageZoom()">
-        <img [src]="selectedImage || product.images[0]" [alt]="product.name" class="main-img">
+      <button type="button" class="main-img-wrap" (click)="openImageZoom()" [disabled]="!product.images.length"
+              aria-label="Agrandir l’image">
+        <img [src]="selectedImage() || product.images[0] || fallbackImage" [alt]="product.name" class="main-img"
+             (error)="onImageError($event)">
 
         <div class="img-badges">
           <span class="ibadge ibadge-g" *ngIf="product.attributes?.['origin']">
-            <mat-icon>place</mat-icon>{{ product.attributes?.['origin'] }}
+            <mat-icon aria-hidden="true">place</mat-icon>{{ product.attributes['origin'] }}
           </span>
           <span class="ibadge ibadge-b" *ngIf="product.attributes?.['certification']">
-            {{ product.attributes?.['certification'] }}
+            {{ product.attributes['certification'] }}
           </span>
           <span class="ibadge ibadge-gold" *ngIf="product.featured">⭐ Coup de cœur</span>
         </div>
 
-        <div class="img-disc" *ngIf="product.compareAtPrice">
+        <div class="img-disc" *ngIf="hasDiscount(product)">
           -{{ getDiscountPct(product) }}%
         </div>
 
-        <div class="img-zoom">
+        <div class="img-zoom" aria-hidden="true">
           <mat-icon>zoom_in</mat-icon>
         </div>
-      </div>
+      </button>
 
-      <div class="thumbs">
-        <button *ngFor="let img of product.images; let i = index"
-                class="thumb" [class.thumb-on]="selectedImage === img"
-                (click)="selectedImage = img">
-          <img [src]="img" [alt]="product.name">
+      <div class="thumbs" *ngIf="product.images.length > 1">
+        <button type="button" *ngFor="let img of product.images; let i = index"
+                class="thumb" [class.thumb-on]="selectedImage() === img"
+                [attr.aria-label]="'Afficher l\\'image ' + (i + 1)"
+                (click)="selectedImage.set(img)">
+          <img [src]="img" [alt]="product.name + ' - image ' + (i + 1)" (error)="onImageError($event)">
         </button>
       </div>
     </div>
@@ -156,30 +184,28 @@ import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.
 
       <h1 class="pname">{{ product.name }}</h1>
 
-      <a class="vendor-row" routerLink="/vendors/{{product.vendorId}}">
-        <div class="va">{{ (product.vendor?.shopName || 'V').charAt(0) }}</div>
+      <a class="vendor-row" [routerLink]="['/vendors', product.vendorId]">
+        <div class="va" aria-hidden="true">{{ (product.vendor?.shopName || 'B').charAt(0) }}</div>
         <div class="vi">
           <span class="vi-by">Vendu par</span>
-          <span class="vi-name">{{ product.vendor?.shopName || 'Boutique Partenaire' }}</span>
+          <span class="vi-name">{{ product.vendor?.shopName || 'Voir la boutique' }}</span>
         </div>
         <span class="v-verified" *ngIf="product.vendor?.verified">
-          <mat-icon>verified</mat-icon> Vérifié
+          <mat-icon aria-hidden="true">verified</mat-icon> Vérifié
         </span>
-        <mat-icon class="v-arr">chevron_right</mat-icon>
+        <mat-icon class="v-arr" aria-hidden="true">chevron_right</mat-icon>
       </a>
 
       <div class="rating-row">
-        <div class="stars">
-          <mat-icon *ngFor="let s of [1,2,3,4,5]">{{ s <= product.rating ? 'star' : 'star_border' }}</mat-icon>
-        </div>
-        <span class="rv">{{ product.rating }}</span>
+        <app-rating-stars [rating]="product.rating" [showCount]="false" [size]="18"></app-rating-stars>
+        <span class="rv">{{ product.rating | number:'1.1-1' }}</span>
         <span class="rc">({{ product.reviewCount }} avis)</span>
-        <span class="dot">•</span>
+        <span class="dot" aria-hidden="true">•</span>
         <div class="stock-pill"
              [class.sp-ok]="product.stock > 20"
              [class.sp-low]="product.stock > 0 && product.stock <= 20"
              [class.sp-out]="product.stock <= 0">
-          <span class="sp-dot"></span>
+          <span class="sp-dot" aria-hidden="true"></span>
           {{ product.stock > 20 ? 'En stock (' + product.stock + ')' :
              product.stock > 0  ? 'Stock limité (' + product.stock + ')' : 'Rupture' }}
         </div>
@@ -187,60 +213,62 @@ import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.
 
       <div class="price-block">
         <span class="price-main">{{ product.price | number:'1.0-0' }} FCFA</span>
-        <div class="price-row" *ngIf="product.compareAtPrice">
+        <div class="price-row" *ngIf="hasDiscount(product)">
           <span class="price-old">{{ product.compareAtPrice | number:'1.0-0' }} FCFA</span>
-          <span class="price-save">Économisez {{ product.compareAtPrice - product.price | number:'1.0-0' }} FCFA</span>
+          <span class="price-save">Économisez {{ (product.compareAtPrice ?? 0) - product.price | number:'1.0-0' }} FCFA</span>
         </div>
         <span class="price-unit">/ {{ product.unit }}</span>
       </div>
 
       <p class="pdesc">{{ product.description }}</p>
 
-      <div class="tags-row" *ngIf="product.tags?.length">
+      <div class="tags-row" *ngIf="product.tags.length">
         <span *ngFor="let t of product.tags" class="tag">#{{ t }}</span>
       </div>
 
-      <div class="limits" *ngIf="product.minOrder || product.maxOrder">
-        <div *ngIf="product.minOrder"><mat-icon>info_outline</mat-icon>Min: {{ product.minOrder }} {{ product.unit }}</div>
-        <div *ngIf="product.maxOrder"><mat-icon>info_outline</mat-icon>Max: {{ product.maxOrder }} {{ product.unit }}</div>
+      <div class="limits" *ngIf="product.minOrder > 1 || product.maxOrder">
+        <div *ngIf="product.minOrder > 1"><mat-icon aria-hidden="true">info_outline</mat-icon>Min : {{ product.minOrder }} {{ product.unit }}</div>
+        <div *ngIf="product.maxOrder"><mat-icon aria-hidden="true">info_outline</mat-icon>Max : {{ product.maxOrder }} {{ product.unit }}</div>
       </div>
 
       <div class="cta-row">
         <div class="qty">
-          <button (click)="decrementQuantity()" [disabled]="quantity <= (product.minOrder || 1)">
+          <button type="button" (click)="decrementQuantity()" [disabled]="quantity <= minQuantity()" aria-label="Diminuer la quantité">
             <mat-icon>remove</mat-icon>
           </button>
-          <input type="number" [(ngModel)]="quantity" (change)="validateQuantity()"
-                 [min]="product.minOrder || 1" [max]="product.maxOrder || product.stock">
-          <button (click)="incrementQuantity()" [disabled]="quantity >= (product.maxOrder || product.stock)">
+          <input type="number" [(ngModel)]="quantity" (change)="validateQuantity()" aria-label="Quantité"
+                 [min]="minQuantity()" [max]="maxQuantity()">
+          <button type="button" (click)="incrementQuantity()" [disabled]="quantity >= maxQuantity()" aria-label="Augmenter la quantité">
             <mat-icon>add</mat-icon>
           </button>
         </div>
-        <button class="btn-cart" (click)="addToCart()" [disabled]="product.stock <= 0">
+        <button type="button" class="btn-cart" (click)="addToCart()" [disabled]="outOfStock()">
           <mat-icon>shopping_cart</mat-icon>
-          {{ product.stock > 0 ? 'Ajouter au panier' : 'Rupture de stock' }}
+          {{ outOfStock() ? 'Rupture de stock' : 'Ajouter au panier' }}
         </button>
-        <button class="btn-wl" (click)="toggleWishlist()" [class.btn-wl-on]="isInWishlist()">
+        <button type="button" class="btn-wl" (click)="toggleWishlist()" [class.btn-wl-on]="isInWishlist()"
+                [attr.aria-label]="isInWishlist() ? 'Retirer des favoris' : 'Ajouter aux favoris'"
+                [attr.aria-pressed]="isInWishlist()">
           <mat-icon>{{ isInWishlist() ? 'favorite' : 'favorite_border' }}</mat-icon>
         </button>
       </div>
 
       <div class="trust-grid">
         <div class="trust-item">
-          <div class="ti-icon ti-g"><mat-icon>verified_user</mat-icon></div>
-          <span>Paiement sécurisé</span>
+          <div class="ti-icon ti-g" aria-hidden="true"><mat-icon>phone_android</mat-icon></div>
+          <span>Mobile Money ou paiement à la livraison</span>
         </div>
         <div class="trust-item">
-          <div class="ti-icon ti-b"><mat-icon>local_shipping</mat-icon></div>
-          <span>Livraison nationale</span>
+          <div class="ti-icon ti-b" aria-hidden="true"><mat-icon>local_shipping</mat-icon></div>
+          <span>Livraison dans votre région</span>
         </div>
         <div class="trust-item">
-          <div class="ti-icon ti-a"><mat-icon>published_with_changes</mat-icon></div>
-          <span>Retour gratuit 7j</span>
+          <div class="ti-icon ti-a" aria-hidden="true"><mat-icon>agriculture</mat-icon></div>
+          <span>Producteur local</span>
         </div>
-        <div class="trust-item">
-          <div class="ti-icon ti-p"><mat-icon>support_agent</mat-icon></div>
-          <span>Support 24/7</span>
+        <div class="trust-item" *ngIf="product.vendor?.verified">
+          <div class="ti-icon ti-p" aria-hidden="true"><mat-icon>verified_user</mat-icon></div>
+          <span>Boutique vérifiée</span>
         </div>
       </div>
     </div>
@@ -256,17 +284,17 @@ import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.
           <p>{{ product.description }}</p>
           <h4>Caractéristiques</h4>
           <div class="attrs">
-            <div class="attr">
+            <div class="attr" *ngIf="product.attributes['origin'] || product.vendor?.location?.region">
               <span class="ak">Origine</span>
-              <span class="av">{{ product.attributes?.['origin'] ?? 'Burkina Faso' }}</span>
+              <span class="av">{{ product.attributes['origin'] || product.vendor?.location?.region }}</span>
             </div>
             <div class="attr">
               <span class="ak">Catégorie</span>
-              <span class="av">{{ product.category }}</span>
+              <span class="av">{{ product.category }}<ng-container *ngIf="product.subCategory"> · {{ product.subCategory }}</ng-container></span>
             </div>
-            <div class="attr" *ngIf="product.attributes?.['weight']">
-              <span class="ak">Poids</span>
-              <span class="av">{{ product.attributes?.['weight'] }}</span>
+            <div class="attr" *ngFor="let attribute of extraAttributes()">
+              <span class="ak">{{ attribute.key }}</span>
+              <span class="av">{{ attribute.value }}</span>
             </div>
             <div class="attr">
               <span class="ak">Unité</span>
@@ -279,166 +307,206 @@ import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.
       <mat-tab>
         <ng-template mat-tab-label>
           Avis clients
-          <span class="tab-cnt">{{ reviews.length }}</span>
+          <span class="tab-cnt">{{ product.reviewCount }}</span>
         </ng-template>
         <div class="tab-body">
 
-          <!-- Skeleton while loading -->
-          <div class="rv-skeleton" *ngIf="isLoadingReviews">
-            <div class="sk sk-w50"></div>
-            <div class="sk sk-w80" style="margin-top:.5rem"></div>
-            <div class="sk sk-w60" style="margin-top:.5rem"></div>
+          <div class="rv-summary">
+            <div class="rsum-score">
+              <div class="rsum-big">{{ product.rating | number:'1.1-1' }}</div>
+              <app-rating-stars class="rsum-stars" [rating]="product.rating" [showCount]="false" [size]="18"></app-rating-stars>
+              <div class="rsum-lbl">{{ product.reviewCount }} avis</div>
+            </div>
+            <div class="rsum-bars">
+              <p class="rv-hint">
+                Les avis marqués « Achat vérifié » proviennent de clients ayant reçu ce produit.
+              </p>
+            </div>
+            <button type="button" class="btn-write" (click)="startReview()" *ngIf="!alreadyReviewed()">
+              <mat-icon>rate_review</mat-icon> Écrire un avis
+            </button>
           </div>
 
-          <ng-container *ngIf="!isLoadingReviews">
-
-            <div class="rv-summary" *ngIf="reviews.length > 0">
-              <div class="rsum-score">
-                <div class="rsum-big">{{ product.rating }}</div>
-                <div class="rsum-stars">
-                  <mat-icon *ngFor="let s of [1,2,3,4,5]">{{ s <= product.rating ? 'star' : 'star_border' }}</mat-icon>
-                </div>
-                <div class="rsum-lbl">{{ reviews.length }} avis</div>
-              </div>
-              <div class="rsum-bars">
-                <div *ngFor="let r of [5,4,3,2,1]" class="rsb">
-                  <span class="rsb-l">{{ r }}★</span>
-                  <div class="rsb-track"><div class="rsb-fill" [style.width.%]="getReviewPercentage(r)"></div></div>
-                  <span class="rsb-c">{{ getReviewCount(r) }}</span>
-                </div>
-              </div>
-              <button class="btn-write">
-                <mat-icon>rate_review</mat-icon> Écrire un avis
+          <!-- Formulaire d'avis -->
+          <form *ngIf="showReviewForm()" class="rv-form" [formGroup]="reviewForm" (ngSubmit)="submitReview()">
+            <h4>Votre avis</h4>
+            <div class="rv-form-rating">
+              <span id="rv-rating-label">Votre note :</span>
+              <app-rating-stars [rating]="reviewForm.controls.rating.value" [readonly]="false" [showCount]="false" [size]="28"
+                                (ratingChange)="reviewForm.controls.rating.setValue($event)"></app-rating-stars>
+            </div>
+            <mat-form-field appearance="outline" class="rv-field">
+              <mat-label>Titre (facultatif)</mat-label>
+              <input matInput formControlName="title" maxlength="150">
+            </mat-form-field>
+            <mat-form-field appearance="outline" class="rv-field">
+              <mat-label>Commentaire</mat-label>
+              <textarea matInput formControlName="comment" rows="4" maxlength="2000" required></textarea>
+              <mat-error *ngIf="reviewForm.controls.comment.invalid">Au moins 3 caractères.</mat-error>
+            </mat-form-field>
+            <div class="rv-form-actions">
+              <button mat-button type="button" (click)="showReviewForm.set(false)">Annuler</button>
+              <button mat-flat-button color="primary" type="submit" [disabled]="reviewForm.invalid || submittingReview()">
+                {{ submittingReview() ? 'Envoi...' : 'Publier mon avis' }}
               </button>
             </div>
+          </form>
 
-            <div class="rv-filters" *ngIf="reviews.length > 0">
-              <mat-form-field class="rf">
-                <mat-label>Note</mat-label>
-                <mat-select [(value)]="selectedRatingFilter" (selectionChange)="filterReviews()">
-                  <mat-option [value]="0">Toutes</mat-option>
-                  <mat-option *ngFor="let r of [5,4,3,2,1]" [value]="r">{{ r }} ★</mat-option>
-                </mat-select>
-              </mat-form-field>
-              <mat-form-field class="rf">
-                <mat-label>Trier</mat-label>
-                <mat-select [(value)]="selectedSortOption" (selectionChange)="sortReviews()">
-                  <mat-option value="recent">Plus récents</mat-option>
-                  <mat-option value="helpful">Plus utiles</mat-option>
-                  <mat-option value="rating-high">Note ↓</mat-option>
-                  <mat-option value="rating-low">Note ↑</mat-option>
-                </mat-select>
-              </mat-form-field>
-            </div>
+          <div class="rv-filters">
+            <mat-form-field class="rf">
+              <mat-label>Note</mat-label>
+              <mat-select [value]="reviewRating()" (selectionChange)="setReviewRating($event.value)">
+                <mat-option [value]="null">Toutes</mat-option>
+                <mat-option *ngFor="let r of [5,4,3,2,1]" [value]="r">{{ r }} ★</mat-option>
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field class="rf">
+              <mat-label>Trier</mat-label>
+              <mat-select [value]="reviewSort()" (selectionChange)="setReviewSort($event.value)">
+                <mat-option value="date_desc">Plus récents</mat-option>
+                <mat-option value="helpful_desc">Plus utiles</mat-option>
+                <mat-option value="rating_desc">Note ↓</mat-option>
+                <mat-option value="rating_asc">Note ↑</mat-option>
+              </mat-select>
+            </mat-form-field>
+          </div>
+
+          <!-- Skeleton while loading -->
+          <div class="rv-skeleton" *ngIf="reviewsLoading()" aria-label="Chargement des avis">
+            <div class="sk sk-w50"></div>
+            <div class="sk sk-w80 sk-gap"></div>
+            <div class="sk sk-w60 sk-gap"></div>
+          </div>
+
+          <ng-container *ngIf="!reviewsLoading()">
+            <app-error-state *ngIf="reviewsError()" message="Impossible de charger les avis." (retry)="loadReviews()"></app-error-state>
 
             <app-empty-state
-              *ngIf="reviews.length === 0"
-              icon="rate_review" title="Aucun avis"
-              description="Soyez le premier à donner votre avis!"
-              actionText="Écrire un avis">
+              *ngIf="!reviewsError() && reviews().length === 0"
+              icon="rate_review"
+              [title]="reviewRating() ? 'Aucun avis avec cette note' : 'Aucun avis'"
+              [description]="reviewRating() ? undefined : 'Soyez le premier à donner votre avis !'"
+              [compact]="true">
             </app-empty-state>
 
-            <div *ngIf="filteredReviews.length === 0 && reviews.length > 0" class="rv-no-match">
-              Aucun avis ne correspond à ce filtre.
-            </div>
-
             <div class="rv-list">
-              <div *ngFor="let review of paginatedReviews" class="rv-card"
+              <article *ngFor="let review of reviews(); trackBy: trackById" class="rv-card"
                    [class.rv5]="review.rating === 5"
                    [class.rv4]="review.rating === 4"
                    [class.rv3]="review.rating === 3"
                    [class.rv-low]="review.rating <= 2">
                 <div class="rv-top">
-                  <div class="rv-av">{{ getInitials(review.userId) }}</div>
+                  <div class="rv-av" aria-hidden="true">{{ initials(review) }}</div>
                   <div class="rv-meta">
-                    <div class="rv-user">Client {{ review.userId }}</div>
+                    <div class="rv-user">{{ authorName(review) }}</div>
                     <div class="rv-date">{{ getTimeAgo(review.createdAt) }}</div>
                   </div>
-                  <div class="rv-stars">
-                    <mat-icon *ngFor="let s of [1,2,3,4,5]">{{ s <= review.rating ? 'star' : 'star_border' }}</mat-icon>
-                  </div>
+                  <app-rating-stars class="rv-stars" [rating]="review.rating" [showCount]="false" [size]="16"></app-rating-stars>
                 </div>
-                <h4 class="rv-title">{{ review.title }}</h4>
+                <h4 class="rv-title" *ngIf="review.title">{{ review.title }}</h4>
                 <p class="rv-comment">{{ review.comment }}</p>
                 <div class="rv-foot">
-                  <button class="rv-helpful"><mat-icon>thumb_up</mat-icon> Utile ({{ review.helpful }})</button>
+                  <button type="button" class="rv-helpful" (click)="markHelpful(review)"
+                          [disabled]="helpfulVoted().has(review.id)"
+                          [attr.aria-label]="'Marquer cet avis comme utile (' + review.helpful + ')'">
+                    <mat-icon>thumb_up</mat-icon> Utile ({{ review.helpful }})
+                  </button>
                   <span class="rv-verified" *ngIf="review.verified">
-                    <mat-icon>verified</mat-icon> Achat vérifié
+                    <mat-icon aria-hidden="true">verified</mat-icon> Achat vérifié
                   </span>
                 </div>
-              </div>
+              </article>
             </div>
 
-            <mat-paginator
-              *ngIf="filteredReviews.length > pageSize"
-              [length]="filteredReviews.length" [pageSize]="pageSize"
-              [pageSizeOptions]="[5,10,20]" (page)="onPageChange($event)">
-            </mat-paginator>
+            <nav class="rv-pager" *ngIf="reviewPages() > 1" aria-label="Pagination des avis">
+              <button mat-stroked-button type="button" (click)="setReviewPage(reviewPage() - 1)" [disabled]="reviewPage() <= 1">
+                <mat-icon>chevron_left</mat-icon> Précédents
+              </button>
+              <span aria-live="polite">Page {{ reviewPage() }} sur {{ reviewPages() }}</span>
+              <button mat-stroked-button type="button" (click)="setReviewPage(reviewPage() + 1)" [disabled]="reviewPage() >= reviewPages()">
+                Suivants <mat-icon iconPositionEnd>chevron_right</mat-icon>
+              </button>
+            </nav>
           </ng-container>
         </div>
       </mat-tab>
 
       <mat-tab label="Vendeur">
-        <div class="tab-body" *ngIf="product.vendor">
+        <div class="tab-body" *ngIf="vendor() as vendor; else vendorSummary">
           <div class="vc">
-            <img [src]="product.vendor.logo" class="vc-logo">
+            <img [src]="vendor.logo || fallbackImage" [alt]="'Logo ' + vendor.shopName" class="vc-logo" (error)="onImageError($event)">
             <div class="vc-info">
-              <h3>{{ product.vendor.shopName }}</h3>
-              <p>{{ product.vendor.description }}</p>
+              <h3>{{ vendor.shopName }}</h3>
+              <p>{{ vendor.description }}</p>
               <div class="vc-meta">
-                <span><mat-icon>place</mat-icon>{{ product.vendor.location.city }}</span>
-                <span><mat-icon>inventory_2</mat-icon>{{ product.vendor.productCount }} produits</span>
+                <span><mat-icon aria-hidden="true">place</mat-icon>{{ vendor.location.city }}<ng-container *ngIf="vendor.location.region">, {{ vendor.location.region }}</ng-container></span>
+                <span><mat-icon aria-hidden="true">inventory_2</mat-icon>{{ vendor.productCount }} produits</span>
+                <span><mat-icon aria-hidden="true">star</mat-icon>{{ vendor.rating | number:'1.1-1' }} ({{ vendor.reviewCount }})</span>
               </div>
-              <button class="btn-visit" [routerLink]="['/vendors', product.vendor.id]">
+              <a class="btn-visit" [routerLink]="['/vendors', vendor.id]">
                 <mat-icon>store</mat-icon> Visiter la boutique
-              </button>
+              </a>
             </div>
           </div>
         </div>
+        <ng-template #vendorSummary>
+          <div class="tab-body" *ngIf="product.vendor as summary">
+            <div class="vc">
+              <img [src]="summary.logo || fallbackImage" [alt]="'Logo ' + summary.shopName" class="vc-logo" (error)="onImageError($event)">
+              <div class="vc-info">
+                <h3>{{ summary.shopName }}</h3>
+                <div class="vc-meta">
+                  <span><mat-icon aria-hidden="true">place</mat-icon>{{ summary.location.city }}</span>
+                </div>
+                <a class="btn-visit" [routerLink]="['/vendors', summary.id]">
+                  <mat-icon>store</mat-icon> Visiter la boutique
+                </a>
+              </div>
+            </div>
+          </div>
+        </ng-template>
       </mat-tab>
     </mat-tab-group>
   </div>
 
   <!-- ── SIMILAR PRODUCTS ── -->
-  <div class="sim-section" *ngIf="!isLoadingSimilar && similarProducts.length > 0">
+  <section class="sim-section" *ngIf="!similarLoading() && similarProducts().length > 0">
     <div class="sim-head">
       <h2>Produits similaires</h2>
-      <a routerLink="/products" [queryParams]="{category: product.category}" class="see-all">
-        Voir tout <mat-icon>arrow_forward</mat-icon>
+      <a *ngIf="categorySlug() as slug" routerLink="/products" [queryParams]="{ category: slug }" class="see-all">
+        Voir tout <mat-icon aria-hidden="true">arrow_forward</mat-icon>
       </a>
     </div>
     <div class="sim-grid">
-      <div *ngFor="let sim of similarProducts" class="sim-card" [routerLink]="['/products', sim.id]">
+      <a *ngFor="let sim of similarProducts(); trackBy: trackById" class="sim-card" [routerLink]="['/products', sim.id]">
         <div class="sim-img">
-          <img [src]="sim.images[0]" [alt]="sim.name">
-          <div class="sim-wl-btn"><mat-icon>favorite_border</mat-icon></div>
-          <div class="sim-disc" *ngIf="sim.compareAtPrice">-{{ getDiscountPct(sim) }}%</div>
+          <img [src]="sim.images[0] || fallbackImage" [alt]="sim.name" loading="lazy" (error)="onImageError($event)">
+          <div class="sim-disc" *ngIf="hasDiscount(sim)">-{{ getDiscountPct(sim) }}%</div>
         </div>
         <div class="sim-body">
           <div class="sim-stars">
-            <mat-icon *ngFor="let s of [1,2,3,4,5]">{{ s <= sim.rating ? 'star' : 'star_border' }}</mat-icon>
-            <span>({{ sim.reviewCount }})</span>
+            <app-rating-stars [rating]="sim.rating" [count]="sim.reviewCount" [size]="14"></app-rating-stars>
           </div>
           <h3 class="sim-name">{{ sim.name }}</h3>
           <div class="sim-price">
             <span class="sp-main">{{ sim.price | number:'1.0-0' }} FCFA</span>
-            <span class="sp-old" *ngIf="sim.compareAtPrice">{{ sim.compareAtPrice | number:'1.0-0' }}</span>
+            <span class="sp-old" *ngIf="hasDiscount(sim)">{{ sim.compareAtPrice | number:'1.0-0' }}</span>
           </div>
         </div>
-      </div>
+      </a>
     </div>
-  </div>
+  </section>
 
   <!-- Similar skeleton -->
-  <div class="sim-section" *ngIf="isLoadingSimilar">
+  <div class="sim-section" *ngIf="similarLoading()" aria-hidden="true">
     <div class="sk sk-title"></div>
     <div class="sim-grid">
       <div *ngFor="let i of [1,2,3,4]" class="sim-card-sk">
         <div class="sk-sq"></div>
-        <div style="padding:1rem">
+        <div class="sk-pad">
           <div class="sk sk-w60"></div>
-          <div class="sk sk-w80" style="margin-top:.5rem"></div>
-          <div class="sk sk-w40" style="margin-top:.5rem"></div>
+          <div class="sk sk-w80 sk-gap"></div>
+          <div class="sk sk-w40 sk-gap"></div>
         </div>
       </div>
     </div>
@@ -849,191 +917,403 @@ import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.
   .tab-body { padding: 1.5rem 1rem; }
   .vc { flex-direction: column; }
 }
+/* ── Câblage API ── */
+button.main-img-wrap {
+  display: block; width: 100%; padding: 0; border: none; font: inherit;
+}
+button.main-img-wrap:disabled { cursor: default; }
+.thumbs .thumb { padding: 0; background: none; cursor: pointer; }
+a.btn-visit { text-decoration: none; display: inline-flex; }
+a.sim-card { display: block; text-decoration: none; color: inherit; }
+.sk-gap { margin-top: .5rem; }
+.sk-pad { padding: 1rem; }
+.rv-hint { font-size: .85rem; color: var(--text-muted); margin: 0; line-height: 1.6; }
+.rv-helpful[disabled] { cursor: default; color: var(--primary); }
+.rv-form {
+  background: var(--surface-muted); border: 1px solid var(--border); border-radius: 16px;
+  padding: 1.25rem; margin-bottom: 1.5rem; display: flex; flex-direction: column; gap: .5rem;
+}
+.rv-form h4 { margin: 0 0 .25rem; }
+.rv-form-rating { display: flex; align-items: center; gap: .75rem; margin-bottom: .5rem; }
+.rv-field { width: 100%; }
+.rv-form-actions { display: flex; justify-content: flex-end; gap: .5rem; }
+.rv-pager {
+  display: flex; align-items: center; justify-content: center; gap: 1rem; flex-wrap: wrap;
+  margin-top: 1.5rem; color: var(--text-muted); font-size: .9rem;
+}
   `]
 })
-export class ProductDetailComponent implements OnInit {
-  product: Product | undefined;
-  reviews: Review[] = [];
-  filteredReviews: Review[] = [];
-  paginatedReviews: Review[] = [];
-  similarProducts: Product[] = [];
-  selectedImage: string | null = null;
+export class ProductDetailComponent implements OnDestroy {
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly productService = inject(ProductService);
+  private readonly vendorService = inject(VendorService);
+  private readonly cartService = inject(CartService);
+  private readonly wishlistService = inject(WishlistService);
+  private readonly authService = inject(AuthService);
+  private readonly notification = inject(NotificationService);
+  private readonly seoService = inject(SeoService);
+  private readonly dialog = inject(MatDialog);
+  private readonly destroyRef = inject(DestroyRef);
+
+  readonly fallbackImage = PRODUCT_IMAGE_FALLBACK;
+
+  // --- Produit -----------------------------------------------------------------
+  readonly product = signal<Product | null>(null);
+  readonly vendor = signal<Vendor | null>(null);
+  readonly loading = signal(true);
+  readonly loadError = signal(false);
+  readonly notFound = signal(false);
+  readonly selectedImage = signal<string | null>(null);
   quantity = 1;
-  isLoading = true;
-  isLoadingReviews = true;
-  isLoadingSimilar = true;
 
-  selectedRatingFilter = 0;
-  selectedSortOption = 'recent';
-  pageSize = 5;
-  currentPage = 0;
+  private readonly categories = toSignal(
+    this.productService.getCategories().pipe(catchError(() => of([] as Category[]))),
+    { initialValue: [] as Category[] }
+  );
 
-  private seoService = inject(SeoService);
-  private wishlistService = inject(WishlistService);
-  private router = inject(Router);
-  private dialog = inject(MatDialog);
+  /** Slug de la catégorie du produit (liens vers le catalogue filtré). */
+  readonly categorySlug = computed(() => {
+    const product = this.product();
+    if (!product) return null;
+    const category = this.categories().find(c =>
+      product.categoryId ? c.id === product.categoryId : c.name === product.category
+    );
+    return category?.slug ?? null;
+  });
 
-  constructor(
-    private route: ActivatedRoute,
-    private productService: ProductService,
-    private cartService: CartService
-  ) {}
+  readonly minQuantity = computed(() => Math.max(1, this.product()?.minOrder ?? 1));
+  readonly maxQuantity = computed(() => {
+    const product = this.product();
+    if (!product) return 1;
+    return Math.max(this.minQuantity(), Math.min(product.stock, product.maxOrder ?? Number.MAX_SAFE_INTEGER));
+  });
+  readonly outOfStock = computed(() => {
+    const product = this.product();
+    return !product || !product.inStock || product.stock <= 0;
+  });
 
-  ngOnInit() {
-    this.route.params.subscribe(params => {
-      const id = params['id'];
-      if (id) this.loadProduct(id);
+  /** Attributs libres autres que ceux déjà mis en avant. */
+  readonly extraAttributes = computed(() =>
+    Object.entries(this.product()?.attributes ?? {})
+      .filter(([key]) => key !== 'origin' && key !== 'certification')
+      .map(([key, value]) => ({ key: key.charAt(0).toUpperCase() + key.slice(1), value }))
+  );
+
+  // --- Avis --------------------------------------------------------------------
+  readonly reviews = signal<Review[]>([]);
+  readonly reviewsLoading = signal(true);
+  readonly reviewsError = signal(false);
+  readonly reviewPage = signal(1);
+  readonly reviewPages = signal(0);
+  readonly reviewSort = signal<ReviewSort>('date_desc');
+  readonly reviewRating = signal<number | null>(null);
+  readonly helpfulVoted = signal<ReadonlySet<number>>(new Set());
+  readonly showReviewForm = signal(false);
+  readonly submittingReview = signal(false);
+  readonly alreadyReviewed = signal(false);
+
+  readonly reviewForm = new FormGroup({
+    rating: new FormControl(5, { nonNullable: true, validators: [Validators.required, Validators.min(1), Validators.max(5)] }),
+    title: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(150)] }),
+    comment: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required, Validators.minLength(3), Validators.maxLength(2000)]
+    })
+  });
+
+  // --- Produits similaires -------------------------------------------------------
+  readonly similarProducts = signal<Product[]>([]);
+  readonly similarLoading = signal(true);
+
+  readonly isInWishlist = computed(() => {
+    const product = this.product();
+    return !!product && this.wishlistService.productIds().has(product.id);
+  });
+
+  constructor() {
+    this.route.paramMap
+      .pipe(
+        map(params => params.get('id')),
+        filter((id): id is string => !!id),
+        distinctUntilChanged(),
+        tap(() => this.resetState()),
+        switchMap(id =>
+          this.productService.getProduct(id).pipe(
+            catchError((error: unknown) => {
+              this.notFound.set(apiErrorCode(error) === 'not_found' || (error as { status?: number })?.status === 404);
+              this.loadError.set(true);
+              return of(null);
+            })
+          )
+        ),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(product => {
+        this.loading.set(false);
+        if (product) this.onProductLoaded(product);
+      });
+  }
+
+  ngOnDestroy(): void {
+    this.seoService.clearStructuredData();
+  }
+
+  retry(): void {
+    const id = this.route.snapshot.paramMap.get('id');
+    if (!id) return;
+    this.resetState();
+    this.productService.getProduct(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: product => {
+          this.loading.set(false);
+          this.onProductLoaded(product);
+        },
+        error: () => {
+          this.loading.set(false);
+          this.loadError.set(true);
+        }
+      });
+  }
+
+  goHome(): void {
+    this.router.navigate(['/']);
+  }
+
+  // --- Chargements -------------------------------------------------------------
+  private resetState(): void {
+    this.loading.set(true);
+    this.loadError.set(false);
+    this.notFound.set(false);
+    this.product.set(null);
+    this.vendor.set(null);
+    this.reviews.set([]);
+    this.similarProducts.set([]);
+    this.reviewPage.set(1);
+    this.reviewRating.set(null);
+    this.reviewSort.set('date_desc');
+    this.showReviewForm.set(false);
+    this.alreadyReviewed.set(false);
+  }
+
+  private onProductLoaded(product: Product): void {
+    this.product.set(product);
+    this.selectedImage.set(product.images[0] ?? null);
+    this.quantity = this.minQuantity();
+
+    this.seoService.updateTags({
+      title: product.name,
+      description: (product.description || product.name).substring(0, 160),
+      image: product.images[0],
+      type: 'product'
     });
+    this.seoService.setProductStructuredData(product);
+
+    this.loadReviews();
+    this.loadSimilarProducts(product);
+    this.vendorService.getVendor(product.vendorId)
+      .pipe(catchError(() => of(null)), takeUntilDestroyed(this.destroyRef))
+      .subscribe(vendor => this.vendor.set(vendor));
   }
 
-  loadProduct(id: number) {
-    this.isLoading = true;
-    this.isLoadingReviews = true;
-    this.isLoadingSimilar = true;
-
-    this.productService.getProduct(id).subscribe({
-      next: (product) => {
-        this.product = product;
-        this.quantity = product.minOrder || 1;
-        this.selectedImage = product.images[0];
-        this.isLoading = false;
-
-        this.seoService.updateTags({
-          title: product.name,
-          description: product.description.substring(0, 160),
-          image: product.images[0],
-          type: 'product'
-        });
-        this.seoService.setProductStructuredData(product);
-
-        this.loadReviews(id);
-        this.loadSimilarProducts(product.category, id);
-      },
-      error: () => {
-        this.isLoading = false;
-        this.isLoadingReviews = false;
-        this.isLoadingSimilar = false;
-      }
-    });
+  loadReviews(): void {
+    const product = this.product();
+    if (!product) return;
+    this.reviewsLoading.set(true);
+    this.reviewsError.set(false);
+    const rating = this.reviewRating();
+    this.productService
+      .getProductReviews(product.id, {
+        page: this.reviewPage(),
+        size: REVIEWS_PAGE_SIZE,
+        sort: this.reviewSort(),
+        ...(rating ? { rating } : {})
+      })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (page: Page<Review>) => {
+          this.reviews.set(page.items);
+          this.reviewPages.set(page.pages);
+          this.reviewsLoading.set(false);
+        },
+        error: () => {
+          this.reviewsError.set(true);
+          this.reviewsLoading.set(false);
+        }
+      });
   }
 
-  loadReviews(id: number) {
-    this.productService.getProductReviews(id).subscribe({
-      next: (reviews) => {
-        this.reviews = reviews;
-        this.filteredReviews = [...reviews];
-        this.sortReviews();
-        this.updatePaginatedReviews();
-        this.isLoadingReviews = false;
-      },
-      error: () => this.isLoadingReviews = false
-    });
+  private loadSimilarProducts(product: Product): void {
+    this.similarLoading.set(true);
+    const filters = product.categoryId
+      ? { categoryId: product.categoryId }
+      : { category: product.category };
+    this.productService.getProducts({ ...filters, size: 5, sort: 'popularity' })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: page => {
+          this.similarProducts.set(page.items.filter(p => p.id !== product.id).slice(0, 4));
+          this.similarLoading.set(false);
+        },
+        error: () => this.similarLoading.set(false)
+      });
   }
 
-  loadSimilarProducts(category: string, excludeId: number) {
-    this.productService.getProducts({ category, limit: 8 }).subscribe({
-      next: (products) => {
-        this.similarProducts = products.filter(p => p.id !== excludeId).slice(0, 4);
-        this.isLoadingSimilar = false;
-      },
-      error: () => this.isLoadingSimilar = false
-    });
+  setReviewPage(page: number): void {
+    if (page < 1 || page > this.reviewPages()) return;
+    this.reviewPage.set(page);
+    this.loadReviews();
   }
 
-  incrementQuantity() {
-    if (this.product) {
-      const max = this.product.maxOrder || this.product.stock;
-      if (this.quantity < max) this.quantity++;
+  setReviewSort(sort: ReviewSort): void {
+    this.reviewSort.set(sort);
+    this.reviewPage.set(1);
+    this.loadReviews();
+  }
+
+  setReviewRating(rating: number | null): void {
+    this.reviewRating.set(rating);
+    this.reviewPage.set(1);
+    this.loadReviews();
+  }
+
+  // --- Avis : actions ------------------------------------------------------------
+  startReview(): void {
+    if (!this.authService.isAuthenticated()) {
+      this.redirectToLogin();
+      return;
     }
+    this.showReviewForm.set(true);
   }
 
-  decrementQuantity() {
-    if (this.product) {
-      const min = this.product.minOrder || 1;
-      if (this.quantity > min) this.quantity--;
+  submitReview(): void {
+    const product = this.product();
+    if (!product || this.reviewForm.invalid || this.submittingReview()) return;
+    const { rating, title, comment } = this.reviewForm.getRawValue();
+    this.submittingReview.set(true);
+    this.productService.addProductReview(product.id, { rating, title: title.trim(), comment: comment.trim() })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.submittingReview.set(false);
+          this.showReviewForm.set(false);
+          this.alreadyReviewed.set(true);
+          this.reviewForm.reset();
+          this.notification.success('Merci ! Votre avis a été publié.');
+          // Note et nombre d'avis recalculés par l'API.
+          this.productService.getProduct(product.id)
+            .pipe(catchError(() => of(null)), takeUntilDestroyed(this.destroyRef))
+            .subscribe(updated => updated && this.product.set(updated));
+          this.reviewPage.set(1);
+          this.reviewSort.set('date_desc');
+          this.reviewRating.set(null);
+          this.loadReviews();
+        },
+        error: (error: unknown) => {
+          // Message déjà affiché par l'intercepteur.
+          this.submittingReview.set(false);
+          if (apiErrorCode(error) === 'conflict' || (error as { status?: number })?.status === 409) {
+            this.alreadyReviewed.set(true);
+            this.showReviewForm.set(false);
+          }
+        }
+      });
+  }
+
+  markHelpful(review: Review): void {
+    if (!this.authService.isAuthenticated()) {
+      this.redirectToLogin();
+      return;
     }
+    if (this.helpfulVoted().has(review.id)) return;
+    this.helpfulVoted.update(ids => new Set(ids).add(review.id));
+    this.productService.markReviewHelpful(review.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: updated => this.reviews.update(list => list.map(r => (r.id === updated.id ? updated : r))),
+        error: () =>
+          this.helpfulVoted.update(ids => {
+            const next = new Set(ids);
+            next.delete(review.id);
+            return next;
+          })
+      });
   }
 
-  validateQuantity() {
-    if (this.product) {
-      const min = this.product.minOrder || 1;
-      const max = this.product.maxOrder || this.product.stock;
-      if (this.quantity < min) this.quantity = min;
-      else if (this.quantity > max) this.quantity = max;
-    }
+  private redirectToLogin(): void {
+    this.notification.info('Connectez-vous pour participer aux avis');
+    this.router.navigate(['/auth/login'], { queryParams: { returnUrl: this.router.url } });
   }
 
-  addToCart() {
-    if (this.product) this.cartService.addToCart(this.product, this.quantity);
+  // --- Panier / favoris ----------------------------------------------------------
+  incrementQuantity(): void {
+    if (this.quantity < this.maxQuantity()) this.quantity++;
   }
 
-  toggleWishlist() {
-    if (this.product) this.wishlistService.toggleWishlist(this.product);
+  decrementQuantity(): void {
+    if (this.quantity > this.minQuantity()) this.quantity--;
   }
 
-  isInWishlist(): boolean {
-    return this.product ? this.wishlistService.isInWishlist(this.product.id) : false;
+  validateQuantity(): void {
+    const value = Math.floor(Number(this.quantity) || 0);
+    this.quantity = Math.min(this.maxQuantity(), Math.max(this.minQuantity(), value));
   }
 
-  filterReviews() {
-    this.filteredReviews = this.selectedRatingFilter === 0
-      ? [...this.reviews]
-      : this.reviews.filter(r => r.rating === this.selectedRatingFilter);
-    this.sortReviews();
-    this.currentPage = 0;
-    this.updatePaginatedReviews();
+  addToCart(): void {
+    const product = this.product();
+    if (product) this.cartService.addToCart(product, this.quantity);
   }
 
-  sortReviews() {
-    switch (this.selectedSortOption) {
-      case 'recent':   this.filteredReviews.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()); break;
-      case 'helpful':  this.filteredReviews.sort((a, b) => b.helpful - a.helpful); break;
-      case 'rating-high': this.filteredReviews.sort((a, b) => b.rating - a.rating); break;
-      case 'rating-low':  this.filteredReviews.sort((a, b) => a.rating - b.rating); break;
-    }
-    this.updatePaginatedReviews();
+  toggleWishlist(): void {
+    const product = this.product();
+    if (product) this.wishlistService.toggleWishlist(product);
   }
 
-  onPageChange(event: PageEvent) {
-    this.currentPage = event.pageIndex;
-    this.pageSize = event.pageSize;
-    this.updatePaginatedReviews();
+  // --- Affichage -------------------------------------------------------------------
+  hasDiscount(product: Product): boolean {
+    return !!product.compareAtPrice && product.compareAtPrice > product.price;
   }
 
-  updatePaginatedReviews() {
-    const start = this.currentPage * this.pageSize;
-    this.paginatedReviews = this.filteredReviews.slice(start, start + this.pageSize);
-  }
-
-  getReviewCount(rating: number): number {
-    return this.reviews.filter(r => r.rating === rating).length;
-  }
-
-  getReviewPercentage(rating: number): number {
-    return this.reviews.length === 0 ? 0 : (this.getReviewCount(rating) / this.reviews.length) * 100;
-  }
-
-  getDiscountPct(product: { price: number; compareAtPrice?: number | null }): number {
+  getDiscountPct(product: Product): number {
     if (!product.compareAtPrice) return 0;
     return Math.round(((product.compareAtPrice - product.price) / product.compareAtPrice) * 100);
   }
 
-  getInitials(userId: number): string { return `U${userId}`; }
+  authorName(review: Review): string {
+    if (!review.user) return 'Client LocalMarket';
+    return `${review.user.firstName} ${review.user.lastName}`.trim() || 'Client LocalMarket';
+  }
+
+  initials(review: Review): string {
+    if (!review.user) return 'C';
+    return `${review.user.firstName.charAt(0)}${review.user.lastName.charAt(0)}`.toUpperCase() || 'C';
+  }
 
   getTimeAgo(dateString: string): string {
     const diffDays = Math.floor((Date.now() - new Date(dateString).getTime()) / 86400000);
-    if (diffDays === 0) return "Aujourd'hui";
-    if (diffDays === 1) return "Hier";
-    if (diffDays < 7)   return `Il y a ${diffDays} jours`;
-    if (diffDays < 30)  return `Il y a ${Math.floor(diffDays / 7)} semaines`;
+    if (diffDays <= 0) return "Aujourd'hui";
+    if (diffDays === 1) return 'Hier';
+    if (diffDays < 7) return `Il y a ${diffDays} jours`;
+    if (diffDays < 30) return `Il y a ${Math.floor(diffDays / 7)} semaine(s)`;
     if (diffDays < 365) return `Il y a ${Math.floor(diffDays / 30)} mois`;
-    return `Il y a ${Math.floor(diffDays / 365)} ans`;
+    return `Il y a ${Math.floor(diffDays / 365)} an(s)`;
   }
 
-  openImageZoom() {
-    const startIndex = this.product?.images.indexOf(this.selectedImage || this.product.images[0]) ?? 0;
+  trackById(_: number, item: { id: number }): number {
+    return item.id;
+  }
+
+  onImageError(event: Event): void {
+    useImageFallback(event);
+  }
+
+  openImageZoom(): void {
+    const product = this.product();
+    if (!product?.images.length) return;
+    const startIndex = product.images.indexOf(this.selectedImage() || product.images[0]);
     this.dialog.open(ImageZoomDialogComponent, {
-      data: { images: this.product!.images, startIndex: Math.max(startIndex, 0) },
+      data: { images: product.images, startIndex: Math.max(startIndex, 0) },
       maxWidth: '90vw', maxHeight: '95vh', panelClass: 'zoom-dialog-panel'
     });
   }

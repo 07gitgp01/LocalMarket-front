@@ -1,12 +1,14 @@
-import { Component } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { FormsModule } from '@angular/forms';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
-import { MatInputModule } from '@angular/material/input';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatDividerModule } from '@angular/material/divider';
+import { catchError, map, of } from 'rxjs';
+
+import { environment } from '@environments/environment';
+import { ProductService } from '@core/services/product.service';
+import { Category } from '@shared/models/category.model';
 
 @Component({
   selector: 'app-footer',
@@ -14,36 +16,31 @@ import { MatDividerModule } from '@angular/material/divider';
   imports: [
     CommonModule,
     RouterLink,
-    FormsModule,
     MatIconModule,
-    MatButtonModule,
-    MatInputModule,
-    MatFormFieldModule,
-    MatDividerModule
+    MatButtonModule
   ],
   template: `
     <footer class="modern-footer">
-      <!-- Newsletter Section -->
+      <!-- Contact Section -->
       <div class="newsletter-section">
         <div class="newsletter-container">
           <div class="newsletter-content">
-            <mat-icon class="newsletter-icon">mail_outline</mat-icon>
+            <mat-icon class="newsletter-icon" aria-hidden="true">mail_outline</mat-icon>
             <div class="newsletter-text">
-              <h3>Restez informé</h3>
-              <p>Recevez nos meilleures offres et actualités</p>
+              <h3>Une question ?</h3>
+              <p>Notre équipe vous répond par e-mail ou sur WhatsApp</p>
             </div>
           </div>
           <div class="newsletter-form">
-            <input 
-              type="email" 
-              placeholder="Votre email" 
-              [(ngModel)]="newsletterEmail"
-              class="newsletter-input"
-            >
-            <button mat-flat-button color="primary" (click)="subscribeNewsletter()" class="newsletter-btn">
+            <a mat-flat-button class="newsletter-btn" [href]="'mailto:' + contactEmail">
               <mat-icon>send</mat-icon>
-              <span>S'abonner</span>
-            </button>
+              <span>Nous écrire</span>
+            </a>
+            <a *ngIf="whatsappUrl" mat-flat-button class="newsletter-btn"
+               [href]="whatsappUrl" target="_blank" rel="noopener">
+              <mat-icon>chat</mat-icon>
+              <span>WhatsApp</span>
+            </a>
           </div>
         </div>
       </div>
@@ -54,65 +51,57 @@ import { MatDividerModule } from '@angular/material/divider';
           <!-- About Column -->
           <div class="footer-column">
             <div class="footer-logo">
-              <mat-icon>storefront</mat-icon>
+              <mat-icon aria-hidden="true">storefront</mat-icon>
               <span>LocalMarket.bf</span>
             </div>
             <p class="footer-description">
-              La première marketplace 100% burkinabé connectant les producteurs locaux aux consommateurs.
+              La marketplace 100% burkinabè qui connecte les producteurs locaux aux consommateurs.
             </p>
             <div class="social-links">
-              <a href="#" class="social-link" aria-label="Facebook">
+              <a *ngIf="social.facebook" [href]="social.facebook" target="_blank" rel="noopener"
+                 class="social-link" aria-label="LocalMarket sur Facebook">
                 <mat-icon>facebook</mat-icon>
               </a>
-              <a href="#" class="social-link" aria-label="Twitter">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
-                </svg>
-              </a>
-              <a href="#" class="social-link" aria-label="Instagram">
+              <a *ngIf="social.instagram" [href]="social.instagram" target="_blank" rel="noopener"
+                 class="social-link" aria-label="LocalMarket sur Instagram">
                 <mat-icon>photo_camera</mat-icon>
               </a>
-              <a href="#" class="social-link" aria-label="LinkedIn">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/>
-                </svg>
+              <a *ngIf="whatsappUrl" [href]="whatsappUrl" target="_blank" rel="noopener"
+                 class="social-link" aria-label="Contacter LocalMarket sur WhatsApp">
+                <mat-icon>chat</mat-icon>
               </a>
             </div>
           </div>
 
           <!-- Quick Links -->
           <div class="footer-column">
-            <h4 class="footer-title">Liens Rapides</h4>
+            <h4 class="footer-title">Liens rapides</h4>
             <ul class="footer-links">
               <li><a routerLink="/products">Tous les produits</a></li>
               <li><a routerLink="/vendors">Nos vendeurs</a></li>
               <li><a routerLink="/regions">Par région</a></li>
-              <li><a routerLink="/about">À propos</a></li>
-              <li><a routerLink="/blog">Blog</a></li>
+              <li><a routerLink="/cart">Mon panier</a></li>
             </ul>
           </div>
 
-          <!-- Categories -->
-          <div class="footer-column">
+          <!-- Categories (API) -->
+          <div class="footer-column" *ngIf="categories().length">
             <h4 class="footer-title">Catégories</h4>
             <ul class="footer-links">
-              <li><a routerLink="/products" [queryParams]="{category: 'Céréales'}">Céréales</a></li>
-              <li><a routerLink="/products" [queryParams]="{category: 'Fruits'}">Fruits & Légumes</a></li>
-              <li><a routerLink="/products" [queryParams]="{category: 'Artisanat'}">Artisanat</a></li>
-              <li><a routerLink="/products" [queryParams]="{category: 'Cosmétiques'}">Cosmétiques Bio</a></li>
-              <li><a routerLink="/products" [queryParams]="{category: 'Épices'}">Épices</a></li>
+              <li *ngFor="let category of categories()">
+                <a routerLink="/products" [queryParams]="{ category: category.slug }">{{ category.name }}</a>
+              </li>
             </ul>
           </div>
 
-          <!-- Support -->
+          <!-- Account -->
           <div class="footer-column">
-            <h4 class="footer-title">Support</h4>
+            <h4 class="footer-title">Mon compte</h4>
             <ul class="footer-links">
-              <li><a routerLink="/help">Centre d'aide</a></li>
-              <li><a routerLink="/contact">Nous contacter</a></li>
-              <li><a routerLink="/faq">FAQ</a></li>
-              <li><a routerLink="/shipping">Livraison</a></li>
-              <li><a routerLink="/returns">Retours</a></li>
+              <li><a routerLink="/orders">Suivre mes commandes</a></li>
+              <li><a routerLink="/profile">Mon profil</a></li>
+              <li><a routerLink="/auth/register" [queryParams]="{ role: 'vendor' }">Devenir vendeur</a></li>
+              <li><a routerLink="/vendor-dashboard">Espace vendeur</a></li>
             </ul>
           </div>
 
@@ -121,20 +110,16 @@ import { MatDividerModule } from '@angular/material/divider';
             <h4 class="footer-title">Contact</h4>
             <ul class="contact-info">
               <li>
-                <mat-icon>place</mat-icon>
+                <mat-icon aria-hidden="true">place</mat-icon>
                 <span>Ouagadougou, Burkina Faso</span>
               </li>
-              <li>
-                <mat-icon>phone</mat-icon>
-                <span>+226 XX XX XX XX</span>
+              <li *ngIf="social.whatsapp">
+                <mat-icon aria-hidden="true">phone</mat-icon>
+                <a [href]="'tel:' + social.whatsapp">{{ social.whatsapp }}</a>
               </li>
               <li>
-                <mat-icon>email</mat-icon>
-                <span>contact@localmarket.bf</span>
-              </li>
-              <li>
-                <mat-icon>schedule</mat-icon>
-                <span>Lun-Sam: 8h-18h</span>
+                <mat-icon aria-hidden="true">email</mat-icon>
+                <a [href]="'mailto:' + contactEmail">{{ contactEmail }}</a>
               </li>
             </ul>
           </div>
@@ -148,19 +133,11 @@ import { MatDividerModule } from '@angular/material/divider';
             <p class="copyright">
               © {{ currentYear }} LocalMarket.bf - Tous droits réservés
             </p>
-            <div class="footer-bottom-links">
-              <a routerLink="/privacy">Confidentialité</a>
-              <span class="separator">•</span>
-              <a routerLink="/terms">Conditions d'utilisation</a>
-              <span class="separator">•</span>
-              <a routerLink="/cookies">Cookies</a>
-            </div>
             <div class="payment-methods">
-              <span class="payment-label">Paiement sécurisé</span>
-              <div class="payment-icons">
-                <mat-icon>credit_card</mat-icon>
-                <mat-icon>account_balance</mat-icon>
+              <span class="payment-label">Orange Money · Moov Money · Wave · Paiement à la livraison</span>
+              <div class="payment-icons" aria-hidden="true">
                 <mat-icon>phone_android</mat-icon>
+                <mat-icon>payments</mat-icon>
               </div>
             </div>
           </div>
@@ -461,17 +438,34 @@ import { MatDividerModule } from '@angular/material/divider';
       width: 20px;
       height: 20px;
     }
+
+    .contact-info a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .contact-info a:hover,
+    .contact-info a:focus-visible {
+      color: var(--primary-border);
+    }
   `]
 })
 export class FooterComponent {
-  newsletterEmail = '';
-  currentYear = new Date().getFullYear();
+  private readonly productService = inject(ProductService);
 
-  subscribeNewsletter() {
-    if (this.newsletterEmail) {
-      console.log('Newsletter subscription:', this.newsletterEmail);
-      // Implement newsletter subscription logic
-      this.newsletterEmail = '';
-    }
-  }
+  readonly social = environment.social;
+  readonly contactEmail = 'contact@localmarket.bf';
+  readonly whatsappUrl = environment.social.whatsapp
+    ? `https://wa.me/${environment.social.whatsapp.replace(/\D/g, '')}`
+    : '';
+  readonly currentYear = new Date().getFullYear();
+
+  /** Cinq premières catégories actives (liens vers le catalogue filtré). */
+  readonly categories = toSignal(
+    this.productService.getCategories().pipe(
+      map(categories => categories.filter(c => c.isActive).slice(0, 5)),
+      catchError(() => of([] as Category[]))
+    ),
+    { initialValue: [] as Category[] }
+  );
 }

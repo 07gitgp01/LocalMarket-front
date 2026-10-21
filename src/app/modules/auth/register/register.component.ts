@@ -1,12 +1,15 @@
-import { Component } from '@angular/core';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
-import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { HttpErrorResponse } from '@angular/common/http';
+import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
 import { AuthService } from '@core/services/auth.service';
-import { NotificationService } from '@core/services/notification.service';
+import { apiErrorCode, apiErrorMessage } from '@core/interceptors/http.interceptor';
+import { RegisterRequest } from '@shared/models/user.model';
 
 @Component({
   selector: 'app-register',
@@ -25,17 +28,19 @@ import { NotificationService } from '@core/services/notification.service';
         <p>Rejoignez LocalMarket et découvrez les trésors du Burkina Faso</p>
       </div>
 
+      <form [formGroup]="registerForm" (ngSubmit)="onSubmit()">
+
       <!-- Role Selection -->
       <div class="role-selection">
         <label class="role-option" [class.selected]="registerForm.get('role')?.value === 'customer'">
-          <input type="radio" formControlName="role" value="customer" (change)="onRoleChange()">
+          <input type="radio" formControlName="role" value="customer">
           <div class="role-content">
             <mat-icon>shopping_bag</mat-icon>
             <span>Je veux acheter</span>
           </div>
         </label>
         <label class="role-option" [class.selected]="registerForm.get('role')?.value === 'vendor'">
-          <input type="radio" formControlName="role" value="vendor" (change)="onRoleChange()">
+          <input type="radio" formControlName="role" value="vendor">
           <div class="role-content">
             <mat-icon>store</mat-icon>
             <span>Je veux vendre</span>
@@ -43,7 +48,6 @@ import { NotificationService } from '@core/services/notification.service';
         </label>
       </div>
       
-      <form [formGroup]="registerForm" (ngSubmit)="onSubmit()">
         
         <div class="form-row">
           <div class="form-group">
@@ -67,10 +71,13 @@ import { NotificationService } from '@core/services/notification.service';
           <label>Téléphone</label>
           <div class="phone-input">
             <span class="phone-prefix">+226</span>
-            <input type="tel" formControlName="phone" placeholder="70 00 00 00" class="form-input">
+            <input type="tel" formControlName="phone" placeholder="70 00 00 00" class="form-input" autocomplete="tel-national">
           </div>
           <div class="error-message" *ngIf="registerForm.get('phone')?.touched && registerForm.get('phone')?.hasError('required')">
             Requis
+          </div>
+          <div class="error-message" *ngIf="registerForm.get('phone')?.touched && registerForm.get('phone')?.hasError('pattern')">
+            Format attendu : 70 00 00 00
           </div>
         </div>
 
@@ -90,7 +97,8 @@ import { NotificationService } from '@core/services/notification.service';
             <label>Mot de passe</label>
             <div class="password-input">
               <input [type]="hidePassword ? 'password' : 'text'" formControlName="password" class="form-input">
-              <button type="button" class="password-toggle" (click)="hidePassword = !hidePassword">
+              <button type="button" class="password-toggle" (click)="hidePassword = !hidePassword"
+                [attr.aria-label]="hidePassword ? 'Afficher le mot de passe' : 'Masquer le mot de passe'">
                 <mat-icon>{{hidePassword ? 'visibility_off' : 'visibility'}}</mat-icon>
               </button>
             </div>
@@ -98,7 +106,7 @@ import { NotificationService } from '@core/services/notification.service';
               Requis
             </div>
             <div class="error-message" *ngIf="registerForm.get('password')?.touched && registerForm.get('password')?.hasError('minlength')">
-              6 caractères min.
+              8 caractères min.
             </div>
           </div>
 
@@ -112,7 +120,7 @@ import { NotificationService } from '@core/services/notification.service';
         </div>
 
         <!-- Vendor Fields -->
-        <div *ngIf="isVendorSelected" class="vendor-section">
+        <div *ngIf="isVendorSelected()" class="vendor-section">
           <h3>Informations vendeur</h3>
           
           <div class="form-group">
@@ -132,9 +140,19 @@ import { NotificationService } from '@core/services/notification.service';
           </div>
         </div>
 
-        <button type="submit" class="submit-btn" [disabled]="registerForm.invalid || isLoading">
-          <span *ngIf="!isLoading">Créer mon compte</span>
-          <mat-spinner *ngIf="isLoading" diameter="20" color="accent"></mat-spinner>
+        <div class="api-error" role="alert" *ngIf="errorMessage()">
+          <div class="api-error-title">
+            <mat-icon>error_outline</mat-icon>
+            <span>{{ errorMessage() }}</span>
+          </div>
+          <ul *ngIf="errorDetails().length">
+            <li *ngFor="let detail of errorDetails()">{{ detail }}</li>
+          </ul>
+        </div>
+
+        <button type="submit" class="submit-btn" [disabled]="registerForm.invalid || isLoading()">
+          <span *ngIf="!isLoading()">Créer mon compte</span>
+          <mat-spinner *ngIf="isLoading()" diameter="20" color="accent"></mat-spinner>
         </button>
 
       </form>
@@ -380,71 +398,165 @@ import { NotificationService } from '@core/services/notification.service';
       font-weight: 600;
     }
 
+    .api-error {
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      background: var(--danger-soft);
+      color: var(--danger);
+      font-size: 0.9rem;
+    }
+
+    .api-error-title {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .api-error mat-icon {
+      font-size: 20px;
+      width: 20px;
+      height: 20px;
+    }
+
+    .api-error ul {
+      margin: 0.5rem 0 0 1.75rem;
+      padding: 0;
+    }
+
     .login-link a:hover {
       text-decoration: underline;
     }
   `]
 })
 export class RegisterComponent {
-  registerForm: FormGroup;
+  private readonly fb = inject(FormBuilder);
+  private readonly authService = inject(AuthService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
+
   hidePassword = true;
-  isLoading = false;
-  isVendorSelected = false;
+  readonly isLoading = signal(false);
+  readonly isVendorSelected = signal(false);
+  readonly errorMessage = signal<string | null>(null);
+  readonly errorDetails = signal<string[]>([]);
 
-  constructor(
-    private fb: FormBuilder,
-    private authService: AuthService,
-    private router: Router,
-    private notification: NotificationService
-  ) {
-    this.registerForm = this.fb.group({
-      role: ['customer', Validators.required],
-      firstName: ['', Validators.required],
-      lastName: ['', Validators.required],
-      phone: ['', Validators.required],
-      email: ['', [Validators.required, Validators.email]],
-      password: ['', [Validators.required, Validators.minLength(6)]],
-      confirmPassword: ['', Validators.required],
-      shopName: [''],
-      taxId: ['']
-    }, { validators: this.passwordMatchValidator });
-  }
+  readonly registerForm = this.fb.nonNullable.group({
+    role: ['customer' as Role, Validators.required],
+    firstName: ['', Validators.required],
+    lastName: ['', Validators.required],
+    phone: ['', [Validators.required, Validators.pattern(PHONE_PATTERN)]],
+    email: ['', [Validators.required, Validators.email]],
+    password: ['', [Validators.required, Validators.minLength(8)]],
+    confirmPassword: ['', Validators.required],
+    shopName: [''],
+    taxId: ['']
+  }, { validators: passwordMatchValidator });
 
-  onRoleChange() {
-    this.isVendorSelected = this.registerForm.get('role')?.value === 'vendor';
-    const shopNameControl = this.registerForm.get('shopName');
-    const taxIdControl = this.registerForm.get('taxId');
+  constructor() {
+    const roleControl = this.registerForm.controls.role;
+    roleControl.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(role => this.applyRole(role));
 
-    if (this.isVendorSelected) {
-      shopNameControl?.setValidators([Validators.required]);
-      taxIdControl?.setValidators([Validators.required]);
-    } else {
-      shopNameControl?.clearValidators();
-      taxIdControl?.clearValidators();
+    if (this.route.snapshot.queryParamMap.get('role') === 'vendor') {
+      roleControl.setValue('vendor');
     }
-    shopNameControl?.updateValueAndValidity();
-    taxIdControl?.updateValueAndValidity();
   }
 
-  passwordMatchValidator(g: FormGroup) {
-    return g.get('password')?.value === g.get('confirmPassword')?.value
-      ? null : { mismatch: true };
-  }
+  onSubmit(): void {
+    if (this.registerForm.invalid || this.isLoading()) return;
+    this.isLoading.set(true);
+    this.errorMessage.set(null);
+    this.errorDetails.set([]);
 
-  onSubmit() {
-    if (this.registerForm.valid) {
-      this.isLoading = true;
-      const { confirmPassword, shopName, taxId, ...data } = this.registerForm.value;
+    const { role, firstName, lastName, phone, email, password, shopName, taxId } = this.registerForm.getRawValue();
+    const request: RegisterRequest = {
+      role,
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      email: email.trim(),
+      password,
+      phone: normalizePhone(phone)
+    };
+    if (role === 'vendor') {
+      request.shopName = shopName.trim();
+      request.taxId = taxId.trim();
+    }
 
-      this.authService.register(data).subscribe({
-        next: () => {
-          this.isLoading = false;
-        },
-        error: (err) => {
-          this.isLoading = false;
-          this.notification.error('Erreur lors de l\'inscription. Email peut-être déjà utilisé.');
+    this.authService.register(request)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => this.isLoading.set(false),
+        error: (err: unknown) => {
+          this.isLoading.set(false);
+          this.errorMessage.set(
+            apiErrorCode(err) === 'email_taken'
+              ? 'Un compte existe déjà avec cet e-mail.'
+              : apiErrorMessage(err)
+          );
+          this.errorDetails.set(validationDetails(err));
         }
       });
-    }
   }
+
+  private applyRole(role: Role): void {
+    const vendor = role === 'vendor';
+    this.isVendorSelected.set(vendor);
+    const { shopName, taxId } = this.registerForm.controls;
+    if (vendor) {
+      shopName.setValidators([Validators.required, Validators.maxLength(150)]);
+      taxId.setValidators([Validators.required, Validators.maxLength(50)]);
+    } else {
+      shopName.clearValidators();
+      taxId.clearValidators();
+    }
+    shopName.updateValueAndValidity();
+    taxId.updateValueAndValidity();
+  }
+}
+
+type Role = 'customer' | 'vendor';
+
+/** Même règle que le backend (`PHONE_PATTERN`). */
+const PHONE_PATTERN = /^\+?[0-9 ]{8,20}$/;
+
+const FIELD_LABELS: Record<string, string> = {
+  email: 'E-mail',
+  password: 'Mot de passe',
+  firstName: 'Prénom',
+  lastName: 'Nom',
+  phone: 'Téléphone',
+  shopName: 'Nom de la boutique',
+  taxId: 'Numéro CNIB / NINEA'
+};
+
+function passwordMatchValidator(group: AbstractControl): ValidationErrors | null {
+  return group.get('password')?.value === group.get('confirmPassword')?.value ? null : { mismatch: true };
+}
+
+/** Saisie locale « 70 00 00 00 » -> « +226 70 00 00 00 » (déjà préfixé : inchangé). */
+function normalizePhone(raw: string): string {
+  const value = raw.trim().replace(/\s+/g, ' ');
+  if (value.startsWith('+')) return value;
+  let digits = value.replace(/ /g, '');
+  if (digits.startsWith('00226')) digits = digits.slice(5);
+  else if (digits.startsWith('226') && digits.length === 11) digits = digits.slice(3);
+  const local = digits.length === 8 ? digits.replace(/(\d{2})(?=\d)/g, '$1 ') : digits;
+  return `+226 ${local}`;
+}
+
+/** Détails d'une erreur 422 : `details: [{ field, message }]`. */
+function validationDetails(err: unknown): string[] {
+  if (!(err instanceof HttpErrorResponse) || err.status !== 422) return [];
+  const details = (err.error as { details?: unknown } | null)?.details;
+  if (!Array.isArray(details)) return [];
+  return details
+    .filter((d): d is { field?: string; message?: string } => typeof d === 'object' && d !== null)
+    .map(d => {
+      const field = (d.field ?? '').split('.').pop() ?? '';
+      const label = FIELD_LABELS[field] ?? field;
+      const message = d.message ?? '';
+      return label ? `${label} : ${message}` : message;
+    })
+    .filter(Boolean);
 }

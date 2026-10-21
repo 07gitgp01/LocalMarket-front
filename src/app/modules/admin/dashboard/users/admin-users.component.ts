@@ -1,17 +1,65 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { catchError, debounceTime, distinctUntilChanged, filter, forkJoin, map, of, switchMap, tap } from 'rxjs';
 import { MatTableModule } from '@angular/material/table';
-import { MatPaginatorModule } from '@angular/material/paginator';
+import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatChipsModule } from '@angular/material/chips';
 import { MatInputModule } from '@angular/material/input';
 import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatSelectModule } from '@angular/material/select';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatTabsModule } from '@angular/material/tabs';
-import { MatCardModule } from '@angular/material/card';
 import { MatDividerModule } from '@angular/material/divider';
-import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { MatDialog } from '@angular/material/dialog';
+
+import { UserService } from '@core/services/user.service';
+import { AuthService } from '@core/services/auth.service';
+import { NotificationService } from '@core/services/notification.service';
+import { User, UserRole, UserStatus } from '@shared/models/user.model';
+import { Page } from '@shared/models/common.model';
+import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
+import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
+import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
+import { ConfirmDialogComponent, ConfirmDialogData } from '@shared/components/confirm-dialog/confirm-dialog.component';
+
+const ROLE_LABELS: Record<UserRole, string> = {
+  [UserRole.ADMIN]: 'Administrateur',
+  [UserRole.VENDOR]: 'Vendeur',
+  [UserRole.CUSTOMER]: 'Client'
+};
+
+const ROLE_ICONS: Record<UserRole, string> = {
+  [UserRole.ADMIN]: 'admin_panel_settings',
+  [UserRole.VENDOR]: 'store',
+  [UserRole.CUSTOMER]: 'person'
+};
+
+const ROLE_AVATARS: Record<UserRole, string> = {
+  [UserRole.ADMIN]: 'linear-gradient(135deg, #8b5cf6, #7c3aed)',
+  [UserRole.VENDOR]: 'linear-gradient(135deg, #3b82f6, #2563eb)',
+  [UserRole.CUSTOMER]: 'linear-gradient(135deg, #10b981, #059669)'
+};
+
+const STATUS_LABELS: Record<UserStatus, string> = {
+  [UserStatus.ACTIVE]: 'Actif',
+  [UserStatus.INACTIVE]: 'Inactif',
+  [UserStatus.SUSPENDED]: 'Suspendu',
+  [UserStatus.PENDING]: 'En attente'
+};
+
+interface UserQuery {
+  page: number;
+  size: number;
+  role: UserRole | '';
+  status: UserStatus | '';
+  q: string;
+  reload: number;
+}
+
+type LoadState = { kind: 'loading' } | { kind: 'error' } | { kind: 'loaded'; page: Page<User> };
 
 @Component({
   selector: 'app-admin-users',
@@ -22,14 +70,16 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
     MatPaginatorModule,
     MatButtonModule,
     MatIconModule,
-    MatChipsModule,
     MatInputModule,
     MatFormFieldModule,
+    MatSelectModule,
     MatMenuModule,
     MatTabsModule,
-    MatCardModule,
     MatDividerModule,
-    ReactiveFormsModule
+    ReactiveFormsModule,
+    LoadingSpinnerComponent,
+    EmptyStateComponent,
+    ErrorStateComponent
   ],
   template: `
     <div class="users-container">
@@ -38,53 +88,25 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
           <h1>Gestion des utilisateurs</h1>
           <p>Gérez tous les utilisateurs de la plateforme</p>
         </div>
-        <button mat-flat-button color="primary">
-          <mat-icon>person_add</mat-icon>
-          Ajouter un admin
+        <button mat-stroked-button (click)="refresh()">
+          <mat-icon>refresh</mat-icon>
+          Actualiser
         </button>
       </div>
 
       <!-- Stats Cards -->
       <div class="stats-grid">
-        <div class="stat-card">
-          <div class="stat-icon purple">
-            <mat-icon>admin_panel_settings</mat-icon>
+        @for (card of roleCards; track card.role) {
+          <div class="stat-card">
+            <div class="stat-icon" [ngClass]="card.color">
+              <mat-icon>{{ roleIcons[card.role] }}</mat-icon>
+            </div>
+            <div class="stat-info">
+              <span class="stat-value">{{ roleCounts()[card.role] ?? '—' }}</span>
+              <span class="stat-label">{{ card.label }}</span>
+            </div>
           </div>
-          <div class="stat-info">
-            <span class="stat-value">12</span>
-            <span class="stat-label">Administrateurs</span>
-          </div>
-        </div>
-
-        <div class="stat-card">
-          <div class="stat-icon blue">
-            <mat-icon>store</mat-icon>
-          </div>
-          <div class="stat-info">
-            <span class="stat-value">340</span>
-            <span class="stat-label">Vendeurs</span>
-          </div>
-        </div>
-
-        <div class="stat-card">
-          <div class="stat-icon green">
-            <mat-icon>people</mat-icon>
-          </div>
-          <div class="stat-info">
-            <span class="stat-value">12,098</span>
-            <span class="stat-label">Clients</span>
-          </div>
-        </div>
-
-        <div class="stat-card">
-          <div class="stat-icon orange">
-            <mat-icon>local_shipping</mat-icon>
-          </div>
-          <div class="stat-info">
-            <span class="stat-value">45</span>
-            <span class="stat-label">Livreurs</span>
-          </div>
-        </div>
+        }
       </div>
 
       <!-- Filters & Table -->
@@ -92,134 +114,173 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
         <div class="table-header">
           <div class="search-bar">
             <mat-icon>search</mat-icon>
-            <input 
-              type="text" 
-              [formControl]="searchControl" 
+            <input
+              type="text"
+              [formControl]="searchControl"
               placeholder="Rechercher par nom, email, téléphone..."
+              aria-label="Rechercher un utilisateur"
             >
           </div>
           <div class="filter-actions">
-            <button mat-stroked-button>
-              <mat-icon>filter_list</mat-icon>
-              Filtres
-            </button>
-            <button mat-stroked-button>
-              <mat-icon>file_download</mat-icon>
-              Exporter
-            </button>
+            <mat-form-field appearance="outline" class="status-filter" subscriptSizing="dynamic">
+              <mat-label>Statut</mat-label>
+              <mat-select [value]="query().status" (selectionChange)="setStatus($event.value)">
+                <mat-option value="">Tous</mat-option>
+                @for (s of statuses; track s) {
+                  <mat-option [value]="s">{{ statusLabels[s] }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
           </div>
         </div>
 
-        <!-- Tabs -->
-        <mat-tab-group class="users-tabs">
-          <mat-tab label="Tous (12,495)">
-            <div class="table-wrapper">
-              <table mat-table [dataSource]="users" class="users-table">
-                
-                <ng-container matColumnDef="user">
-                  <th mat-header-cell *matHeaderCellDef>Utilisateur</th>
-                  <td mat-cell *matCellDef="let user">
-                    <div class="user-cell">
-                      <div class="user-avatar" [style.background]="getAvatarColor(user.role)">
-                        {{ user.firstName.charAt(0) }}{{ user.lastName.charAt(0) }}
+        <!-- Onglets par rôle -->
+        <mat-tab-group class="users-tabs" [selectedIndex]="roleTabIndex()" (selectedIndexChange)="setRoleTab($event)">
+          @for (tab of roleTabs; track tab.label) {
+            <mat-tab [label]="tab.label"></mat-tab>
+          }
+        </mat-tab-group>
+
+        @switch (state().kind) {
+          @case ('loading') {
+            <app-loading-spinner message="Chargement des utilisateurs..."></app-loading-spinner>
+          }
+          @case ('error') {
+            <app-error-state message="Impossible de charger les utilisateurs." (retry)="refresh()"></app-error-state>
+          }
+          @default {
+            @if (users().length === 0) {
+              <app-empty-state [compact]="true" icon="people" title="Aucun utilisateur"
+                description="Aucun utilisateur ne correspond à ces critères."></app-empty-state>
+            } @else {
+              <div class="table-wrapper">
+                <table mat-table [dataSource]="users()" class="users-table">
+
+                  <ng-container matColumnDef="user">
+                    <th mat-header-cell *matHeaderCellDef>Utilisateur</th>
+                    <td mat-cell *matCellDef="let user">
+                      <div class="user-cell">
+                        @if (user.avatar) {
+                          <img class="user-avatar" [src]="user.avatar" [alt]="user.firstName + ' ' + user.lastName">
+                        } @else {
+                          <div class="user-avatar" [style.background]="roleAvatars[asUser(user).role]" aria-hidden="true">
+                            {{ initials(user) }}
+                          </div>
+                        }
+                        <div class="user-info">
+                          <h4>{{ user.firstName }} {{ user.lastName }}</h4>
+                          <p>{{ user.email }}</p>
+                          @if (user.phone) {
+                            <p>{{ user.phone }}</p>
+                          }
+                        </div>
                       </div>
-                      <div class="user-info">
-                        <h4>{{ user.firstName }} {{ user.lastName }}</h4>
-                        <p>{{ user.email }}</p>
+                    </td>
+                  </ng-container>
+
+                  <ng-container matColumnDef="role">
+                    <th mat-header-cell *matHeaderCellDef>Rôle</th>
+                    <td mat-cell *matCellDef="let user">
+                      <span class="role-badge" [ngClass]="user.role">
+                        <mat-icon>{{ roleIcons[asUser(user).role] }}</mat-icon>
+                        <span>{{ roleLabels[asUser(user).role] }}</span>
+                      </span>
+                    </td>
+                  </ng-container>
+
+                  <ng-container matColumnDef="status">
+                    <th mat-header-cell *matHeaderCellDef>Statut</th>
+                    <td mat-cell *matCellDef="let user">
+                      <span class="status-badge" [ngClass]="user.status">
+                        <span class="status-dot"></span>
+                        <span>{{ statusLabels[asUser(user).status] }}</span>
+                      </span>
+                    </td>
+                  </ng-container>
+
+                  <ng-container matColumnDef="joined">
+                    <th mat-header-cell *matHeaderCellDef>Inscrit le</th>
+                    <td mat-cell *matCellDef="let user">
+                      <div class="date-cell">
+                        <span>{{ user.createdAt | date:'dd MMM yyyy' }}</span>
+                        <span class="time">
+                          @if (user.lastLogin) {
+                            Dernière connexion {{ user.lastLogin | date:'dd/MM/yyyy HH:mm' }}
+                          } @else {
+                            Jamais connecté
+                          }
+                        </span>
                       </div>
-                    </div>
-                  </td>
-                </ng-container>
+                    </td>
+                  </ng-container>
 
-                <ng-container matColumnDef="role">
-                  <th mat-header-cell *matHeaderCellDef>Rôle</th>
-                  <td mat-cell *matCellDef="let user">
-                    <span class="role-badge" [ngClass]="getRoleClass(user.role)">
-                      <mat-icon>{{ getRoleIcon(user.role) }}</mat-icon>
-                      <span>{{ getRoleLabel(user.role) }}</span>
-                    </span>
-                  </td>
-                </ng-container>
+                  <ng-container matColumnDef="actions">
+                    <th mat-header-cell *matHeaderCellDef><span class="sr-only">Actions</span></th>
+                    <td mat-cell *matCellDef="let user">
+                      <div class="action-buttons">
+                        @if (isSelf(user)) {
+                          <span class="self-label">Vous</span>
+                        } @else {
+                          <button mat-icon-button [matMenuTriggerFor]="menu" class="action-menu"
+                            [disabled]="busyId() === user.id"
+                            [attr.aria-label]="'Actions pour ' + user.firstName + ' ' + user.lastName">
+                            <mat-icon>more_vert</mat-icon>
+                          </button>
+                          <mat-menu #menu="matMenu">
+                            <button mat-menu-item [matMenuTriggerFor]="roleMenu">
+                              <mat-icon>badge</mat-icon>
+                              <span>Changer le rôle</span>
+                            </button>
+                            <button mat-menu-item [matMenuTriggerFor]="statusMenu">
+                              <mat-icon>toggle_on</mat-icon>
+                              <span>Changer le statut</span>
+                            </button>
+                            <mat-divider></mat-divider>
+                            <button mat-menu-item class="danger" (click)="deleteUser(user)">
+                              <mat-icon color="warn">delete</mat-icon>
+                              <span>Supprimer</span>
+                            </button>
+                          </mat-menu>
+                          <mat-menu #roleMenu="matMenu">
+                            @for (role of roles; track role) {
+                              <button mat-menu-item [disabled]="user.role === role" (click)="changeRole(user, role)">
+                                <mat-icon>{{ roleIcons[role] }}</mat-icon>
+                                <span>{{ roleLabels[role] }}</span>
+                              </button>
+                            }
+                          </mat-menu>
+                          <mat-menu #statusMenu="matMenu">
+                            @for (s of statuses; track s) {
+                              <button mat-menu-item [disabled]="user.status === s" (click)="changeStatus(user, s)">
+                                <span>{{ statusLabels[s] }}</span>
+                              </button>
+                            }
+                          </mat-menu>
+                        }
+                      </div>
+                    </td>
+                  </ng-container>
 
-                <ng-container matColumnDef="status">
-                  <th mat-header-cell *matHeaderCellDef>Statut</th>
-                  <td mat-cell *matCellDef="let user">
-                    <span class="status-badge active">
-                      <span class="status-dot"></span>
-                      <span>Actif</span>
-                    </span>
-                  </td>
-                </ng-container>
-
-                <ng-container matColumnDef="joined">
-                  <th mat-header-cell *matHeaderCellDef>Inscrit le</th>
-                  <td mat-cell *matCellDef="let user">
-                    <div class="date-cell">
-                      <span>01 Jan 2026</span>
-                      <span class="time">14:30</span>
-                    </div>
-                  </td>
-                </ng-container>
-
-                <ng-container matColumnDef="actions">
-                  <th mat-header-cell *matHeaderCellDef></th>
-                  <td mat-cell *matCellDef="let user">
-                    <div class="action-buttons">
-                      <button mat-icon-button [matMenuTriggerFor]="menu" class="action-menu">
-                        <mat-icon>more_vert</mat-icon>
-                      </button>
-                      <mat-menu #menu="matMenu">
-                        <button mat-menu-item>
-                          <mat-icon>visibility</mat-icon>
-                          <span>Voir le profil</span>
-                        </button>
-                        <button mat-menu-item>
-                          <mat-icon>edit</mat-icon>
-                          <span>Modifier</span>
-                        </button>
-                        <button mat-menu-item>
-                          <mat-icon>block</mat-icon>
-                          <span>Suspendre</span>
-                        </button>
-                        <mat-divider></mat-divider>
-                        <button mat-menu-item class="danger">
-                          <mat-icon color="warn">delete</mat-icon>
-                          <span>Supprimer</span>
-                        </button>
-                      </mat-menu>
-                    </div>
-                  </td>
-                </ng-container>
-
-                <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
-                <tr mat-row *matRowDef="let row; columns: displayedColumns;" class="table-row"></tr>
-              </table>
-            </div>
+                  <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+                  <tr mat-row *matRowDef="let row; columns: displayedColumns;" class="table-row"></tr>
+                </table>
+              </div>
+            }
 
             <div class="table-footer">
-              <span class="results-count">Affichage de 1-4 sur 12,495 résultats</span>
-              <mat-paginator [pageSizeOptions]="[10, 25, 50, 100]" showFirstLastButtons></mat-paginator>
+              <span class="results-count">{{ rangeLabel() }}</span>
+              <mat-paginator
+                [length]="total()"
+                [pageIndex]="query().page - 1"
+                [pageSize]="query().size"
+                [pageSizeOptions]="[10, 25, 50, 100]"
+                (page)="onPage($event)"
+                showFirstLastButtons
+                aria-label="Pagination des utilisateurs">
+              </mat-paginator>
             </div>
-          </mat-tab>
-
-          <mat-tab label="Vendeurs (340)">
-            <div class="tab-content">
-              <p>Liste des vendeurs...</p>
-            </div>
-          </mat-tab>
-
-          <mat-tab label="Clients (12,098)">
-            <div class="tab-content">
-              <p>Liste des clients...</p>
-            </div>
-          </mat-tab>
-
-          <mat-tab label="En attente (23)">
-            <div class="tab-content">
-              <p>Comptes en attente de validation...</p>
-            </div>
-          </mat-tab>
-        </mat-tab-group>
+          }
+        }
       </div>
     </div>
   `,
@@ -498,10 +559,6 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
       color: #10b981;
     }
 
-    .role-badge.driver {
-      background: #fed7aa;
-      color: #f59e0b;
-    }
 
     /* Status Badge */
     .status-badge {
@@ -568,51 +625,203 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
       font-size: 0.9rem;
       color: #6b7280;
     }
-  `]
+  
+    .status-filter { width: 180px; }
+
+    img.user-avatar { object-fit: cover; }
+
+    .status-badge.suspended .status-dot { background: var(--danger); }
+    .status-badge.inactive .status-dot { background: var(--text-muted); }
+    .status-badge.pending .status-dot { background: var(--warning); }
+
+    .self-label {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      font-weight: 600;
+      padding: 0 0.75rem;
+    }
+
+    .sr-only {
+      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0, 0, 0, 0); border: 0;
+    }
+`]
 })
 export class AdminUsersComponent {
-  displayedColumns: string[] = ['user', 'role', 'status', 'joined', 'actions'];
-  searchControl = new FormControl('');
+  private readonly userService = inject(UserService);
+  private readonly authService = inject(AuthService);
+  private readonly notifications = inject(NotificationService);
+  private readonly dialog = inject(MatDialog);
+  private readonly destroyRef = inject(DestroyRef);
 
-  // Mock Data
-  users: any[] = [
-    { id: 1, firstName: 'Paulin', lastName: 'G', email: 'paulin@example.com', role: 'admin' },
-    { id: 2, firstName: 'Jean', lastName: 'Vendeur', email: 'jean@store.com', role: 'vendor' },
-    { id: 3, firstName: 'Marie', lastName: 'Client', email: 'marie@client.com', role: 'customer' },
-    { id: 4, firstName: 'Moussa', lastName: 'Livreur', email: 'moussa@logistics.com', role: 'driver' },
+  readonly displayedColumns = ['user', 'role', 'status', 'joined', 'actions'];
+  readonly searchControl = new FormControl('', { nonNullable: true });
+
+  readonly roles = Object.values(UserRole);
+  readonly statuses = Object.values(UserStatus);
+  readonly roleLabels = ROLE_LABELS;
+  readonly roleIcons = ROLE_ICONS;
+  readonly roleAvatars = ROLE_AVATARS;
+  readonly statusLabels = STATUS_LABELS;
+
+  readonly roleCards: { role: UserRole; label: string; color: string }[] = [
+    { role: UserRole.ADMIN, label: 'Administrateurs', color: 'purple' },
+    { role: UserRole.VENDOR, label: 'Vendeurs', color: 'blue' },
+    { role: UserRole.CUSTOMER, label: 'Clients', color: 'green' }
   ];
 
-  getAvatarColor(role: string): string {
-    const colors: any = {
-      admin: 'linear-gradient(135deg, #8b5cf6, #7c3aed)',
-      vendor: 'linear-gradient(135deg, #3b82f6, #2563eb)',
-      customer: 'linear-gradient(135deg, #10b981, #059669)',
-      driver: 'linear-gradient(135deg, #f59e0b, #d97706)'
-    };
-    return colors[role] || colors.customer;
+  readonly roleTabs: { role: UserRole | ''; label: string }[] = [
+    { role: '', label: 'Tous' },
+    { role: UserRole.ADMIN, label: 'Administrateurs' },
+    { role: UserRole.VENDOR, label: 'Vendeurs' },
+    { role: UserRole.CUSTOMER, label: 'Clients' }
+  ];
+
+  readonly query = signal<UserQuery>({ page: 1, size: 25, role: '', status: '', q: '', reload: 0 });
+  readonly state = signal<LoadState>({ kind: 'loading' });
+  readonly roleCounts = signal<Partial<Record<UserRole, number>>>({});
+  readonly busyId = signal<number | null>(null);
+
+  readonly users = computed(() => {
+    const s = this.state();
+    return s.kind === 'loaded' ? s.page.items : [];
+  });
+  readonly total = computed(() => {
+    const s = this.state();
+    return s.kind === 'loaded' ? s.page.total : 0;
+  });
+  readonly roleTabIndex = computed(() => this.roleTabs.findIndex(tab => tab.role === this.query().role));
+  readonly rangeLabel = computed(() => {
+    const total = this.total();
+    if (!total) return '0 résultat';
+    const { page, size } = this.query();
+    const start = (page - 1) * size + 1;
+    const end = Math.min(page * size, total);
+    return `Affichage de ${start}-${end} sur ${total} résultat(s)`;
+  });
+
+  constructor() {
+    toObservable(this.query).pipe(
+      tap(() => this.state.set({ kind: 'loading' })),
+      switchMap(q => this.userService.getUsers({
+        page: q.page,
+        size: q.size,
+        role: q.role || undefined,
+        status: q.status || undefined,
+        q: q.q || undefined
+      }).pipe(
+        map((page): LoadState => ({ kind: 'loaded', page })),
+        catchError(() => of<LoadState>({ kind: 'error' }))
+      )),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(state => this.state.set(state));
+
+    this.searchControl.valueChanges.pipe(
+      debounceTime(350),
+      map(value => value.trim()),
+      distinctUntilChanged(),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(q => this.query.update(current => ({ ...current, q, page: 1 })));
+
+    this.loadRoleCounts();
   }
 
-  getRoleClass(role: string): string {
-    return role;
+  asUser(user: User): User {
+    return user;
   }
 
-  getRoleIcon(role: string): string {
-    const icons: any = {
-      admin: 'admin_panel_settings',
-      vendor: 'store',
-      customer: 'person',
-      driver: 'local_shipping'
-    };
-    return icons[role] || 'person';
+  initials(user: User): string {
+    return `${user.firstName.charAt(0)}${user.lastName.charAt(0)}`.toUpperCase();
   }
 
-  getRoleLabel(role: string): string {
-    const labels: any = {
-      admin: 'Administrateur',
-      vendor: 'Vendeur',
-      customer: 'Client',
-      driver: 'Livreur'
+  isSelf(user: User): boolean {
+    return this.authService.currentUser()?.id === user.id;
+  }
+
+  setRoleTab(index: number): void {
+    const role = this.roleTabs[index]?.role ?? '';
+    this.query.update(current => ({ ...current, role, page: 1 }));
+  }
+
+  setStatus(status: UserStatus | ''): void {
+    this.query.update(current => ({ ...current, status, page: 1 }));
+  }
+
+  onPage(event: PageEvent): void {
+    this.query.update(current => ({ ...current, page: event.pageIndex + 1, size: event.pageSize }));
+  }
+
+  refresh(): void {
+    this.query.update(current => ({ ...current, reload: current.reload + 1 }));
+    this.loadRoleCounts();
+  }
+
+  changeRole(user: User, role: UserRole): void {
+    this.update(user, { role }, `Rôle de ${user.firstName} ${user.lastName} : ${ROLE_LABELS[role]}`, true);
+  }
+
+  changeStatus(user: User, status: UserStatus): void {
+    this.update(user, { status }, `Statut de ${user.firstName} ${user.lastName} : ${STATUS_LABELS[status]}`, false);
+  }
+
+  deleteUser(user: User): void {
+    const data: ConfirmDialogData = {
+      title: 'Supprimer cet utilisateur ?',
+      message: `Le compte de ${user.firstName} ${user.lastName} (${user.email}) sera définitivement supprimé.`,
+      confirmText: 'Supprimer',
+      confirmColor: 'warn',
+      icon: 'delete_forever'
     };
-    return labels[role] || role;
+    this.dialog.open<ConfirmDialogComponent, ConfirmDialogData, boolean>(ConfirmDialogComponent, { data, width: '440px' })
+      .afterClosed()
+      .pipe(
+        filter(Boolean),
+        tap(() => this.busyId.set(user.id)),
+        switchMap(() => this.userService.deleteUser(user.id)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: () => {
+          this.busyId.set(null);
+          this.notifications.success('Utilisateur supprimé');
+          this.refresh();
+        },
+        error: () => this.busyId.set(null)
+      });
+  }
+
+  private update(user: User, changes: Partial<Pick<User, 'role' | 'status'>>, message: string, refreshCounts: boolean): void {
+    this.busyId.set(user.id);
+    this.userService.updateUser(user.id, changes)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: updated => {
+          this.busyId.set(null);
+          this.state.update(state => state.kind === 'loaded'
+            ? { kind: 'loaded', page: { ...state.page, items: state.page.items.map(u => (u.id === updated.id ? updated : u)) } }
+            : state);
+          this.notifications.success(message);
+          if (refreshCounts) this.loadRoleCounts();
+        },
+        error: () => this.busyId.set(null)
+      });
+  }
+
+  /** Effectifs par rôle : un appel size=1 par rôle (seul `total` est lu). */
+  private loadRoleCounts(): void {
+    forkJoin(
+      Object.fromEntries(this.roles.map(role => [
+        role,
+        this.userService.getUsers({ role, size: 1 }).pipe(map(page => page.total), catchError(() => of(undefined)))
+      ]))
+    ).pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(counts => {
+        const result: Partial<Record<UserRole, number>> = {};
+        for (const role of this.roles) {
+          const value = counts[role];
+          if (value !== undefined) result[role] = value;
+        }
+        this.roleCounts.set(result);
+      });
   }
 }

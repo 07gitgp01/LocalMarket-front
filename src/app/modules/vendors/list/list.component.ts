@@ -1,20 +1,38 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
-import { MatCardModule } from '@angular/material/card';
+import { RouterLink } from '@angular/router';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatChipsModule } from '@angular/material/chips';
 import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { debounceTime, distinctUntilChanged } from 'rxjs';
+import { catchError, debounceTime, distinctUntilChanged, map, of, switchMap, tap } from 'rxjs';
 
 import { VendorService } from '@core/services/vendor.service';
-import { NotificationService } from '@core/services/notification.service';
-import { Vendor } from '@shared/models/product.model';
+import { RegionService } from '@core/services/region.service';
+import { ProductService } from '@core/services/product.service';
+import { Vendor, VendorFilters } from '@shared/models/product.model';
+import { Region } from '@shared/models/region.model';
+import { Category } from '@shared/models/category.model';
+import { Page } from '@shared/models/common.model';
+import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
+import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
+import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
+import { RatingStarsComponent } from '@shared/components/rating-stars/rating-stars.component';
+import { PRODUCT_IMAGE_FALLBACK, useImageFallback } from '@shared/components/product-card/product-card.component';
+
+type VendorSort = NonNullable<VendorFilters['sort']>;
+
+interface DirectoryQuery {
+    q: string;
+    regionId: number | null;
+    category: string | null;
+    sort: VendorSort;
+    page: number;
+}
+
+const PAGE_SIZE = 12;
 
 @Component({
     selector: 'app-vendor-list',
@@ -22,29 +40,31 @@ import { Vendor } from '@shared/models/product.model';
     imports: [
         CommonModule,
         ReactiveFormsModule,
-        MatCardModule,
+        RouterLink,
         MatButtonModule,
         MatIconModule,
-        MatChipsModule,
         MatFormFieldModule,
-        MatInputModule,
         MatSelectModule,
-        MatProgressSpinnerModule
+        LoadingSpinnerComponent,
+        EmptyStateComponent,
+        ErrorStateComponent,
+        RatingStarsComponent
     ],
     template: `
     <div class="vendors-page">
       <!-- Hero Section -->
       <section class="hero">
         <div class="hero-content">
-          <h1 class="hero-title">Découvrez Nos Vendeurs</h1>
-          <p class="hero-subtitle">Explorez les meilleurs vendeurs locaux du Burkina Faso</p>
-          
+          <h1 class="hero-title">Découvrez nos vendeurs</h1>
+          <p class="hero-subtitle">Producteurs, coopératives et artisans du Burkina Faso</p>
+
           <!-- Search Bar -->
           <div class="search-bar">
-            <mat-icon class="search-icon">search</mat-icon>
-            <input 
-              type="text" 
+            <mat-icon class="search-icon" aria-hidden="true">search</mat-icon>
+            <input
+              type="search"
               placeholder="Rechercher un vendeur, une boutique..."
+              aria-label="Rechercher une boutique"
               [formControl]="searchControl"
               class="search-input">
           </div>
@@ -57,113 +77,129 @@ import { Vendor } from '@shared/models/product.model';
           <div class="filters">
             <mat-form-field appearance="outline" class="filter-field">
               <mat-label>Région</mat-label>
-              <mat-select [formControl]="regionControl">
-                <mat-option value="">Toutes les régions</mat-option>
-                <mat-option *ngFor="let region of regions" [value]="region">{{ region }}</mat-option>
+              <mat-select [value]="query().regionId" (selectionChange)="patch({ regionId: $event.value })">
+                <mat-option [value]="null">Toutes les régions</mat-option>
+                <mat-option *ngFor="let region of regions()" [value]="region.id">{{ region.name }}</mat-option>
               </mat-select>
             </mat-form-field>
 
             <mat-form-field appearance="outline" class="filter-field">
               <mat-label>Catégorie</mat-label>
-              <mat-select [formControl]="categoryControl">
-                <mat-option value="">Toutes</mat-option>
-                <mat-option value="Agriculture">Agriculture</mat-option>
-                <mat-option value="Artisanat">Artisanat</mat-option>
-                <mat-option value="Alimentation">Alimentation</mat-option>
-                <mat-option value="Textile">Textile</mat-option>
+              <mat-select [value]="query().category" (selectionChange)="patch({ category: $event.value })">
+                <mat-option [value]="null">Toutes</mat-option>
+                <mat-option *ngFor="let category of categories()" [value]="category.name">{{ category.name }}</mat-option>
               </mat-select>
             </mat-form-field>
 
-            <button mat-stroked-button class="filter-btn" (click)="resetFilters()">
+            <mat-form-field appearance="outline" class="filter-field">
+              <mat-label>Trier par</mat-label>
+              <mat-select [value]="query().sort" (selectionChange)="patch({ sort: $event.value })">
+                <mat-option value="rating">Meilleures notes</mat-option>
+                <mat-option value="products">Nombre de produits</mat-option>
+                <mat-option value="name">Nom (A-Z)</mat-option>
+                <mat-option value="date">Plus récentes</mat-option>
+              </mat-select>
+            </mat-form-field>
+
+            <button mat-stroked-button type="button" class="filter-btn" (click)="resetFilters()" [disabled]="!hasFilters()">
               <mat-icon>refresh</mat-icon>
               Réinitialiser
             </button>
           </div>
 
           <div class="results-info">
-            <span class="results-count">{{ filteredVendors().length }} vendeurs trouvés</span>
+            <span class="results-count" *ngIf="!loading() && !error()" aria-live="polite">
+              {{ total() }} boutique{{ total() > 1 ? 's' : '' }} trouvée{{ total() > 1 ? 's' : '' }}
+            </span>
           </div>
         </div>
       </section>
 
       <!-- Loading -->
-      <div *ngIf="isLoading()" class="loading-state">
-        <mat-progress-spinner mode="indeterminate" diameter="50"></mat-progress-spinner>
-        <p>Chargement des vendeurs...</p>
-      </div>
+      <app-loading-spinner *ngIf="loading()" message="Chargement des boutiques..."></app-loading-spinner>
+
+      <!-- Error -->
+      <app-error-state *ngIf="error() && !loading()" message="Impossible de charger l'annuaire des boutiques." (retry)="reload()"></app-error-state>
 
       <!-- Vendors Grid -->
-      <section *ngIf="!isLoading()" class="vendors-section">
+      <section *ngIf="!loading() && !error()" class="vendors-section">
         <div class="container">
           <div class="vendors-grid">
-            <mat-card *ngFor="let vendor of filteredVendors()" class="vendor-card">
+            <a *ngFor="let vendor of vendors(); trackBy: trackById" class="vendor-card"
+               [routerLink]="['/vendors', vendor.id]" [attr.aria-label]="'Boutique ' + vendor.shopName">
               <div class="vendor-banner">
-                <img [src]="vendor.banner || 'https://images.unsplash.com/photo-1557804506-669a67965ba0?w=800&h=300&fit=crop'" 
-                     [alt]="vendor.shopName" class="banner-img">
-                <div class="verified-badge" *ngIf="vendor.verified">
-                  <mat-icon>verified</mat-icon>
+                <img [src]="vendor.banner || fallbackImage" alt="" class="banner-img" loading="lazy" (error)="onImageError($event)">
+                <div class="verified-badge" *ngIf="vendor.verified" title="Boutique vérifiée">
+                  <mat-icon aria-label="Boutique vérifiée">verified</mat-icon>
                 </div>
               </div>
 
               <div class="vendor-content">
                 <div class="vendor-avatar">
-                  <img [src]="vendor.logo || 'https://ui-avatars.com/api/?name=' + vendor.shopName" 
-                       [alt]="vendor.shopName">
+                  <img *ngIf="vendor.logo; else initialsTpl" [src]="vendor.logo" [alt]="'Logo ' + vendor.shopName" (error)="onImageError($event)">
+                  <ng-template #initialsTpl>
+                    <span class="avatar-initial" aria-hidden="true">{{ vendor.shopName.charAt(0) }}</span>
+                  </ng-template>
                 </div>
 
                 <h3 class="vendor-name">{{ vendor.shopName }}</h3>
                 <p class="vendor-category">{{ vendor.category }}</p>
 
                 <div class="vendor-rating">
-                  <div class="stars">
-                    <mat-icon *ngFor="let star of [1,2,3,4,5]" 
-                              [class.filled]="star <= vendor.rating">
-                      {{ star <= vendor.rating ? 'star' : 'star_border' }}
-                    </mat-icon>
-                  </div>
-                  <span class="rating-text">{{ vendor.rating }} ({{ vendor.reviewCount }})</span>
+                  <app-rating-stars [rating]="vendor.rating" [showCount]="false" [size]="18"></app-rating-stars>
+                  <span class="rating-text">{{ vendor.rating | number:'1.1-1' }} ({{ vendor.reviewCount }})</span>
                 </div>
 
-                <p class="vendor-description">{{ vendor.description | slice:0:100 }}...</p>
+                <p class="vendor-description" *ngIf="vendor.description">
+                  {{ vendor.description.length > 100 ? (vendor.description | slice:0:100) + '…' : vendor.description }}
+                </p>
 
                 <div class="vendor-info">
                   <div class="info-item">
-                    <mat-icon>place</mat-icon>
-                    <span>{{ vendor.location.city }}, {{ vendor.location.region }}</span>
+                    <mat-icon aria-hidden="true">place</mat-icon>
+                    <span>{{ vendor.location.city }}<ng-container *ngIf="vendor.location.region">, {{ vendor.location.region }}</ng-container></span>
                   </div>
                   <div class="info-item">
-                    <mat-icon>inventory_2</mat-icon>
-                    <span>{{ vendor.productCount }} produits</span>
+                    <mat-icon aria-hidden="true">inventory_2</mat-icon>
+                    <span>{{ vendor.productCount }} produit{{ vendor.productCount > 1 ? 's' : '' }}</span>
                   </div>
                 </div>
 
                 <div class="vendor-actions">
-                  <button mat-flat-button color="primary" class="visit-btn" (click)="visitVendor(vendor)">
+                  <span class="visit-btn mat-mdc-unelevated-button" aria-hidden="true">
                     <mat-icon>store</mat-icon>
                     Visiter la boutique
-                  </button>
-                  <button mat-icon-button class="favorite-btn">
-                    <mat-icon>favorite_border</mat-icon>
-                  </button>
+                  </span>
                 </div>
               </div>
-            </mat-card>
+            </a>
           </div>
 
           <!-- Empty State -->
-          <div *ngIf="filteredVendors().length === 0" class="empty-state">
-            <mat-icon>store_mall_directory</mat-icon>
-            <h3>Aucun vendeur trouvé</h3>
-            <p>Essayez de modifier vos critères de recherche</p>
-            <button mat-raised-button color="primary" (click)="resetFilters()">
-              Réinitialiser les filtres
+          <app-empty-state
+            *ngIf="vendors().length === 0"
+            icon="store_mall_directory"
+            title="Aucune boutique trouvée"
+            description="Essayez de modifier vos critères de recherche."
+            actionLabel="Réinitialiser les filtres"
+            [actionClick]="resetFiltersFn">
+          </app-empty-state>
+
+          <!-- Pagination -->
+          <nav class="pager" *ngIf="pages() > 1" aria-label="Pagination des boutiques">
+            <button mat-stroked-button type="button" (click)="goToPage(query().page - 1)" [disabled]="query().page <= 1">
+              <mat-icon>chevron_left</mat-icon> Précédent
             </button>
-          </div>
+            <span class="pager-info" aria-live="polite">Page {{ query().page }} sur {{ pages() }}</span>
+            <button mat-stroked-button type="button" (click)="goToPage(query().page + 1)" [disabled]="query().page >= pages()">
+              Suivant <mat-icon iconPositionEnd>chevron_right</mat-icon>
+            </button>
+          </nav>
         </div>
       </section>
     </div>
     `,
-    styles: [`
+  styles: [`
     .vendors-page {
       min-height: 100vh;
       background: #f8f9fa;
@@ -527,83 +563,154 @@ import { Vendor } from '@shared/models/product.model';
         width: 100%;
       }
     }
-    `]
+    /* --- Câblage API --- */
+    a.vendor-card {
+      display: block;
+      background: var(--surface);
+      color: inherit;
+      text-decoration: none;
+    }
+
+    a.vendor-card:focus-visible {
+      outline: 3px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    .avatar-initial {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2rem;
+      font-weight: 800;
+      color: var(--primary);
+      background: var(--primary-soft);
+    }
+
+    .visit-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      background: var(--primary);
+      color: var(--on-primary);
+    }
+
+    .pager {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 1rem;
+      margin-top: 2.5rem;
+      flex-wrap: wrap;
+    }
+
+    .pager-info {
+      color: var(--text-muted);
+      font-size: 0.9rem;
+    }
+  `]
 })
-export class VendorListComponent implements OnInit {
-    private vendorService = inject(VendorService);
-    private router = inject(Router);
-    private notification = inject(NotificationService);
+export class VendorDirectoryComponent {
+    private readonly vendorService = inject(VendorService);
+    private readonly regionService = inject(RegionService);
+    private readonly productService = inject(ProductService);
+    private readonly destroyRef = inject(DestroyRef);
 
-    vendors = signal<Vendor[]>([]);
-    filteredVendors = signal<Vendor[]>([]);
-    isLoading = signal(true);
+    readonly fallbackImage = PRODUCT_IMAGE_FALLBACK;
 
-    searchControl = new FormControl('');
-    regionControl = new FormControl('');
-    categoryControl = new FormControl('');
+    readonly query = signal<DirectoryQuery>({ q: '', regionId: null, category: null, sort: 'rating', page: 1 });
+    readonly vendors = signal<Vendor[]>([]);
+    readonly total = signal(0);
+    readonly pages = signal(0);
+    readonly loading = signal(true);
+    readonly error = signal(false);
+    private readonly reloadTick = signal(0);
 
-    regions = ['Centre', 'Hauts-Bassins', 'Cascades', 'Sahel', 'Est', 'Nord', 'Boucle du Mouhoun'];
+    readonly regions = toSignal(
+        this.regionService.getRegions().pipe(catchError(() => of([] as Region[]))),
+        { initialValue: [] as Region[] }
+    );
 
-    ngOnInit() {
-        this.loadVendors();
-        this.setupFilters();
-    }
+    readonly categories = toSignal(
+        this.productService.getCategories().pipe(
+            map(categories => categories.filter(c => c.isActive)),
+            catchError(() => of([] as Category[]))
+        ),
+        { initialValue: [] as Category[] }
+    );
 
-    loadVendors() {
-        this.isLoading.set(true);
-        this.vendorService.getVendors({ status: 'active' }).subscribe({
-            next: (vendors) => {
-                this.vendors.set(vendors);
-                this.filteredVendors.set(vendors);
-                this.isLoading.set(false);
-            },
-            error: () => this.isLoading.set(false)
-        });
-    }
+    readonly hasFilters = computed(() => {
+        const q = this.query();
+        return !!(q.q || q.regionId || q.category || q.sort !== 'rating');
+    });
 
-    setupFilters() {
+    readonly searchControl = new FormControl('', { nonNullable: true });
+    readonly resetFiltersFn = () => this.resetFilters();
+
+    constructor() {
         this.searchControl.valueChanges
-            .pipe(debounceTime(300), distinctUntilChanged())
-            .subscribe(() => this.applyFilters());
+            .pipe(debounceTime(350), map(value => value.trim()), distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
+            .subscribe(q => this.patch({ q }));
 
-        this.regionControl.valueChanges.subscribe(() => this.applyFilters());
-        this.categoryControl.valueChanges.subscribe(() => this.applyFilters());
+        toObservable(computed(() => ({ query: this.query(), tick: this.reloadTick() })))
+            .pipe(
+                tap(() => {
+                    this.loading.set(true);
+                    this.error.set(false);
+                }),
+                switchMap(({ query }) =>
+                    this.vendorService.getVendors(this.toFilters(query)).pipe(
+                        catchError(() => {
+                            this.error.set(true);
+                            return of(null as Page<Vendor> | null);
+                        })
+                    )
+                ),
+                takeUntilDestroyed(this.destroyRef)
+            )
+            .subscribe(page => {
+                this.loading.set(false);
+                if (!page) return;
+                this.vendors.set(page.items);
+                this.total.set(page.total);
+                this.pages.set(page.pages);
+            });
     }
 
-    applyFilters() {
-        let filtered = [...this.vendors()];
-
-        const search = this.searchControl.value?.toLowerCase();
-        if (search) {
-            filtered = filtered.filter(v =>
-                v.shopName.toLowerCase().includes(search) ||
-                v.description.toLowerCase().includes(search)
-            );
-        }
-
-        const region = this.regionControl.value;
-        if (region) {
-            filtered = filtered.filter(v => v.location.region === region);
-        }
-
-        const category = this.categoryControl.value;
-        if (category) {
-            filtered = filtered.filter(v => v.category === category);
-        }
-
-        this.filteredVendors.set(filtered);
+    /** Modifie un ou plusieurs filtres et revient en première page. */
+    patch(changes: Partial<Omit<DirectoryQuery, 'page'>>): void {
+        this.query.update(q => ({ ...q, ...changes, page: 1 }));
     }
 
-    resetFilters() {
-        this.searchControl.setValue('');
-        this.regionControl.setValue('');
-        this.categoryControl.setValue('');
+    goToPage(page: number): void {
+        if (page < 1 || page > this.pages()) return;
+        this.query.update(q => ({ ...q, page }));
     }
 
-    visitVendor(vendor: Vendor) {
-        this.notification.info(`Boutique de ${vendor.shopName}`);
-        this.router.navigate(['/products'], {
-            queryParams: { vendorId: vendor.id, vendorName: vendor.shopName }
-        });
+    resetFilters(): void {
+        this.searchControl.setValue('', { emitEvent: false });
+        this.query.set({ q: '', regionId: null, category: null, sort: 'rating', page: 1 });
+    }
+
+    reload(): void {
+        this.reloadTick.update(n => n + 1);
+    }
+
+    trackById(_: number, vendor: Vendor): number {
+        return vendor.id;
+    }
+
+    onImageError(event: Event): void {
+        useImageFallback(event);
+    }
+
+    private toFilters(query: DirectoryQuery): VendorFilters {
+        const filters: VendorFilters = { page: query.page, size: PAGE_SIZE, sort: query.sort };
+        if (query.q) filters.q = query.q;
+        if (query.regionId) filters.regionId = query.regionId;
+        if (query.category) filters.category = query.category;
+        return filters;
     }
 }

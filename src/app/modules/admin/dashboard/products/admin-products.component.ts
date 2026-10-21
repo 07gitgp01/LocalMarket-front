@@ -1,31 +1,70 @@
-import { Component } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { catchError, debounceTime, distinctUntilChanged, filter, map, of, switchMap, tap } from 'rxjs';
 import { MatTabsModule } from '@angular/material/tabs';
-import { MatTableModule } from '@angular/material/table';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatCardModule } from '@angular/material/card';
-import { MatChipsModule } from '@angular/material/chips';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatInputModule } from '@angular/material/input';
 import { MatFormFieldModule } from '@angular/material/form-field';
-import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { MatSelectModule } from '@angular/material/select';
+import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
+import { MatDialog } from '@angular/material/dialog';
+
+import { ProductService } from '@core/services/product.service';
+import { StatisticsService } from '@core/services/statistics.service';
+import { NotificationService } from '@core/services/notification.service';
+import { Product, ProductSort } from '@shared/models/product.model';
+import { Category } from '@shared/models/category.model';
+import { Page } from '@shared/models/common.model';
+import { ProductCounts } from '@shared/models/stats.model';
+import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
+import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
+import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
+import { ConfirmDialogComponent, ConfirmDialogData } from '@shared/components/confirm-dialog/confirm-dialog.component';
+
+interface ProductQuery {
+   page: number;
+   size: number;
+   q: string;
+   category: string;
+   vendorId: number | null;
+   sort: ProductSort;
+   reload: number;
+}
+
+type LoadState = { kind: 'loading' } | { kind: 'error' } | { kind: 'loaded'; page: Page<Product> };
+
+const SORT_OPTIONS: { value: ProductSort; label: string }[] = [
+   { value: 'newest', label: 'Plus récents' },
+   { value: 'name', label: 'Nom' },
+   { value: 'price_asc', label: 'Prix croissant' },
+   { value: 'price_desc', label: 'Prix décroissant' },
+   { value: 'popularity', label: 'Popularité' },
+   { value: 'rating', label: 'Note' }
+];
 
 @Component({
    selector: 'app-admin-products',
    standalone: true,
    imports: [
       CommonModule,
+      RouterLink,
       MatTabsModule,
-      MatTableModule,
       MatButtonModule,
       MatIconModule,
-      MatCardModule,
-      MatChipsModule,
       MatMenuModule,
       MatInputModule,
       MatFormFieldModule,
-      ReactiveFormsModule
+      MatSelectModule,
+      MatPaginatorModule,
+      ReactiveFormsModule,
+      LoadingSpinnerComponent,
+      EmptyStateComponent,
+      ErrorStateComponent
    ],
    template: `
     <div class="products-container">
@@ -34,188 +73,176 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
           <h1>Gestion des produits</h1>
           <p>Modération et catalogue des produits</p>
         </div>
-        <button mat-flat-button color="primary">
-          <mat-icon>add</mat-icon>
-          Ajouter un produit
+        <button mat-stroked-button (click)="refresh()">
+          <mat-icon>refresh</mat-icon>
+          Actualiser
         </button>
       </div>
 
       <!-- Stats Cards -->
-      <div class="stats-grid">
-        <div class="stat-card">
-          <div class="stat-icon blue">
-            <mat-icon>inventory</mat-icon>
+      @if (counts(); as c) {
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-icon blue"><mat-icon>inventory</mat-icon></div>
+            <div class="stat-info">
+              <span class="stat-value">{{ c.active | number }} / {{ c.total | number }}</span>
+              <span class="stat-label">Produits actifs</span>
+            </div>
           </div>
-          <div class="stat-info">
-            <span class="stat-value">1,245</span>
-            <span class="stat-label">Produits actifs</span>
+          <div class="stat-card">
+            <div class="stat-icon purple"><mat-icon>star</mat-icon></div>
+            <div class="stat-info">
+              <span class="stat-value">{{ c.featured | number }}</span>
+              <span class="stat-label">Mis en avant</span>
+            </div>
           </div>
-        </div>
-
-        <div class="stat-card">
-          <div class="stat-icon orange">
-            <mat-icon>pending</mat-icon>
+          <div class="stat-card">
+            <div class="stat-icon orange"><mat-icon>trending_down</mat-icon></div>
+            <div class="stat-info">
+              <span class="stat-value">{{ c.lowStock | number }}</span>
+              <span class="stat-label">Stock faible</span>
+            </div>
           </div>
-          <div class="stat-info">
-            <span class="stat-value">23</span>
-            <span class="stat-label">En attente</span>
-          </div>
-        </div>
-
-        <div class="stat-card">
-          <div class="stat-icon purple">
-            <mat-icon>category</mat-icon>
-          </div>
-          <div class="stat-info">
-            <span class="stat-value">45</span>
-            <span class="stat-label">Catégories</span>
-          </div>
-        </div>
-
-        <div class="stat-card">
-          <div class="stat-icon red">
-            <mat-icon>report</mat-icon>
-          </div>
-          <div class="stat-info">
-            <span class="stat-value">7</span>
-            <span class="stat-label">Signalements</span>
+          <div class="stat-card">
+            <div class="stat-icon red"><mat-icon>remove_shopping_cart</mat-icon></div>
+            <div class="stat-info">
+              <span class="stat-value">{{ c.outOfStock | number }}</span>
+              <span class="stat-label">En rupture</span>
+            </div>
           </div>
         </div>
-      </div>
+      }
 
       <!-- Tabs -->
       <div class="tabs-container">
-        <mat-tab-group class="products-tabs">
-          
-          <!-- Pending Products -->
-          <mat-tab>
-            <ng-template mat-tab-label>
-              <span>À valider</span>
-              <span class="tab-badge">23</span>
-            </ng-template>
-            
-            <div class="tab-content">
-              <div class="pending-products">
-                <div class="product-card pending" *ngFor="let product of pendingProducts">
-                  <div class="product-image">
-                    <img [src]="product.image" [alt]="product.name">
-                    <span class="product-status pending">En attente</span>
-                  </div>
-                  
-                  <div class="product-info">
-                    <div class="product-header">
-                      <h3>{{ product.name }}</h3>
-                      <span class="product-price">{{ product.price }} FCFA</span>
-                    </div>
-                    
-                    <div class="product-meta">
-                      <div class="meta-item">
-                        <mat-icon>store</mat-icon>
-                        <span>{{ product.vendor }}</span>
-                      </div>
-                      <div class="meta-item">
-                        <mat-icon>category</mat-icon>
-                        <span>{{ product.category }}</span>
-                      </div>
-                      <div class="meta-item">
-                        <mat-icon>schedule</mat-icon>
-                        <span>{{ product.submittedAt }}</span>
-                      </div>
-                    </div>
-                    
-                    <p class="product-description">{{ product.description }}</p>
-                    
-                    <div class="product-tags">
-                      <mat-chip *ngFor="let tag of product.tags">{{ tag }}</mat-chip>
-                    </div>
-                  </div>
-                  
-                  <div class="product-actions">
-                    <button mat-flat-button color="primary">
-                      <mat-icon>check_circle</mat-icon>
-                      Approuver
-                    </button>
-                    <button mat-stroked-button color="warn">
-                      <mat-icon>cancel</mat-icon>
-                      Rejeter
-                    </button>
-                    <button mat-icon-button [matMenuTriggerFor]="menu">
-                      <mat-icon>more_vert</mat-icon>
-                    </button>
-                    <mat-menu #menu="matMenu">
-                      <button mat-menu-item>
-                        <mat-icon>visibility</mat-icon>
-                        <span>Voir les détails</span>
-                      </button>
-                      <button mat-menu-item>
-                        <mat-icon>edit</mat-icon>
-                        <span>Modifier</span>
-                      </button>
-                    </mat-menu>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </mat-tab>
+        <mat-tab-group class="products-tabs" [(selectedIndex)]="tabIndex">
 
-          <!-- All Products -->
+          <!-- Catalogue -->
           <mat-tab>
             <ng-template mat-tab-label>
               <span>Catalogue global</span>
-              <span class="tab-badge">1,245</span>
+              <span class="tab-badge">{{ total() | number }}</span>
             </ng-template>
-            
+
             <div class="tab-content">
               <div class="table-header">
                 <div class="search-bar">
                   <mat-icon>search</mat-icon>
-                  <input 
-                    type="text" 
-                    [formControl]="searchControl" 
+                  <input
+                    type="text"
+                    [formControl]="searchControl"
                     placeholder="Rechercher un produit..."
+                    aria-label="Rechercher un produit"
                   >
                 </div>
                 <div class="filter-actions">
-                  <button mat-stroked-button>
-                    <mat-icon>filter_list</mat-icon>
-                    Filtres
-                  </button>
-                  <button mat-stroked-button>
-                    <mat-icon>file_download</mat-icon>
-                    Exporter
-                  </button>
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Catégorie</mat-label>
+                    <mat-select [value]="query().category" (selectionChange)="setCategory($event.value)">
+                      <mat-option value="">Toutes</mat-option>
+                      @for (cat of categories(); track cat.id) {
+                        <mat-option [value]="cat.slug">{{ cat.name }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Trier par</mat-label>
+                    <mat-select [value]="query().sort" (selectionChange)="setSort($event.value)">
+                      @for (opt of sortOptions; track opt.value) {
+                        <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
                 </div>
               </div>
 
-              <div class="products-grid">
-                <div class="product-card-small" *ngFor="let product of allProducts">
-                  <img [src]="product.image" [alt]="product.name">
-                  <div class="card-content">
-                    <h4>{{ product.name }}</h4>
-                    <p class="vendor">{{ product.vendor }}</p>
-                    <div class="card-footer">
-                      <span class="price">{{ product.price }} FCFA</span>
-                      <button mat-icon-button [matMenuTriggerFor]="productMenu">
-                        <mat-icon>more_vert</mat-icon>
-                      </button>
-                      <mat-menu #productMenu="matMenu">
-                        <button mat-menu-item>
-                          <mat-icon>edit</mat-icon>
-                          <span>Modifier</span>
-                        </button>
-                        <button mat-menu-item>
-                          <mat-icon>visibility_off</mat-icon>
-                          <span>Masquer</span>
-                        </button>
-                        <button mat-menu-item class="danger">
-                          <mat-icon color="warn">delete</mat-icon>
-                          <span>Supprimer</span>
-                        </button>
-                      </mat-menu>
-                    </div>
-                  </div>
+              @if (query().vendorId) {
+                <div class="active-filter">
+                  <span>Boutique n° {{ query().vendorId }}</span>
+                  <button mat-icon-button (click)="clearVendor()" aria-label="Retirer le filtre boutique">
+                    <mat-icon>close</mat-icon>
+                  </button>
                 </div>
-              </div>
+              }
+
+              @switch (state().kind) {
+                @case ('loading') {
+                  <app-loading-spinner message="Chargement des produits..."></app-loading-spinner>
+                }
+                @case ('error') {
+                  <app-error-state message="Impossible de charger les produits." (retry)="refresh()"></app-error-state>
+                }
+                @default {
+                  @if (products().length === 0) {
+                    <app-empty-state [compact]="true" icon="inventory_2" title="Aucun produit"
+                      description="Aucun produit ne correspond à ces critères."></app-empty-state>
+                  } @else {
+                    <div class="products-grid">
+                      @for (product of products(); track product.id) {
+                        <div class="product-card-small" [class.inactive]="!product.isActive">
+                          <div class="image-wrapper">
+                            @if (product.images[0]) {
+                              <img [src]="product.images[0]" [alt]="product.name" loading="lazy">
+                            } @else {
+                              <div class="no-image" aria-hidden="true"><mat-icon>image</mat-icon></div>
+                            }
+                            <div class="card-flags">
+                              @if (product.featured) {
+                                <span class="flag featured"><mat-icon>star</mat-icon> En avant</span>
+                              }
+                              @if (!product.isActive) {
+                                <span class="flag hidden-flag">Masqué</span>
+                              }
+                              @if (!product.inStock) {
+                                <span class="flag out">Rupture</span>
+                              }
+                            </div>
+                          </div>
+                          <div class="card-content">
+                            <h4><a [routerLink]="['/products', product.id]">{{ product.name }}</a></h4>
+                            <p class="vendor">
+                              @if (product.vendor; as v) {
+                                <button type="button" class="link-btn" (click)="filterByVendor(v.id)"
+                                  [attr.aria-label]="'Filtrer sur la boutique ' + v.shopName">{{ v.shopName }}</button>
+                              }
+                              · {{ product.category }} · stock {{ product.stock | number }}
+                            </p>
+                            <div class="card-footer">
+                              <span class="price">{{ product.price | number:'1.0-0' }} FCFA</span>
+                              <button mat-icon-button [matMenuTriggerFor]="productMenu" [disabled]="busyId() === product.id"
+                                [attr.aria-label]="'Actions pour ' + product.name">
+                                <mat-icon>more_vert</mat-icon>
+                              </button>
+                              <mat-menu #productMenu="matMenu">
+                                <button mat-menu-item (click)="toggleFeatured(product)">
+                                  <mat-icon>{{ product.featured ? 'star_border' : 'star' }}</mat-icon>
+                                  <span>{{ product.featured ? 'Retirer de la mise en avant' : 'Mettre en avant' }}</span>
+                                </button>
+                                <button mat-menu-item (click)="toggleActive(product)">
+                                  <mat-icon>{{ product.isActive ? 'visibility_off' : 'visibility' }}</mat-icon>
+                                  <span>{{ product.isActive ? 'Masquer' : 'Réactiver' }}</span>
+                                </button>
+                                <button mat-menu-item class="danger" (click)="deleteProduct(product)">
+                                  <mat-icon color="warn">delete</mat-icon>
+                                  <span>Supprimer</span>
+                                </button>
+                              </mat-menu>
+                            </div>
+                          </div>
+                        </div>
+                      }
+                    </div>
+                    <mat-paginator
+                      [length]="total()"
+                      [pageIndex]="query().page - 1"
+                      [pageSize]="query().size"
+                      [pageSizeOptions]="[12, 24, 48, 96]"
+                      (page)="onPage($event)"
+                      aria-label="Pagination des produits">
+                    </mat-paginator>
+                  }
+                }
+              }
             </div>
           </mat-tab>
 
@@ -223,78 +250,29 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
           <mat-tab>
             <ng-template mat-tab-label>
               <span>Catégories</span>
-              <span class="tab-badge">45</span>
+              <span class="tab-badge">{{ categories().length }}</span>
             </ng-template>
-            
-            <div class="tab-content">
-              <div class="categories-header">
-                <button mat-flat-button color="primary">
-                  <mat-icon>add</mat-icon>
-                  Nouvelle catégorie
-                </button>
-              </div>
 
-              <div class="categories-grid">
-                <div class="category-card" *ngFor="let category of categories">
-                  <div class="category-icon" [style.background]="category.color">
-                    <mat-icon>{{ category.icon }}</mat-icon>
-                  </div>
-                  <div class="category-info">
-                    <h4>{{ category.name }}</h4>
-                    <p>{{ category.productCount }} produits</p>
-                  </div>
-                  <button mat-icon-button [matMenuTriggerFor]="catMenu">
-                    <mat-icon>more_vert</mat-icon>
-                  </button>
-                  <mat-menu #catMenu="matMenu">
-                    <button mat-menu-item>
-                      <mat-icon>edit</mat-icon>
-                      <span>Modifier</span>
-                    </button>
-                    <button mat-menu-item class="danger">
-                      <mat-icon color="warn">delete</mat-icon>
-                      <span>Supprimer</span>
-                    </button>
-                  </mat-menu>
-                </div>
-              </div>
-            </div>
-          </mat-tab>
-
-          <!-- Reports -->
-          <mat-tab>
-            <ng-template mat-tab-label>
-              <span>Signalements</span>
-              <span class="tab-badge danger">7</span>
-            </ng-template>
-            
             <div class="tab-content">
-              <div class="reports-list">
-                <div class="report-card" *ngFor="let report of reports">
-                  <div class="report-header">
-                    <div class="report-icon">
-                      <mat-icon>report</mat-icon>
-                    </div>
-                    <div class="report-info">
-                      <h4>{{ report.productName }}</h4>
-                      <p>Signalé par {{ report.reportedBy }}</p>
-                      <span class="report-time">{{ report.time }}</span>
-                    </div>
-                    <span class="report-badge">{{ report.reason }}</span>
-                  </div>
-                  <p class="report-description">{{ report.description }}</p>
-                  <div class="report-actions">
-                    <button mat-flat-button color="primary">
-                      <mat-icon>check</mat-icon>
-                      Résolu
+              @if (categories().length === 0) {
+                <app-empty-state [compact]="true" icon="category" title="Aucune catégorie"></app-empty-state>
+              } @else {
+                <div class="categories-grid">
+                  @for (category of categories(); track category.id) {
+                    <button type="button" class="category-card" (click)="showCategory(category)"
+                      [attr.aria-label]="'Voir les produits de la catégorie ' + category.name">
+                      <div class="category-icon">
+                        <mat-icon>{{ category.icon || 'category' }}</mat-icon>
+                      </div>
+                      <div class="category-info">
+                        <h4>{{ category.name }}</h4>
+                        <p>{{ category.productCount | number }} produit(s){{ category.isActive ? '' : ' · inactive' }}</p>
+                      </div>
+                      <mat-icon class="chevron">chevron_right</mat-icon>
                     </button>
-                    <button mat-stroked-button color="warn">
-                      <mat-icon>delete</mat-icon>
-                      Supprimer le produit
-                    </button>
-                  </div>
+                  }
                 </div>
-              </div>
+              }
             </div>
           </mat-tab>
 
@@ -427,128 +405,9 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
       font-weight: 700;
     }
 
-    .tab-badge.danger {
-      background: #fee2e2;
-      color: #ef4444;
-    }
 
     .tab-content {
       padding: 1.5rem;
-    }
-
-    /* Pending Products */
-    .pending-products {
-      display: flex;
-      flex-direction: column;
-      gap: 1.5rem;
-    }
-
-    .product-card {
-      display: flex;
-      gap: 1.5rem;
-      padding: 1.5rem;
-      background: #f9fafb;
-      border-radius: 12px;
-      border: 2px solid #e5e7eb;
-      transition: all 0.3s ease;
-    }
-
-    .product-card:hover {
-      border-color: #10b981;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-    }
-
-    .product-image {
-      position: relative;
-      width: 120px;
-      height: 120px;
-      flex-shrink: 0;
-      border-radius: 8px;
-      overflow: hidden;
-      background: #e5e7eb;
-    }
-
-    .product-image img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
-
-    .product-status {
-      position: absolute;
-      top: 0.5rem;
-      right: 0.5rem;
-      padding: 0.25rem 0.5rem;
-      background: #f59e0b;
-      color: white;
-      font-size: 0.75rem;
-      font-weight: 600;
-      border-radius: 4px;
-    }
-
-    .product-info {
-      flex: 1;
-    }
-
-    .product-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      margin-bottom: 0.75rem;
-    }
-
-    .product-header h3 {
-      font-size: 1.1rem;
-      font-weight: 700;
-      color: #1f2937;
-      margin: 0;
-    }
-
-    .product-price {
-      font-size: 1.25rem;
-      font-weight: 800;
-      color: #10b981;
-      white-space: nowrap;
-    }
-
-    .product-meta {
-      display: flex;
-      gap: 1.5rem;
-      margin-bottom: 0.75rem;
-    }
-
-    .meta-item {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      font-size: 0.85rem;
-      color: #6b7280;
-    }
-
-    .meta-item mat-icon {
-      font-size: 16px;
-      width: 16px;
-      height: 16px;
-    }
-
-    .product-description {
-      font-size: 0.9rem;
-      color: #374151;
-      margin: 0 0 0.75rem 0;
-      line-height: 1.5;
-    }
-
-    .product-tags {
-      display: flex;
-      gap: 0.5rem;
-      flex-wrap: wrap;
-    }
-
-    .product-actions {
-      display: flex;
-      flex-direction: column;
-      gap: 0.75rem;
-      justify-content: center;
     }
 
     /* Table Header */
@@ -713,132 +572,243 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
       margin: 0;
     }
 
-    /* Reports */
-    .reports-list {
-      display: flex;
-      flex-direction: column;
-      gap: 1.5rem;
-    }
-
-    .report-card {
-      padding: 1.5rem;
-      background: #fef2f2;
-      border: 2px solid #fecaca;
-      border-radius: 12px;
-    }
-
-    .report-header {
-      display: flex;
-      align-items: flex-start;
-      gap: 1rem;
-      margin-bottom: 1rem;
-    }
-
-    .report-icon {
-      width: 40px;
-      height: 40px;
-      border-radius: 8px;
-      background: #fee2e2;
-      color: #ef4444;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .report-info {
-      flex: 1;
-    }
-
-    .report-info h4 {
-      font-size: 1rem;
-      font-weight: 600;
-      color: #1f2937;
-      margin: 0 0 0.25rem 0;
-    }
-
-    .report-info p {
-      font-size: 0.85rem;
-      color: #6b7280;
-      margin: 0 0 0.25rem 0;
-    }
-
-    .report-time {
-      font-size: 0.75rem;
-      color: #9ca3af;
-    }
-
-    .report-badge {
-      padding: 0.5rem 0.75rem;
-      background: #ef4444;
-      color: white;
-      border-radius: 8px;
-      font-size: 0.85rem;
-      font-weight: 600;
-    }
-
-    .report-description {
-      font-size: 0.9rem;
-      color: #374151;
-      margin: 0 0 1rem 0;
-    }
-
-    .report-actions {
-      display: flex;
-      gap: 0.75rem;
-    }
-
     .danger {
       color: #ef4444 !important;
     }
-  `]
+  
+    .filter-actions mat-form-field { width: 180px; }
+
+    .active-filter {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      padding-left: 0.75rem;
+      margin-bottom: 1rem;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: var(--primary-strong);
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .image-wrapper { position: relative; }
+
+    .no-image {
+      height: 180px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--surface-muted);
+      color: var(--text-muted);
+    }
+
+    .card-flags {
+      position: absolute;
+      top: 0.5rem;
+      left: 0.5rem;
+      display: flex;
+      gap: 0.25rem;
+      flex-wrap: wrap;
+    }
+
+    .flag {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.125rem;
+      padding: 0.125rem 0.5rem;
+      border-radius: 4px;
+      font-size: 0.7rem;
+      font-weight: 700;
+    }
+
+    .flag mat-icon { font-size: 14px; width: 14px; height: 14px; }
+    .flag.featured { background: var(--gold-soft); color: var(--gold); }
+    .flag.hidden-flag { background: var(--surface-sunken); color: var(--text-secondary); }
+    .flag.out { background: var(--danger-soft); color: var(--danger); }
+
+    .product-card-small.inactive img { opacity: 0.5; }
+
+    .card-content h4 a { color: inherit; text-decoration: none; }
+    .card-content h4 a:hover { text-decoration: underline; }
+
+    .link-btn {
+      background: none;
+      border: none;
+      padding: 0;
+      font: inherit;
+      color: var(--primary);
+      cursor: pointer;
+    }
+    .link-btn:hover { text-decoration: underline; }
+
+    button.category-card {
+      width: 100%;
+      text-align: left;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .category-card .category-icon { background: linear-gradient(135deg, #10b981, #059669); }
+    .category-card .chevron { color: var(--text-muted); }
+`]
 })
 export class AdminProductsComponent {
-   searchControl = new FormControl('');
+   private readonly productService = inject(ProductService);
+   private readonly statisticsService = inject(StatisticsService);
+   private readonly notifications = inject(NotificationService);
+   private readonly dialog = inject(MatDialog);
+   private readonly route = inject(ActivatedRoute);
+   private readonly destroyRef = inject(DestroyRef);
 
-   pendingProducts = [
-      {
-         name: 'Miel Pur Koudougou',
-         vendor: 'Bio Farm',
-         category: 'Miel & Produits de la Ruche',
-         price: '3,500',
-         description: 'Miel pur récolté traditionnellement dans les ruches de Koudougou. 100% naturel sans additifs.',
-         submittedAt: 'Il y a 2h',
-         image: 'https://images.unsplash.com/photo-1587049352846-4a222e784084?w=300&h=300&fit=crop',
-         tags: ['Bio', 'Local', 'Naturel']
-      },
-      {
-         name: 'Faso Dan Fani Traditionnel',
-         vendor: 'Tissage Faso',
-         category: 'Artisanat',
-         price: '15,000',
-         description: 'Tissu traditionnel burkinabé tissé à la main avec des motifs authentiques.',
-         submittedAt: 'Il y a 5h',
-         image: 'https://images.unsplash.com/photo-1610701596007-11502861dcfa?w=300&h=300&fit=crop',
-         tags: ['Artisanat', 'Traditionnel']
-      }
-   ];
+   readonly sortOptions = SORT_OPTIONS;
+   readonly searchControl = new FormControl('', { nonNullable: true });
+   tabIndex = 0;
 
-   allProducts = [
-      { name: 'Mil Local', vendor: 'Céréales du Faso', price: '500', image: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?w=300&h=300&fit=crop' },
-      { name: 'Sorgho Rouge', vendor: 'Céréales du Faso', price: '450', image: 'https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?w=300&h=300&fit=crop' },
-      { name: 'Karité Pur', vendor: 'Beauté Naturelle', price: '2,500', image: 'https://images.unsplash.com/photo-1608571423902-eed4a5ad8108?w=300&h=300&fit=crop' },
-      { name: 'Mangue Séchée', vendor: 'Fruits du Sahel', price: '1,200', image: 'https://images.unsplash.com/photo-1553279768-865429fa0078?w=300&h=300&fit=crop' }
-   ];
+   readonly query = signal<ProductQuery>({
+      page: 1,
+      size: 24,
+      q: '',
+      category: '',
+      vendorId: this.initialVendorId(),
+      sort: 'newest',
+      reload: 0
+   });
+   readonly state = signal<LoadState>({ kind: 'loading' });
+   readonly counts = signal<ProductCounts | null>(null);
+   readonly busyId = signal<number | null>(null);
 
-   categories = [
-      { name: 'Céréales & Grains', productCount: 245, icon: 'grass', color: 'linear-gradient(135deg, #10b981, #059669)' },
-      { name: 'Fruits & Légumes', productCount: 189, icon: 'eco', color: 'linear-gradient(135deg, #f59e0b, #d97706)' },
-      { name: 'Artisanat', productCount: 156, icon: 'palette', color: 'linear-gradient(135deg, #8b5cf6, #7c3aed)' },
-      { name: 'Miel & Produits', productCount: 78, icon: 'hive', color: 'linear-gradient(135deg, #f59e0b, #d97706)' }
-   ];
+   readonly categories = toSignal(
+      this.productService.getCategories().pipe(catchError(() => of<Category[]>([]))),
+      { initialValue: [] as Category[] }
+   );
 
-   reports = [
-      {
-         productName: 'Produit suspect',
-         reportedBy: 'Jean Dupont',
-         reason: 'Contrefaçon',
-         description: 'Ce produit semble être une contrefaçon d\'une marque connue.',
-         time: 'Il y a 1h'
-      }
-   ];
+   readonly products = computed(() => {
+      const s = this.state();
+      return s.kind === 'loaded' ? s.page.items : [];
+   });
+   readonly total = computed(() => {
+      const s = this.state();
+      return s.kind === 'loaded' ? s.page.total : 0;
+   });
+
+   constructor() {
+      toObservable(this.query).pipe(
+         tap(() => this.state.set({ kind: 'loading' })),
+         switchMap(q => this.productService.getAdminProducts({
+            page: q.page,
+            size: q.size,
+            q: q.q || undefined,
+            category: q.category || undefined,
+            vendorId: q.vendorId ?? undefined,
+            sort: q.sort
+         }).pipe(
+            map((page): LoadState => ({ kind: 'loaded', page })),
+            catchError(() => of<LoadState>({ kind: 'error' }))
+         )),
+         takeUntilDestroyed(this.destroyRef)
+      ).subscribe(state => this.state.set(state));
+
+      this.searchControl.valueChanges.pipe(
+         debounceTime(350),
+         map(value => value.trim()),
+         distinctUntilChanged(),
+         takeUntilDestroyed(this.destroyRef)
+      ).subscribe(q => this.query.update(current => ({ ...current, q, page: 1 })));
+
+      this.loadCounts();
+   }
+
+   setCategory(category: string): void {
+      this.query.update(current => ({ ...current, category, page: 1 }));
+   }
+
+   setSort(sort: ProductSort): void {
+      this.query.update(current => ({ ...current, sort, page: 1 }));
+   }
+
+   filterByVendor(vendorId: number): void {
+      this.query.update(current => ({ ...current, vendorId, page: 1 }));
+   }
+
+   clearVendor(): void {
+      this.query.update(current => ({ ...current, vendorId: null, page: 1 }));
+   }
+
+   showCategory(category: Category): void {
+      this.tabIndex = 0;
+      this.setCategory(category.slug);
+   }
+
+   onPage(event: PageEvent): void {
+      this.query.update(current => ({ ...current, page: event.pageIndex + 1, size: event.pageSize }));
+   }
+
+   refresh(): void {
+      this.query.update(current => ({ ...current, reload: current.reload + 1 }));
+      this.loadCounts();
+   }
+
+   toggleFeatured(product: Product): void {
+      const featured = !product.featured;
+      this.update(product, { featured }, featured ? `« ${product.name} » mis en avant` : `« ${product.name} » retiré de la mise en avant`);
+   }
+
+   toggleActive(product: Product): void {
+      const isActive = !product.isActive;
+      this.update(product, { isActive }, isActive ? `« ${product.name} » réactivé` : `« ${product.name} » masqué`);
+   }
+
+   deleteProduct(product: Product): void {
+      const data: ConfirmDialogData = {
+         title: 'Supprimer ce produit ?',
+         message: `« ${product.name} » sera définitivement retiré du catalogue.`,
+         confirmText: 'Supprimer',
+         confirmColor: 'warn',
+         icon: 'delete_forever'
+      };
+      this.dialog.open<ConfirmDialogComponent, ConfirmDialogData, boolean>(ConfirmDialogComponent, { data, width: '440px' })
+         .afterClosed()
+         .pipe(
+            filter(Boolean),
+            tap(() => this.busyId.set(product.id)),
+            switchMap(() => this.productService.deleteProduct(product.id)),
+            takeUntilDestroyed(this.destroyRef)
+         )
+         .subscribe({
+            next: () => {
+               this.busyId.set(null);
+               this.notifications.success('Produit supprimé');
+               this.refresh();
+            },
+            error: () => this.busyId.set(null)
+         });
+   }
+
+   private update(product: Product, changes: { featured?: boolean; isActive?: boolean }, message: string): void {
+      this.busyId.set(product.id);
+      this.productService.updateProduct(product.id, changes)
+         .pipe(takeUntilDestroyed(this.destroyRef))
+         .subscribe({
+            next: updated => {
+               this.busyId.set(null);
+               this.state.update(state => state.kind === 'loaded'
+                  ? { kind: 'loaded', page: { ...state.page, items: state.page.items.map(p => (p.id === updated.id ? updated : p)) } }
+                  : state);
+               this.notifications.success(message);
+               this.loadCounts();
+            },
+            error: () => this.busyId.set(null)
+         });
+   }
+
+   private loadCounts(): void {
+      this.statisticsService.getAdminStats()
+         .pipe(map(stats => stats.products), catchError(() => of(null)), takeUntilDestroyed(this.destroyRef))
+         .subscribe(counts => this.counts.set(counts));
+   }
+
+   private initialVendorId(): number | null {
+      const value = Number(this.route.snapshot.queryParamMap.get('vendorId'));
+      return Number.isInteger(value) && value > 0 ? value : null;
+   }
 }

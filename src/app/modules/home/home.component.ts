@@ -1,14 +1,23 @@
-import { Component, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatCardModule } from '@angular/material/card';
-import { MatChipsModule } from '@angular/material/chips';
+import { map } from 'rxjs';
 
 import { ProductCardComponent } from '@shared/components/product-card/product-card.component';
+import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
+import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
+import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 import { ProductService } from '@core/services/product.service';
+import { StatisticsService } from '@core/services/statistics.service';
 import { Product } from '@shared/models/product.model';
+import { Category } from '@shared/models/category.model';
+import { PublicStats } from '@shared/models/stats.model';
+
+/** Teintes de fond des pastilles de catégories (variables du thème). */
+const CATEGORY_TONES = ['tone-primary', 'tone-accent', 'tone-gold', 'tone-strong'];
 
 @Component({
   selector: 'app-home',
@@ -18,23 +27,23 @@ import { Product } from '@shared/models/product.model';
     RouterLink,
     MatButtonModule,
     MatIconModule,
-    MatCardModule,
-    MatChipsModule,
-    ProductCardComponent
+    ProductCardComponent,
+    LoadingSpinnerComponent,
+    EmptyStateComponent,
+    ErrorStateComponent
   ],
-  schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
     <!-- Hero Section -->
     <section class="hero-section">
       <div class="hero-background"></div>
       <div class="hero-content">
         <div class="hero-text">
-          <span class="hero-badge">🇧🇫 100% Burkinabé</span>
+          <span class="hero-badge">🇧🇫 100% Burkinabè</span>
           <h1 class="hero-title">
             Découvrez les <span class="highlight">Trésors</span> du Burkina Faso
           </h1>
           <p class="hero-description">
-            Connectez-vous directement aux producteurs locaux et soutenez l'économie burkinabé.
+            Connectez-vous directement aux producteurs locaux et soutenez l'économie burkinabè.
             Des produits authentiques, frais et de qualité.
           </p>
           <div class="hero-actions">
@@ -42,60 +51,60 @@ import { Product } from '@shared/models/product.model';
               <mat-icon>shopping_bag</mat-icon>
               <span>Explorer les produits</span>
             </a>
-            <a routerLink="/vendors" mat-stroked-button class="hero-btn-secondary">
+            <a routerLink="/auth/register" [queryParams]="{ role: 'vendor' }" mat-stroked-button class="hero-btn-secondary">
               <mat-icon>store</mat-icon>
               <span>Devenir vendeur</span>
             </a>
           </div>
-          <div class="hero-stats">
+          <div class="hero-stats" *ngIf="stats() as s" aria-label="LocalMarket en chiffres">
             <div class="stat-item">
-              <div class="stat-number">500+</div>
+              <div class="stat-number">{{ s.products | number:'1.0-0' }}</div>
               <div class="stat-label">Produits</div>
             </div>
             <div class="stat-item">
-              <div class="stat-number">100+</div>
+              <div class="stat-number">{{ s.vendors | number:'1.0-0' }}</div>
               <div class="stat-label">Vendeurs</div>
             </div>
             <div class="stat-item">
-              <div class="stat-number">13</div>
+              <div class="stat-number">{{ s.regions | number:'1.0-0' }}</div>
               <div class="stat-label">Régions</div>
             </div>
           </div>
         </div>
-        <div class="hero-image">
+        <div class="hero-image" aria-hidden="true">
           <div class="floating-card card-1">
             <mat-icon>shopping_basket</mat-icon>
             <span>Produits Frais</span>
           </div>
           <div class="floating-card card-2">
             <mat-icon>verified</mat-icon>
-            <span>Qualité Garantie</span>
+            <span>Vendeurs vérifiés</span>
           </div>
           <div class="floating-card card-3">
             <mat-icon>local_shipping</mat-icon>
-            <span>Livraison Rapide</span>
+            <span>Livraison locale</span>
           </div>
         </div>
       </div>
     </section>
 
     <!-- Categories Section -->
-    <section class="categories-section">
+    <section class="categories-section" *ngIf="categories().length">
       <div class="section-container">
         <div class="section-header">
-          <h2 class="section-title">Catégories Populaires</h2>
+          <h2 class="section-title">Catégories populaires</h2>
           <p class="section-subtitle">Explorez nos produits par catégorie</p>
         </div>
         <div class="categories-grid">
-          <a *ngFor="let category of categories" 
-             [routerLink]="['/products']" 
-             [queryParams]="{category: category.name}"
+          <a *ngFor="let category of categories(); let i = index"
+             [routerLink]="['/products']"
+             [queryParams]="{ category: category.slug }"
              class="category-card">
-            <div class="category-icon" [style.background]="category.color">
-              <mat-icon>{{ category.icon }}</mat-icon>
+            <div class="category-icon" [ngClass]="toneOf(i)" aria-hidden="true">
+              <i class="pi" [ngClass]="category.icon || 'pi-tag'"></i>
             </div>
             <h3 class="category-name">{{ category.name }}</h3>
-            <p class="category-count">{{ category.count }} produits</p>
+            <p class="category-count">{{ category.productCount }} produit{{ category.productCount > 1 ? 's' : '' }}</p>
           </a>
         </div>
       </div>
@@ -105,13 +114,32 @@ import { Product } from '@shared/models/product.model';
     <section class="featured-section">
       <div class="section-container">
         <div class="section-header">
-          <h2 class="section-title">Produits Vedettes</h2>
-          <p class="section-subtitle">Nos meilleures ventes du moment</p>
+          <h2 class="section-title">Produits vedettes</h2>
+          <p class="section-subtitle">La sélection de nos producteurs du moment</p>
         </div>
-        <div class="products-carousel">
+
+        <app-loading-spinner *ngIf="featuredLoading()" message="Chargement des produits..."></app-loading-spinner>
+
+        <app-error-state
+          *ngIf="featuredError() && !featuredLoading()"
+          message="Impossible de charger les produits vedettes."
+          (retry)="loadFeaturedProducts()">
+        </app-error-state>
+
+        <app-empty-state
+          *ngIf="!featuredLoading() && !featuredError() && featuredProducts().length === 0"
+          icon="inventory_2"
+          title="Aucun produit vedette pour le moment"
+          description="Parcourez tout le catalogue pour découvrir nos producteurs."
+          actionLabel="Voir le catalogue"
+          actionRoute="/products"
+          [compact]="true">
+        </app-empty-state>
+
+        <div class="products-carousel" *ngIf="!featuredLoading() && featuredProducts().length">
           <div class="products-grid">
-            <app-product-card 
-              *ngFor="let product of featuredProducts" 
+            <app-product-card
+              *ngFor="let product of featuredProducts(); trackBy: trackById"
               [product]="product"
               class="product-item">
             </app-product-card>
@@ -135,8 +163,8 @@ import { Product } from '@shared/models/product.model';
         </div>
         <div class="steps-grid">
           <div class="step-card">
-            <div class="step-number">1</div>
-            <div class="step-icon">
+            <div class="step-number" aria-hidden="true">1</div>
+            <div class="step-icon" aria-hidden="true">
               <mat-icon>search</mat-icon>
             </div>
             <h3 class="step-title">Parcourez</h3>
@@ -145,49 +173,43 @@ import { Product } from '@shared/models/product.model';
             </p>
           </div>
           <div class="step-card">
-            <div class="step-number">2</div>
-            <div class="step-icon">
+            <div class="step-number" aria-hidden="true">2</div>
+            <div class="step-icon" aria-hidden="true">
               <mat-icon>shopping_cart</mat-icon>
             </div>
             <h3 class="step-title">Commandez</h3>
             <p class="step-description">
-              Ajoutez vos produits préférés au panier et validez
+              Ajoutez vos produits préférés au panier et payez par Mobile Money ou à la livraison
             </p>
           </div>
           <div class="step-card">
-            <div class="step-number">3</div>
-            <div class="step-icon">
+            <div class="step-number" aria-hidden="true">3</div>
+            <div class="step-icon" aria-hidden="true">
               <mat-icon>local_shipping</mat-icon>
             </div>
             <h3 class="step-title">Recevez</h3>
             <p class="step-description">
-              Recevez vos produits frais directement chez vous
+              Suivez votre commande jusqu'à sa livraison chez vous
             </p>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Testimonials Section -->
+    <!-- Values Section -->
     <section class="testimonials-section">
       <div class="section-container">
         <div class="section-header">
-          <h2 class="section-title">Ce que disent nos clients</h2>
-          <p class="section-subtitle">Des milliers de clients satisfaits</p>
+          <h2 class="section-title">Nos engagements</h2>
+          <p class="section-subtitle">Ce qui guide LocalMarket au quotidien</p>
         </div>
         <div class="testimonials-grid">
-          <div *ngFor="let testimonial of testimonials" class="testimonial-card">
-            <div class="testimonial-rating">
-              <mat-icon *ngFor="let star of [1,2,3,4,5]">star</mat-icon>
+          <div *ngFor="let value of values" class="testimonial-card value-card">
+            <div class="value-icon" aria-hidden="true">
+              <mat-icon>{{ value.icon }}</mat-icon>
             </div>
-            <p class="testimonial-text">"{{ testimonial.text }}"</p>
-            <div class="testimonial-author">
-              <img [src]="testimonial.avatar" [alt]="testimonial.name" class="author-avatar">
-              <div class="author-info">
-                <div class="author-name">{{ testimonial.name }}</div>
-                <div class="author-role">{{ testimonial.role }}</div>
-              </div>
-            </div>
+            <h3 class="value-title">{{ value.title }}</h3>
+            <p class="testimonial-text value-text">{{ value.text }}</p>
           </div>
         </div>
       </div>
@@ -198,7 +220,7 @@ import { Product } from '@shared/models/product.model';
       <div class="cta-content">
         <h2 class="cta-title">Prêt à soutenir l'économie locale ?</h2>
         <p class="cta-description">
-          Rejoignez des milliers de Burkinabés qui font confiance à LocalMarket
+          Créez votre compte et commandez directement auprès des producteurs burkinabè
         </p>
         <a routerLink="/auth/register" mat-flat-button color="primary" class="cta-btn">
           <mat-icon>person_add</mat-icon>
@@ -688,53 +710,120 @@ import { Product } from '@shared/models/product.model';
       background: white !important;
       color: #10b981 !important;
     }
+    /* Pastilles de catégories (icônes PrimeIcons fournies par l'API) */
+    .category-icon .pi {
+      font-size: 28px;
+      color: var(--on-primary);
+    }
+
+    .tone-primary { background: var(--primary); }
+    .tone-accent { background: var(--accent); }
+    .tone-gold { background: var(--gold); }
+    .tone-strong { background: var(--primary-strong); }
+
+    /* Engagements */
+    .value-card {
+      text-align: center;
+    }
+
+    .value-icon {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      background: var(--primary-soft);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 1rem;
+    }
+
+    .value-icon mat-icon {
+      color: var(--primary);
+      font-size: 32px;
+      width: 32px;
+      height: 32px;
+    }
+
+    .value-title {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--text);
+      margin: 0 0 0.75rem 0;
+    }
+
+    .value-text {
+      font-style: normal;
+      margin: 0;
+    }
   `]
 })
 export class HomeComponent implements OnInit {
-  featuredProducts: Product[] = [];
+  private readonly productService = inject(ProductService);
+  private readonly statisticsService = inject(StatisticsService);
+  private readonly destroyRef = inject(DestroyRef);
 
-  categories = [
-    { name: 'Céréales', icon: 'grass', count: 45, color: 'linear-gradient(135deg, #fbbf24, #f59e0b)' },
-    { name: 'Fruits', icon: 'apple', count: 67, color: 'linear-gradient(135deg, #ef4444, #dc2626)' },
-    { name: 'Légumes', icon: 'eco', count: 52, color: 'linear-gradient(135deg, #10b981, #059669)' },
-    { name: 'Artisanat', icon: 'palette', count: 38, color: 'linear-gradient(135deg, #8b5cf6, #7c3aed)' },
-    { name: 'Cosmétiques', icon: 'spa', count: 29, color: 'linear-gradient(135deg, #ec4899, #db2777)' },
-    { name: 'Épices', icon: 'restaurant', count: 41, color: 'linear-gradient(135deg, #f97316, #ea580c)' }
-  ];
+  readonly featuredProducts = signal<Product[]>([]);
+  readonly featuredLoading = signal(true);
+  readonly featuredError = signal(false);
+  readonly categories = signal<Category[]>([]);
+  readonly stats = signal<PublicStats | null>(null);
 
-  testimonials = [
+  /** Engagements de la plateforme (contenu éditorial, pas de faux avis clients). */
+  readonly values = [
     {
-      text: 'LocalMarket m\'a permis de découvrir des produits authentiques que je ne trouvais nulle part ailleurs. La qualité est exceptionnelle !',
-      name: 'Aminata Traoré',
-      role: 'Cliente fidèle',
-      avatar: 'https://i.pravatar.cc/150?img=5'
+      icon: 'agriculture',
+      title: 'Directement du producteur',
+      text: 'Chaque boutique est tenue par un producteur, une coopérative ou un artisan burkinabè.'
     },
     {
-      text: 'En tant que producteur, cette plateforme m\'a ouvert de nouveaux marchés. Je peux maintenant vendre mes produits dans tout le pays.',
-      name: 'Ibrahim Sawadogo',
-      role: 'Producteur de karité',
-      avatar: 'https://i.pravatar.cc/150?img=12'
+      icon: 'verified_user',
+      title: 'Vendeurs validés',
+      text: 'Les boutiques sont vérifiées par notre équipe avant d\'apparaître sur la plateforme.'
     },
     {
-      text: 'Livraison rapide, produits frais, service client au top. Je recommande vivement LocalMarket à tous mes proches !',
-      name: 'Fatoumata Ouédraogo',
-      role: 'Cliente satisfaite',
-      avatar: 'https://i.pravatar.cc/150?img=9'
+      icon: 'rate_review',
+      title: 'Avis authentiques',
+      text: 'Les avis « achat vérifié » proviennent de clients ayant reçu leur commande.'
     }
   ];
 
-  constructor(private productService: ProductService) { }
-
-  ngOnInit() {
+  ngOnInit(): void {
     this.loadFeaturedProducts();
+
+    this.productService.getCategories()
+      .pipe(
+        map(categories => categories.filter(c => c.isActive && !c.parentId).slice(0, 6)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({ next: categories => this.categories.set(categories) });
+
+    this.statisticsService.getPublicStats()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({ next: stats => this.stats.set(stats) });
   }
 
-  loadFeaturedProducts() {
-    this.productService.getProducts({ featured: true, limit: 8 }).subscribe({
-      next: (products) => {
-        this.featuredProducts = products.slice(0, 8);
-      },
-      error: (err) => console.error('Error loading featured products:', err)
-    });
+  loadFeaturedProducts(): void {
+    this.featuredLoading.set(true);
+    this.featuredError.set(false);
+    this.productService.getProducts({ featured: true, size: 8 })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: page => {
+          this.featuredProducts.set(page.items);
+          this.featuredLoading.set(false);
+        },
+        error: () => {
+          this.featuredError.set(true);
+          this.featuredLoading.set(false);
+        }
+      });
+  }
+
+  toneOf(index: number): string {
+    return CATEGORY_TONES[index % CATEGORY_TONES.length];
+  }
+
+  trackById(_: number, product: Product): number {
+    return product.id;
   }
 }

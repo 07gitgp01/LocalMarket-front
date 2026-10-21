@@ -1,129 +1,63 @@
-import { Injectable } from '@angular/core';
-import { Observable, map } from 'rxjs';
+import { Injectable, inject } from '@angular/core';
+import { HttpContext } from '@angular/common/http';
+import { Observable } from 'rxjs';
 import { ApiService } from './api.service';
-import { Vendor } from '@shared/models/product.model';
-import { Product } from '@shared/models/product.model';
-import { Order } from '@shared/models/order.model';
+import { SKIP_ERROR_TOAST } from '../interceptors/http-context';
+import { Vendor, VendorFilters, VendorInput } from '@shared/models/product.model';
+import { Page } from '@shared/models/common.model';
 
-@Injectable({
-    providedIn: 'root'
-})
+@Injectable({ providedIn: 'root' })
 export class VendorService {
+    private readonly api = inject(ApiService);
 
-    constructor(private api: ApiService) { }
-
-    getVendors(filters?: {
-        status?: string;
-        region?: string;
-        search?: string;
-        sortBy?: string;
-    }): Observable<Vendor[]> {
-        let url = '/vendors';
-        const params: string[] = [];
-        
-        if (filters?.status) params.push(`status=${filters.status}`);
-        if (filters?.region) params.push(`location.region=${filters.region}`);
-        if (filters?.search) params.push(`q=${filters.search}`);
-        
-        if (params.length > 0) {
-            url += '?' + params.join('&');
-        }
-        
-        return this.api.get<Vendor[]>(url).pipe(
-            map(vendors => {
-                if (filters?.sortBy === 'name') {
-                    return vendors.sort((a, b) => a.shopName.localeCompare(b.shopName));
-                }
-                if (filters?.sortBy === 'date') {
-                    return vendors.sort((a, b) => 
-                        new Date(b.createdAt || '').getTime() - new Date(a.createdAt || '').getTime()
-                    );
-                }
-                return vendors;
-            })
-        );
+    /** Annuaire paginé. Le public ne reçoit que les boutiques actives ; l'admin peut filtrer par statut. */
+    getVendors(filters: VendorFilters = {}): Observable<Page<Vendor>> {
+        return this.api.get<Page<Vendor>>('/vendors', { ...filters });
     }
 
     getVendor(id: number): Observable<Vendor> {
         return this.api.get<Vendor>(`/vendors/${id}`);
     }
 
-    createVendor(vendor: Omit<Vendor, 'id'>): Observable<Vendor> {
-        return this.api.post<Vendor>('/vendors', vendor);
+    /** Boutique du vendeur connecté. */
+    getMyVendor(): Observable<Vendor> {
+        return this.api.get<Vendor>('/vendors/me');
     }
 
-    updateVendor(id: number, vendor: Partial<Vendor>): Observable<Vendor> {
-        return this.api.patch<Vendor>(`/vendors/${id}`, vendor);
+    /**
+     * Boutique du vendeur connecté, sans toast d'erreur global : l'appelant gère lui-même
+     * le 404 `vendor_not_found` (compte vendeur sans boutique) et les autres erreurs.
+     */
+    getMyVendorSilently(): Observable<Vendor> {
+        return this.api.get<Vendor>('/vendors/me', {}, { context: new HttpContext().set(SKIP_ERROR_TOAST, true) });
     }
 
-    // Obtenir les produits d'un vendeur
-    getVendorProducts(vendorId: number): Observable<Product[]> {
-        return this.api.get<Product[]>(`/products?vendorId=${vendorId}`);
+    /** Candidature : crée la boutique (en attente de validation). */
+    applyAsVendor(data: VendorInput & { shopName: string }): Observable<Vendor> {
+        return this.api.post<Vendor>('/vendors', data);
     }
 
-    // Obtenir les commandes d'un vendeur
-    getVendorOrders(vendorId: number): Observable<Order[]> {
-        return this.api.get<Order[]>(`/orders?vendorId=${vendorId}`);
+    updateVendor(id: number, changes: VendorInput): Observable<Vendor> {
+        return this.api.patch<Vendor>(`/vendors/${id}`, changes);
     }
 
-    // Obtenir les statistiques d'un vendeur
-    getVendorStats(vendorId: number): Observable<any> {
-        return this.api.get<any>(`/vendors/${vendorId}/stats`);
+    approveVendor(id: number): Observable<Vendor> {
+        return this.api.post<Vendor>(`/vendors/${id}/approve`);
     }
 
-    // Approuver un vendeur
-    approveVendor(vendorId: number): Observable<Vendor> {
-        return this.api.patch<Vendor>(`/vendors/${vendorId}`, { 
-            status: 'active',
-            approvedAt: new Date().toISOString()
-        });
+    rejectVendor(id: number, reason: string): Observable<Vendor> {
+        return this.api.post<Vendor>(`/vendors/${id}/reject`, { reason });
     }
 
-    // Rejeter un vendeur
-    rejectVendor(vendorId: number, reason: string): Observable<Vendor> {
-        return this.api.patch<Vendor>(`/vendors/${vendorId}`, { 
-            status: 'rejected',
-            rejectionReason: reason,
-            rejectedAt: new Date().toISOString()
-        });
+    suspendVendor(id: number, reason?: string): Observable<Vendor> {
+        return this.api.post<Vendor>(`/vendors/${id}/suspend`, { reason: reason || null });
     }
 
-    // Suspendre un vendeur
-    suspendVendor(vendorId: number, reason?: string): Observable<Vendor> {
-        return this.api.patch<Vendor>(`/vendors/${vendorId}`, { 
-            status: 'suspended',
-            suspensionReason: reason,
-            suspendedAt: new Date().toISOString()
-        });
+    reactivateVendor(id: number): Observable<Vendor> {
+        return this.api.post<Vendor>(`/vendors/${id}/reactivate`);
     }
 
-    // Activer un vendeur
-    activateVendor(vendorId: number): Observable<Vendor> {
-        return this.api.patch<Vendor>(`/vendors/${vendorId}`, { 
-            status: 'active'
-        });
-    }
-
-    // Supprimer un vendeur
-    deleteVendor(vendorId: number): Observable<void> {
-        return this.api.delete<void>(`/vendors/${vendorId}`);
-    }
-
-    // Obtenir les vendeurs en attente d'approbation
-    getPendingVendors(): Observable<Vendor[]> {
-        return this.api.get<Vendor[]>('/vendors?status=pending');
-    }
-
-    // Obtenir le nombre de vendeurs par statut
-    getVendorCountByStatus(): Observable<{ [key: string]: number }> {
-        return this.api.get<Vendor[]>('/vendors').pipe(
-            map(vendors => {
-                return vendors.reduce((acc, vendor) => {
-                    const status = vendor.status || 'active';
-                    acc[status] = (acc[status] || 0) + 1;
-                    return acc;
-                }, {} as { [key: string]: number });
-            })
-        );
+    deleteVendor(id: number): Observable<void> {
+        return this.api.delete(`/vendors/${id}`);
     }
 }
