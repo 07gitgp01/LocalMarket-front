@@ -9,28 +9,25 @@ import { RouterLink } from '@angular/router';
     standalone: true,
     imports: [CommonModule, MatIconModule, MatButtonModule, RouterLink],
     template: `
-        <div class="empty-state" [class.compact]="compact">
-            <div class="empty-icon" [style.background]="iconBackground">
+        <div class="empty-state animate-in" [class.compact]="compact" role="status">
+            <div class="empty-icon" [style.background]="iconBackground" aria-hidden="true">
                 <mat-icon [style.color]="iconColor">{{ icon }}</mat-icon>
             </div>
             <h3 class="empty-title">{{ title }}</h3>
             <p class="empty-description" *ngIf="description">{{ description }}</p>
-            <button 
-                *ngIf="actionLabel && actionRoute"
-                mat-flat-button 
-                color="primary"
-                [routerLink]="actionRoute"
-                class="empty-action">
-                <mat-icon *ngIf="actionIcon">{{ actionIcon }}</mat-icon>
+            <a *ngIf="actionLabel && actionRoute"
+               class="btn btn-primary"
+               [class.btn-lg]="!compact"
+               [routerLink]="actionRoute">
+                <mat-icon *ngIf="actionIcon" aria-hidden="true">{{ actionIcon }}</mat-icon>
                 {{ actionLabel }}
-            </button>
-            <button 
-                *ngIf="actionLabel && !actionRoute && actionClick"
-                mat-flat-button 
-                color="primary"
-                (click)="actionClick()"
-                class="empty-action">
-                <mat-icon *ngIf="actionIcon">{{ actionIcon }}</mat-icon>
+            </a>
+            <button *ngIf="actionLabel && !actionRoute && actionClick"
+                    type="button"
+                    class="btn btn-primary"
+                    [class.btn-lg]="!compact"
+                    (click)="actionClick()">
+                <mat-icon *ngIf="actionIcon" aria-hidden="true">{{ actionIcon }}</mat-icon>
                 {{ actionLabel }}
             </button>
         </div>
@@ -41,82 +38,40 @@ import { RouterLink } from '@angular/router';
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            padding: 4rem 2rem;
+            padding: var(--space-12) var(--space-4);
             text-align: center;
         }
-
-        .empty-state.compact {
-            padding: 2rem 1rem;
-        }
+        .empty-state.compact { padding: var(--space-8) var(--space-4); }
 
         .empty-icon {
-            width: 120px;
-            height: 120px;
-            border-radius: 50%;
             display: flex;
             align-items: center;
             justify-content: center;
-            margin-bottom: 2rem;
-            background: linear-gradient(135deg, #f0fdf4, #d1fae5);
+            width: 96px;
+            height: 96px;
+            margin-bottom: var(--space-5);
+            border-radius: var(--radius-full);
         }
+        .empty-state.compact .empty-icon { width: 72px; height: 72px; margin-bottom: var(--space-4); }
 
-        .empty-state.compact .empty-icon {
-            width: 80px;
-            height: 80px;
-            margin-bottom: 1.5rem;
-        }
+        .empty-icon mat-icon { font-size: 44px; width: 44px; height: 44px; }
+        .empty-state.compact .empty-icon mat-icon { font-size: 34px; width: 34px; height: 34px; }
 
-        .empty-icon mat-icon {
-            font-size: 64px;
-            width: 64px;
-            height: 64px;
-            color: #10b981;
-        }
-
-        .empty-state.compact .empty-icon mat-icon {
-            font-size: 48px;
-            width: 48px;
-            height: 48px;
-        }
-
-        .empty-title {
-            font-size: 1.75rem;
-            font-weight: 700;
-            color: #1f2937;
-            margin: 0 0 0.75rem 0;
-        }
-
-        .empty-state.compact .empty-title {
-            font-size: 1.25rem;
-        }
+        .empty-title { font-size: var(--text-xl); margin: 0 0 var(--space-2); }
+        .empty-state.compact .empty-title { font-size: var(--text-lg); }
 
         .empty-description {
-            font-size: 1.1rem;
-            color: #6b7280;
-            margin: 0 0 2rem 0;
-            max-width: 500px;
+            max-width: 46ch;
+            margin: 0 0 var(--space-6);
+            color: var(--text-secondary);
         }
-
-        .empty-state.compact .empty-description {
-            font-size: 0.95rem;
-            margin-bottom: 1.5rem;
-        }
-
-        .empty-action {
-            height: 48px !important;
-            padding: 0 2rem !important;
-            font-size: 1rem !important;
-            font-weight: 600 !important;
-            display: inline-flex !important;
-            align-items: center !important;
-            gap: 0.5rem !important;
-        }
+        .empty-state.compact .empty-description { font-size: var(--text-sm); margin-bottom: var(--space-5); }
     `]
 })
 export class EmptyStateComponent {
     @Input() icon: string = 'inbox';
-    @Input() iconColor: string = '#10b981';
-    @Input() iconBackground: string = 'linear-gradient(135deg, #f0fdf4, #d1fae5)';
+    @Input() iconColor: string = 'var(--primary)';
+    @Input() iconBackground: string = 'var(--primary-tint)';
     @Input() title: string = 'Aucun élément';
     @Input() description?: string;
     @Input() actionLabel?: string;

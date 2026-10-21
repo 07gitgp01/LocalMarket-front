@@ -14,13 +14,20 @@ export interface ConfirmDialogData {
     iconColor?: string;
 }
 
+const CONFIRM_CLASSES: Record<NonNullable<ConfirmDialogData['confirmColor']>, string> = {
+    primary: 'btn-primary',
+    accent: 'btn-accent',
+    warn: 'btn-danger'
+};
+
 @Component({
     selector: 'app-confirm-dialog',
     standalone: true,
     imports: [CommonModule, MatDialogModule, MatButtonModule, MatIconModule],
     template: `
-        <div class="confirm-dialog">
-            <div class="dialog-icon" *ngIf="data.icon" [style.color]="data.iconColor || '#ef4444'">
+        <div class="confirm-dialog" [attr.data-tone]="tone">
+            <div class="dialog-icon" *ngIf="data.icon" aria-hidden="true"
+                 [style.color]="data.iconColor || null">
                 <mat-icon>{{ data.icon }}</mat-icon>
             </div>
             <h2 mat-dialog-title class="dialog-title">{{ data.title }}</h2>
@@ -28,14 +35,10 @@ export interface ConfirmDialogData {
                 <p>{{ data.message }}</p>
             </mat-dialog-content>
             <mat-dialog-actions class="dialog-actions">
-                <button mat-stroked-button (click)="onCancel()">
+                <button type="button" class="btn btn-outline" (click)="onCancel()">
                     {{ data.cancelText || 'Annuler' }}
                 </button>
-                <button 
-                    mat-flat-button 
-                    [color]="data.confirmColor || 'warn'"
-                    (click)="onConfirm()"
-                    cdkFocusInitial>
+                <button type="button" class="btn" [ngClass]="confirmClass" (click)="onConfirm()" cdkFocusInitial>
                     {{ data.confirmText || 'Confirmer' }}
                 </button>
             </mat-dialog-actions>
@@ -43,51 +46,46 @@ export interface ConfirmDialogData {
     `,
     styles: [`
         .confirm-dialog {
-            padding: 1rem;
+            --tone: var(--danger);
+            --tone-soft: var(--danger-soft);
+            padding: var(--space-6) var(--space-2) var(--space-4);
+            text-align: center;
         }
+        .confirm-dialog[data-tone='primary'] { --tone: var(--primary); --tone-soft: var(--primary-soft); }
+        .confirm-dialog[data-tone='accent'] { --tone: var(--accent); --tone-soft: var(--accent-soft); }
 
         .dialog-icon {
-            text-align: center;
-            margin-bottom: 1rem;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 64px;
+            height: 64px;
+            margin-bottom: var(--space-2);
+            border-radius: var(--radius-full);
+            background: var(--tone-soft);
+            color: var(--tone);
         }
+        .dialog-icon mat-icon { font-size: 32px; width: 32px; height: 32px; }
 
-        .dialog-icon mat-icon {
-            font-size: 48px;
-            width: 48px;
-            height: 48px;
-        }
-
-        .dialog-title {
-            text-align: center;
-            font-size: 1.5rem;
+        .dialog-title.dialog-title {
+            font-family: var(--font-heading);
+            font-size: var(--text-xl);
             font-weight: 700;
-            margin: 0 0 1rem 0;
-        }
-
-        .dialog-content {
             text-align: center;
-            color: #6b7280;
-            font-size: 1rem;
-            line-height: 1.6;
-            margin-bottom: 1.5rem;
         }
-
         .dialog-content p {
             margin: 0;
+            color: var(--text-secondary);
+            line-height: var(--leading-normal);
         }
-
-        .dialog-actions {
+        .dialog-actions.dialog-actions {
             display: flex;
-            gap: 1rem;
+            flex-wrap: wrap-reverse;
             justify-content: center;
-            padding: 0 !important;
+            gap: var(--space-3);
+            padding: var(--space-2) var(--space-6) var(--space-2);
         }
-
-        .dialog-actions button {
-            min-width: 120px;
-            height: 44px !important;
-            font-weight: 600 !important;
-        }
+        .dialog-actions .btn { flex: 1 1 140px; }
     `]
 })
 export class ConfirmDialogComponent {
@@ -95,6 +93,14 @@ export class ConfirmDialogComponent {
         public dialogRef: MatDialogRef<ConfirmDialogComponent>,
         @Inject(MAT_DIALOG_DATA) public data: ConfirmDialogData
     ) {}
+
+    get tone(): 'primary' | 'accent' | 'warn' {
+        return this.data.confirmColor || 'warn';
+    }
+
+    get confirmClass(): string {
+        return CONFIRM_CLASSES[this.tone];
+    }
 
     onConfirm(): void {
         this.dialogRef.close(true);

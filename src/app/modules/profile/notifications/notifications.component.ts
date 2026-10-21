@@ -3,15 +3,11 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { finalize, of } from 'rxjs';
-import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
-import { MatButtonModule } from '@angular/material/button';
-import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 
 import { InboxService } from '@core/services/inbox.service';
 import { AppNotification } from '@shared/models/notification.model';
-import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
 import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 
@@ -22,80 +18,107 @@ const PAGE_SIZE = 20;
     standalone: true,
     imports: [
         CommonModule,
-        MatCardModule,
         MatIconModule,
-        MatButtonModule,
-        MatButtonToggleModule,
         MatPaginatorModule,
-        LoadingSpinnerComponent,
         EmptyStateComponent,
         ErrorStateComponent
     ],
     template: `
-    <div class="flex flex-wrap justify-between items-center gap-3 mb-6">
-      <h2 class="text-2xl font-bold text-gray-800">Notifications</h2>
-      <button mat-stroked-button color="primary" (click)="markAllRead()" [disabled]="inbox.unreadCount() === 0 || busy()">
-        <mat-icon>done_all</mat-icon> Tout marquer comme lu
+    <header class="page-header">
+      <div>
+        <h1>Notifications</h1>
+        <p class="page-subtitle">Suivi de vos commandes, paiements et avis.</p>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" (click)="markAllRead()" [disabled]="inbox.unreadCount() === 0 || busy()">
+        <mat-icon aria-hidden="true">done_all</mat-icon> Tout marquer comme lu
+      </button>
+    </header>
+
+    <div class="nt-filters" role="group" aria-label="Filtrer les notifications">
+      <button type="button" class="chip" [attr.aria-pressed]="!unreadOnly()" (click)="setFilter(false)">Toutes</button>
+      <button type="button" class="chip" [attr.aria-pressed]="unreadOnly()" (click)="setFilter(true)">
+        Non lues <span class="nt-count">{{ inbox.unreadCount() }}</span>
       </button>
     </div>
 
-    <mat-button-toggle-group class="mb-4" [value]="unreadOnly()" (change)="setFilter($event.value)" aria-label="Filtrer les notifications">
-      <mat-button-toggle [value]="false">Toutes</mat-button-toggle>
-      <mat-button-toggle [value]="true">Non lues ({{ inbox.unreadCount() }})</mat-button-toggle>
-    </mat-button-toggle-group>
-
-    @if (loading()) {
-      <app-loading-spinner message="Chargement des notifications..."></app-loading-spinner>
-    } @else if (error()) {
-      <app-error-state message="Impossible de charger vos notifications." (retry)="load()"></app-error-state>
-    } @else if (notifications().length === 0) {
-      <app-empty-state
-        icon="notifications_none"
-        [title]="unreadOnly() ? 'Aucune notification non lue' : 'Aucune notification'"
-        description="Vous serez notifié ici du suivi de vos commandes et paiements.">
-      </app-empty-state>
-    } @else {
-      <ul class="space-y-2 list-none p-0 m-0">
-        @for (notification of notifications(); track notification.id) {
-          <li class="p-4 rounded flex gap-3 items-start border-l-4"
-              [class.bg-blue-50]="!notification.read" [class.border-blue-500]="!notification.read"
-              [class.bg-gray-50]="notification.read" [class.border-gray-300]="notification.read">
-            <mat-icon [class.text-blue-500]="!notification.read" [class.text-gray-400]="notification.read" aria-hidden="true">
-              {{ iconFor(notification.type) }}
-            </mat-icon>
-            <button type="button" class="flex-grow text-left bg-transparent border-0 p-0 cursor-pointer"
-                    (click)="open(notification)"
-                    [attr.aria-label]="notification.link ? 'Ouvrir : ' + notification.title : 'Marquer comme lue : ' + notification.title">
-              <div class="text-sm" [class.font-bold]="!notification.read">{{ notification.title }}</div>
-              <div class="text-sm text-gray-600">{{ notification.message }}</div>
-              <div class="text-xs text-gray-500 mt-1">{{ notification.createdAt | date:'dd/MM/yyyy à HH:mm' }}</div>
-            </button>
-            <div class="flex flex-shrink-0">
-              @if (!notification.read) {
-                <button mat-icon-button (click)="markRead(notification)" aria-label="Marquer comme lue">
-                  <mat-icon>mark_email_read</mat-icon>
-                </button>
-              }
-              <button mat-icon-button color="warn" (click)="remove(notification)" aria-label="Supprimer la notification">
-                <mat-icon>delete</mat-icon>
+    <div aria-live="polite">
+      @if (loading()) {
+        <div class="card nt-list" aria-busy="true" aria-label="Chargement des notifications">
+          @for (i of [1, 2, 3]; track i) {
+            <div class="nt-item"><span class="skeleton nt-sk-ic"></span><div class="nt-main"><span class="skeleton nt-sk"></span><span class="skeleton nt-sk short"></span></div></div>
+          }
+        </div>
+      } @else if (error()) {
+        <app-error-state message="Impossible de charger vos notifications." (retry)="load()"></app-error-state>
+      } @else if (notifications().length === 0) {
+        <app-empty-state
+          icon="notifications_none"
+          [title]="unreadOnly() ? 'Aucune notification non lue' : 'Aucune notification'"
+          description="Vous serez notifié ici du suivi de vos commandes et paiements.">
+        </app-empty-state>
+      } @else {
+        <ul class="card nt-list" role="list">
+          @for (notification of notifications(); track notification.id) {
+            <li class="nt-item" [class.is-unread]="!notification.read">
+              <span class="nt-ic" aria-hidden="true"><mat-icon>{{ iconFor(notification.type) }}</mat-icon></span>
+              <button type="button" class="nt-main" (click)="open(notification)"
+                      [attr.aria-label]="(notification.read ? '' : 'Non lue : ') + notification.title + (notification.link ? ' — ouvrir' : '')">
+                <span class="nt-title">{{ notification.title }}</span>
+                <span class="nt-msg">{{ notification.message }}</span>
+                <time class="nt-date" [attr.datetime]="notification.createdAt">{{ notification.createdAt | date:'dd/MM/yyyy à HH:mm' }}</time>
               </button>
-            </div>
-          </li>
-        }
-      </ul>
+              <span class="nt-actions">
+                @if (!notification.read) {
+                  <button type="button" class="btn btn-ghost btn-icon" (click)="markRead(notification)" aria-label="Marquer comme lue">
+                    <mat-icon aria-hidden="true">mark_email_read</mat-icon>
+                  </button>
+                }
+                <button type="button" class="btn btn-ghost btn-icon nt-del" (click)="remove(notification)" aria-label="Supprimer la notification">
+                  <mat-icon aria-hidden="true">delete_outline</mat-icon>
+                </button>
+              </span>
+            </li>
+          }
+        </ul>
 
-      @if (total() > pageSize) {
-        <mat-paginator
-          class="mt-4"
-          [length]="total()"
-          [pageIndex]="page() - 1"
-          [pageSize]="pageSize"
-          [hidePageSize]="true"
-          (page)="onPage($event)">
-        </mat-paginator>
+        @if (total() > pageSize) {
+          <mat-paginator
+            class="card nt-pag"
+            [length]="total()"
+            [pageIndex]="page() - 1"
+            [pageSize]="pageSize"
+            [hidePageSize]="true"
+            (page)="onPage($event)"
+            aria-label="Pagination des notifications">
+          </mat-paginator>
+        }
       }
-    }
-  `
+    </div>
+  `,
+    styles: [`
+    .nt-filters { display: flex; gap: var(--space-2); margin-bottom: var(--space-4); }
+    .nt-filters .chip { min-height: var(--tap-target); }
+    .nt-count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: var(--radius-full); background: var(--accent-soft); color: var(--accent-hover); font-size: var(--text-xs); font-weight: 700; }
+    .nt-list { list-style: none; margin: 0; padding: 0; overflow: hidden; }
+    .nt-item { position: relative; display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-4) var(--space-3) var(--space-4) var(--space-5); }
+    .nt-item + .nt-item { border-top: 1px solid var(--border); }
+    .nt-item.is-unread { background: var(--primary-tint); }
+    .nt-item.is-unread::before { content: ''; position: absolute; left: var(--space-2); top: calc(var(--space-4) + 14px); width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+    .nt-ic { display: grid; place-items: center; flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; background: var(--surface-muted); color: var(--text-secondary); }
+    .is-unread .nt-ic { background: var(--primary-soft); color: var(--primary-strong); }
+    .nt-ic mat-icon { font-size: 20px; width: 20px; height: 20px; }
+    .nt-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; border-radius: var(--radius-sm); }
+    .nt-title { font-size: var(--text-sm); font-weight: 500; color: var(--text); }
+    .is-unread .nt-title { font-weight: 700; }
+    .nt-msg { font-size: var(--text-sm); color: var(--text-secondary); overflow-wrap: anywhere; }
+    .nt-date { font-size: var(--text-xs); color: var(--text-muted); }
+    .nt-actions { display: flex; flex-shrink: 0; margin: calc(var(--space-2) * -1) 0; color: var(--text-secondary); }
+    .nt-del:hover:not(:disabled) { color: var(--danger); background: var(--danger-soft); }
+    .nt-sk-ic { width: 36px; height: 36px; border-radius: 50%; flex-shrink: 0; }
+    .nt-sk { display: block; height: 14px; margin-bottom: var(--space-2); }
+    .nt-sk.short { width: 40%; }
+    .nt-pag { margin-top: var(--space-4); padding: 0; overflow: hidden; }
+  `]
 })
 export class NotificationsComponent {
     readonly inbox = inject(InboxService);

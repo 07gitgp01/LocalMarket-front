@@ -3,7 +3,6 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DecimalPipe } from '@angular/common';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Observable } from 'rxjs';
-import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -26,105 +25,161 @@ type FlowState = 'idle' | 'processing' | 'awaiting' | 'failed' | 'succeeded';
     selector: 'app-payment-flow',
     standalone: true,
     imports: [
-        DecimalPipe, ReactiveFormsModule, MatButtonModule, MatFormFieldModule,
+        DecimalPipe, ReactiveFormsModule, MatFormFieldModule,
         MatIconModule, MatInputModule, MatProgressSpinnerModule
     ],
     template: `
-<div class="pf" aria-live="polite">
-  <div class="pf-hdr">
-    <mat-icon>smartphone</mat-icon>
-    <div>
-      <div class="pf-title">Paiement {{ methodLabel() }}</div>
-      @if (amount() !== null) {
-        <div class="pf-sub">Montant : <strong>{{ amount() | number:'1.0-0' }} FCFA</strong></div>
+<section class="pf" [attr.data-state]="state()" aria-labelledby="pf-title">
+  <header class="pf-hdr">
+    <span class="op" [attr.data-op]="method()" aria-hidden="true">
+      @switch (method()) {
+        @case ('orange_money') { OM }
+        @case ('moov_money') { Moov }
+        @case ('wave') { Wave }
+        @case ('cash_on_delivery') { <mat-icon>payments</mat-icon> }
+        @default { <mat-icon>credit_card</mat-icon> }
       }
+    </span>
+    <div class="pf-hdr-txt">
+      <h3 id="pf-title" class="pf-title">Paiement {{ methodLabel() }}</h3>
+      <p class="pf-sub"><mat-icon aria-hidden="true">lock</mat-icon> Transaction sécurisée</p>
     </div>
-  </div>
+    @if (amount() !== null) {
+      <p class="pf-amount"><span class="sr-only">Montant : </span>
+        <span class="price">{{ amount() | number:'1.0-0' }}<span class="currency">FCFA</span></span></p>
+    }
+  </header>
 
-  @switch (state()) {
-    @case ('idle') {
-      @if (needsPhone()) {
-        <mat-form-field appearance="outline" class="pf-field">
-          <mat-label>Numéro {{ methodLabel() }}</mat-label>
-          <input matInput type="tel" autocomplete="tel" [formControl]="phone" placeholder="+226 70 00 00 00">
-          @if (phone.invalid && phone.touched) {
-            <mat-error>Numéro invalide (8 à 20 chiffres)</mat-error>
-          }
-        </mat-form-field>
-      }
-      <button mat-flat-button color="primary" type="button" class="pf-btn" (click)="start()">
-        <mat-icon>lock</mat-icon> Lancer le paiement
-      </button>
-    }
-    @case ('processing') {
-      <div class="pf-wait">
-        <mat-spinner diameter="28"></mat-spinner>
-        <span>Traitement du paiement…</span>
-      </div>
-    }
-    @case ('awaiting') {
-      @if (payment()?.instructions) {
-        <p class="pf-instr">{{ payment()?.instructions }}</p>
-      }
-      @if (payment()?.redirectUrl) {
-        <a mat-stroked-button class="pf-btn" [href]="payment()?.redirectUrl" rel="noopener">
-          <mat-icon>open_in_new</mat-icon> Continuer chez l'opérateur
-        </a>
-      }
-      @if (payment()?.requiresOtp) {
-        <mat-form-field appearance="outline" class="pf-field">
-          <mat-label>Code de confirmation (OTP)</mat-label>
-          <input matInput inputmode="numeric" autocomplete="one-time-code" maxlength="6" [formControl]="otp"
-                 (keydown.enter)="confirm()">
-          @if (otp.invalid && otp.touched) {
-            <mat-error>Le code comporte 6 chiffres</mat-error>
-          }
-        </mat-form-field>
-        <button mat-flat-button color="primary" type="button" class="pf-btn" (click)="confirm()">
-          <mat-icon>check</mat-icon> Valider le code
-        </button>
-      } @else {
-        <button mat-flat-button color="primary" type="button" class="pf-btn" (click)="confirm()">
-          <mat-icon>check</mat-icon> J'ai validé sur mon téléphone
+  <div class="pf-body" aria-live="polite">
+    @switch (state()) {
+      @case ('idle') {
+        @if (needsPhone()) {
+          <mat-form-field appearance="outline" class="pf-field">
+            <mat-label>Numéro {{ methodLabel() }}</mat-label>
+            <input matInput type="tel" inputmode="tel" autocomplete="tel" [formControl]="phone" placeholder="+226 70 00 00 00">
+            <mat-hint>Vous recevrez une demande de paiement sur ce numéro</mat-hint>
+            @if (phone.invalid && phone.touched) {
+              <mat-error>Numéro invalide (8 à 20 chiffres)</mat-error>
+            }
+          </mat-form-field>
+        }
+        <button type="button" class="btn btn-primary btn-lg btn-block" (click)="start()">
+          <mat-icon aria-hidden="true">lock</mat-icon> Lancer le paiement
         </button>
       }
-      @if (error()) {
-        <p class="pf-err" role="alert">{{ error() }}</p>
+      @case ('processing') {
+        <div class="pf-state">
+          <mat-spinner diameter="40" aria-hidden="true"></mat-spinner>
+          <p class="pf-state-title">Traitement du paiement…</p>
+          <p class="pf-state-txt">Ne fermez pas cette page.</p>
+        </div>
+      }
+      @case ('awaiting') {
+        <div class="pf-instr">
+          <p class="pf-instr-title"><mat-icon aria-hidden="true">phone_iphone</mat-icon> Validez sur votre téléphone</p>
+          @if (payment()?.instructions) {
+            <p class="pf-instr-txt">{{ payment()?.instructions }}</p>
+          }
+          @if (ussdCode(); as code) {
+            <div class="pf-ussd">
+              <code>{{ code }}</code>
+              <a class="btn btn-secondary btn-sm" [href]="'tel:' + encodeUssd(code)">
+                <mat-icon aria-hidden="true">dialpad</mat-icon> Composer
+              </a>
+            </div>
+          }
+        </div>
+        @if (payment()?.redirectUrl) {
+          <a class="btn btn-outline btn-block" [href]="payment()?.redirectUrl" rel="noopener">
+            <mat-icon aria-hidden="true">open_in_new</mat-icon> Continuer chez l'opérateur
+          </a>
+        }
+        @if (payment()?.requiresOtp) {
+          <mat-form-field appearance="outline" class="pf-field pf-otp">
+            <mat-label>Code de confirmation (6 chiffres)</mat-label>
+            <input matInput inputmode="numeric" autocomplete="one-time-code" maxlength="6"
+                   [formControl]="otp" (keydown.enter)="confirm()">
+            @if (otp.invalid && otp.touched) {
+              <mat-error>Le code comporte 6 chiffres</mat-error>
+            }
+          </mat-form-field>
+          <button type="button" class="btn btn-primary btn-lg btn-block" (click)="confirm()">
+            <mat-icon aria-hidden="true">check</mat-icon> Valider le code
+          </button>
+        } @else {
+          <button type="button" class="btn btn-primary btn-lg btn-block" (click)="confirm()">
+            <mat-icon aria-hidden="true">check</mat-icon> J'ai validé sur mon téléphone
+          </button>
+        }
+        @if (error()) {
+          <p class="pf-err" role="alert"><mat-icon aria-hidden="true">error_outline</mat-icon> {{ error() }}</p>
+        }
+      }
+      @case ('failed') {
+        <div class="pf-state is-failed">
+          <span class="pf-badge pop" aria-hidden="true"><mat-icon>close</mat-icon></span>
+          <p class="pf-state-title">Le paiement n'a pas abouti</p>
+          <p class="pf-state-txt" role="alert">{{ error() || 'Le paiement a échoué.' }}</p>
+        </div>
+        @if (needsPhone()) {
+          <mat-form-field appearance="outline" class="pf-field">
+            <mat-label>Numéro {{ methodLabel() }}</mat-label>
+            <input matInput type="tel" inputmode="tel" autocomplete="tel" [formControl]="phone">
+          </mat-form-field>
+        }
+        <button type="button" class="btn btn-primary btn-lg btn-block" (click)="start()">
+          <mat-icon aria-hidden="true">refresh</mat-icon> Réessayer
+        </button>
+      }
+      @case ('succeeded') {
+        <div class="pf-state is-ok">
+          <span class="pf-badge pop" aria-hidden="true"><mat-icon>check</mat-icon></span>
+          <p class="pf-state-title">Paiement confirmé</p>
+          <p class="pf-state-txt">Merci ! Votre commande est réglée.</p>
+        </div>
       }
     }
-    @case ('failed') {
-      <p class="pf-err" role="alert">
-        <mat-icon>error_outline</mat-icon>
-        {{ error() || 'Le paiement a échoué.' }}
-      </p>
-      @if (needsPhone()) {
-        <mat-form-field appearance="outline" class="pf-field">
-          <mat-label>Numéro {{ methodLabel() }}</mat-label>
-          <input matInput type="tel" autocomplete="tel" [formControl]="phone">
-        </mat-form-field>
-      }
-      <button mat-flat-button color="primary" type="button" class="pf-btn" (click)="start()">
-        <mat-icon>refresh</mat-icon> Réessayer
-      </button>
-    }
-    @case ('succeeded') {
-      <p class="pf-ok"><mat-icon>check_circle</mat-icon> Paiement confirmé</p>
-    }
-  }
-</div>
+  </div>
+</section>
     `,
     styles: [`
-.pf { display: flex; flex-direction: column; gap: 14px; padding: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
-.pf-hdr { display: flex; align-items: center; gap: 12px; }
-.pf-hdr mat-icon { color: var(--primary); }
-.pf-title { font-weight: 700; color: var(--text); }
-.pf-sub { font-size: 0.85rem; color: var(--text-muted); }
+.pf { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
+.pf[data-state='succeeded'] { border-color: var(--primary-border); }
+.pf[data-state='failed'] { border-color: var(--danger-soft); }
+.pf-hdr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-4); background: var(--surface-muted); border-bottom: 1px solid var(--border); }
+.pf-hdr-txt { flex: 1; min-width: 0; }
+.pf-title { font-size: var(--text-base); margin: 0; }
+.pf-sub { display: flex; align-items: center; gap: var(--space-1); margin: 0; font-size: var(--text-xs); color: var(--text-secondary); }
+.pf-sub mat-icon { font-size: 14px; width: 14px; height: 14px; color: var(--success); }
+.pf-amount { margin: 0; font-size: var(--text-2xl); }
+.op { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: 50%; font-size: var(--text-xs); font-weight: 700; background: var(--surface); color: var(--text-secondary); }
+.op mat-icon { font-size: 22px; width: 22px; height: 22px; }
+.op[data-op='orange_money'] { background: var(--accent-soft); color: var(--accent-hover); }
+.op[data-op='moov_money'] { background: var(--info-soft); color: var(--info); }
+.op[data-op='wave'] { background: var(--status-shipped-bg); color: var(--status-shipped); }
+.op[data-op='cash_on_delivery'] { background: var(--primary-soft); color: var(--primary-strong); }
+
+.pf-body { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5) var(--space-4); }
 .pf-field { width: 100%; }
-.pf-btn { align-self: flex-start; }
-.pf-wait { display: flex; align-items: center; gap: 12px; color: var(--text-secondary); }
-.pf-instr { margin: 0; padding: 12px 14px; border-radius: 8px; background: var(--info-soft); color: var(--info); font-size: 0.9rem; }
-.pf-err { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 14px; border-radius: 8px; background: var(--danger-soft); color: var(--danger); font-size: 0.875rem; }
-.pf-ok { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--success); font-weight: 600; }
+.pf-otp input { font-size: var(--text-2xl); font-weight: 700; letter-spacing: 0.4em; text-align: center; font-variant-numeric: tabular-nums; }
+
+.pf-instr { padding: var(--space-4); border-radius: var(--radius-md); background: var(--primary-tint); border: 1px solid var(--primary-border); color: var(--primary-strong); }
+.pf-instr-title { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-2); font-weight: 700; }
+.pf-instr-txt { margin: 0; font-size: var(--text-sm); color: var(--text); }
+.pf-ussd { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-top: var(--space-3); padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface); border: 1px dashed var(--primary-border); }
+.pf-ussd code { font-size: var(--text-xl); font-weight: 700; letter-spacing: 0.06em; color: var(--text); overflow-wrap: anywhere; }
+
+.pf-state { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-4) 0; text-align: center; }
+.pf-state-title { margin: 0; font-family: var(--font-heading); font-weight: 700; font-size: var(--text-lg); color: var(--text); }
+.pf-state-txt { margin: 0; font-size: var(--text-sm); color: var(--text-secondary); }
+.pf-badge { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; }
+.pf-badge mat-icon { font-size: 32px; width: 32px; height: 32px; }
+.is-ok .pf-badge { background: var(--primary); color: var(--on-primary); }
+.is-ok .pf-state-title { color: var(--primary-strong); }
+.is-failed .pf-badge { background: var(--danger-soft); color: var(--danger); }
+.is-failed .pf-state-txt { color: var(--danger); }
+.pf-err { display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-3); border-radius: var(--radius-md); background: var(--danger-soft); color: var(--danger); font-size: var(--text-sm); }
+.pf-err mat-icon { flex-shrink: 0; }
     `]
 })
 export class PaymentFlowComponent implements OnInit {
@@ -147,6 +202,14 @@ export class PaymentFlowComponent implements OnInit {
 
     readonly methodLabel = computed(() => this.methodInfo()?.label ?? PAYMENT_METHOD_LABELS[this.method()]);
     readonly needsPhone = computed(() => this.methodInfo()?.requiresPhone ?? this.method() !== PaymentMethod.CARD);
+
+    /** Code USSD éventuel (ex. *144*4*6#) extrait des instructions, mis en avant à l'écran. */
+    readonly ussdCode = computed(() => this.payment()?.instructions?.match(/\*[0-9*]+#/)?.[0] ?? null);
+
+    /** Lien tel: — le # doit être encodé. */
+    encodeUssd(code: string): string {
+        return encodeURIComponent(code);
+    }
 
     readonly phone = new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.pattern(PHONE_PATTERN)] });
     readonly otp = new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.pattern(/^[0-9]{6}$/)] });

@@ -13,7 +13,6 @@ import { MatRadioModule } from '@angular/material/radio';
 import { MatSelectModule } from '@angular/material/select';
 import { MatIconModule } from '@angular/material/icon';
 import { MatCheckboxModule } from '@angular/material/checkbox';
-import { MatDividerModule } from '@angular/material/divider';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
 import { AuthService } from '@core/services/auth.service';
@@ -35,7 +34,6 @@ import {
 import { Address } from '@shared/models/user.model';
 import { Region } from '@shared/models/region.model';
 import { PHONE_PATTERN, PaymentFlowComponent } from '@shared/components/payment-flow/payment-flow.component';
-import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
 
 interface DeliveryOption {
     code: DeliveryMethod;
@@ -46,9 +44,9 @@ interface DeliveryOption {
 }
 
 const DELIVERY_OPTIONS: DeliveryOption[] = [
-    { code: 'standard', label: 'Livraison standard', icon: 'schedule', iconClass: 'co-oi-std' },
-    { code: 'express', label: 'Express', icon: 'bolt', iconClass: 'co-oi-exp', tag: { label: 'Rapide', cls: 'co-tag-amb' } },
-    { code: 'pickup', label: 'Retrait en point relais', icon: 'store', iconClass: 'co-oi-pur', tag: { label: 'Économique', cls: 'co-tag-grn' } }
+    { code: 'standard', label: 'Livraison standard', icon: 'local_shipping', iconClass: '' },
+    { code: 'express', label: 'Express', icon: 'bolt', iconClass: '', tag: { label: 'Rapide', cls: 'badge-accent' } },
+    { code: 'pickup', label: 'Retrait en point relais', icon: 'store', iconClass: '', tag: { label: 'Économique', cls: 'badge-success' } }
 ];
 
 interface StockIssue {
@@ -63,522 +61,464 @@ interface StockIssue {
     imports: [
         CommonModule, RouterLink, ReactiveFormsModule, MatStepperModule, MatFormFieldModule,
         MatInputModule, MatButtonModule, MatRadioModule, MatSelectModule, MatCheckboxModule,
-        MatIconModule, MatDividerModule, MatProgressSpinnerModule,
-        PaymentFlowComponent, LoadingSpinnerComponent
+        MatIconModule, MatProgressSpinnerModule,
+        PaymentFlowComponent
     ],
     template: `
-<div class="co-page">
+<div class="container page-content co-page">
 
-  <!-- HERO WITH STEP PROGRESS -->
-  <div class="co-hero">
-    <div class="co-hero-inner">
-      <div class="co-hero-left">
-        <h1 class="co-hero-title">Finaliser la commande</h1>
-        <p class="co-hero-sub">Quelques étapes pour recevoir vos produits</p>
-      </div>
-      <ol class="co-steps-bar" aria-label="Étapes de la commande">
-        <ng-container *ngFor="let s of steps; let i = index">
-          <li class="co-step-dot" [class.co-step-dot--done]="stepper.selectedIndex > i" [class.co-step-dot--active]="stepper.selectedIndex === i"
-              [attr.aria-current]="stepper.selectedIndex === i ? 'step' : null">
-            <div class="co-step-num">
-              <mat-icon *ngIf="stepper.selectedIndex > i" class="co-chk" aria-hidden="true">check</mat-icon>
-              <span *ngIf="stepper.selectedIndex <= i">{{ i + 1 }}</span>
-            </div>
-            <span class="co-step-lbl">{{ s }}</span>
-          </li>
-          <li *ngIf="i < steps.length - 1" class="co-step-line" [class.co-step-line--done]="stepper.selectedIndex > i" aria-hidden="true"></li>
-        </ng-container>
-      </ol>
+  <header class="page-header co-head">
+    <div>
+      <a routerLink="/cart" class="co-back"><mat-icon aria-hidden="true">arrow_back</mat-icon> Panier</a>
+      <h1>Finaliser la commande</h1>
     </div>
-  </div>
+    <p class="co-secure"><mat-icon aria-hidden="true">lock</mat-icon> Paiement sécurisé</p>
+  </header>
 
-  <!-- BODY -->
+  <!-- Indicateur d'étapes -->
+  <nav class="co-steps" aria-label="Étapes de la commande">
+    <ol>
+      @for (s of steps; track s; let i = $index) {
+        <li [class.is-done]="stepper.selectedIndex > i" [class.is-current]="stepper.selectedIndex === i"
+            [attr.aria-current]="stepper.selectedIndex === i ? 'step' : null">
+          <span class="co-step-num">
+            @if (stepper.selectedIndex > i) { <mat-icon aria-hidden="true">check</mat-icon><span class="sr-only">Terminé :</span> }
+            @else { {{ i + 1 }} }
+          </span>
+          <span class="co-step-lbl">{{ s }}</span>
+        </li>
+      }
+    </ol>
+    <p class="co-step-now" aria-live="polite">Étape {{ stepper.selectedIndex + 1 }} sur {{ steps.length }} · <strong>{{ steps[stepper.selectedIndex] }}</strong></p>
+  </nav>
+
   <div class="co-body">
-
-    <!-- MAIN STEPPER -->
     <div class="co-main">
-      <mat-stepper linear #stepper class="co-stepper">
+      <mat-stepper linear #stepper class="co-stepper" (selectionChange)="onStepChange()">
 
-        <!-- ── STEP 1: ADRESSE ── -->
+        <!-- 1. Adresse -->
         <mat-step [stepControl]="addressForm" [editable]="!placedOrder()">
           <ng-template matStepLabel>Adresse</ng-template>
-          <form [formGroup]="addressForm" class="co-card">
-            <div class="co-card-hdr">
-              <div class="co-card-ic co-ic-grn"><mat-icon>location_on</mat-icon></div>
-              <div>
-                <h2 class="co-card-title">Adresse de livraison</h2>
-                <p class="co-card-sub">Où souhaitez-vous être livré ?</p>
+          <form [formGroup]="addressForm" class="card co-card">
+            <h2 class="co-title"><mat-icon aria-hidden="true">location_on</mat-icon> Adresse de livraison</h2>
+
+            @if (addressesLoading()) {
+              <div class="co-opts" aria-busy="true" aria-label="Chargement de vos adresses">
+                <span class="skeleton co-sk"></span><span class="skeleton co-sk"></span>
               </div>
-            </div>
+            } @else {
+              <mat-radio-group formControlName="choice" class="co-opts" aria-label="Adresse de livraison">
+                @for (address of addresses(); track address.id) {
+                  <label class="co-opt" [class.is-selected]="addressForm.controls.choice.value === address.id">
+                    <mat-radio-button [value]="address.id"></mat-radio-button>
+                    <span class="co-opt-txt">
+                      <span class="co-opt-name">
+                        {{ address.label || 'Adresse' }}
+                        @if (address.isDefault) { <span class="badge badge-primary">Par défaut</span> }
+                      </span>
+                      <span class="co-opt-desc">{{ address.fullName || fullUserName() }} · {{ address.phone || userPhone() }}</span>
+                      <span class="co-opt-desc">{{ address.street }}, {{ address.city }} ({{ address.region }})</span>
+                    </span>
+                  </label>
+                }
+                <label class="co-opt" [class.is-selected]="addressForm.controls.choice.value === 'new'">
+                  <mat-radio-button value="new"></mat-radio-button>
+                  <span class="co-opt-txt">
+                    <span class="co-opt-name"><mat-icon aria-hidden="true">add_location_alt</mat-icon> Nouvelle adresse</span>
+                    <span class="co-opt-desc">Saisir une autre adresse de livraison</span>
+                  </span>
+                </label>
+              </mat-radio-group>
+            }
 
-            <app-loading-spinner *ngIf="addressesLoading()" [size]="32" message="Chargement de vos adresses..."></app-loading-spinner>
-
-            <mat-radio-group *ngIf="!addressesLoading()" formControlName="choice" class="co-opts" aria-label="Adresse de livraison">
-              <label class="co-opt" *ngFor="let address of addresses()" [class.co-opt--sel]="addressForm.controls.choice.value === address.id">
-                <mat-radio-button [value]="address.id" class="co-radio"></mat-radio-button>
-                <div class="co-opt-ic co-oi-cash"><mat-icon>home</mat-icon></div>
-                <div class="co-opt-txt">
-                  <div class="co-opt-name">
-                    {{ address.label || 'Adresse' }}
-                    <span class="co-tag co-tag-grn" *ngIf="address.isDefault">Par défaut</span>
-                  </div>
-                  <div class="co-opt-desc">{{ address.fullName || fullUserName() }} — {{ address.phone || userPhone() }}</div>
-                  <div class="co-opt-desc">{{ address.street }}, {{ address.city }} ({{ address.region }})</div>
+            @if (addressForm.controls.choice.value === 'new') {
+              <div formGroupName="newAddress" class="co-new animate-in">
+                <div class="co-f2">
+                  <mat-form-field appearance="outline">
+                    <mat-label>Nom complet</mat-label>
+                    <input matInput formControlName="fullName" autocomplete="name" required>
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Téléphone</mat-label>
+                    <input matInput type="tel" inputmode="tel" formControlName="phone" autocomplete="tel" required placeholder="+226 70 00 00 00">
+                    <mat-error>Numéro invalide (8 à 20 chiffres)</mat-error>
+                  </mat-form-field>
                 </div>
-              </label>
-              <label class="co-opt" [class.co-opt--sel]="addressForm.controls.choice.value === 'new'">
-                <mat-radio-button value="new" class="co-radio"></mat-radio-button>
-                <div class="co-opt-ic co-oi-std"><mat-icon>add_location_alt</mat-icon></div>
-                <div class="co-opt-txt">
-                  <div class="co-opt-name">Nouvelle adresse</div>
-                  <div class="co-opt-desc">Saisir une autre adresse de livraison</div>
+                <mat-form-field appearance="outline" class="co-fw">
+                  <mat-label>Quartier / Secteur / Rue</mat-label>
+                  <textarea matInput formControlName="street" rows="2" required autocomplete="street-address"
+                            placeholder="Ex : Patte d'oie, Secteur 15, face à la pharmacie…"></textarea>
+                  <mat-hint>Des repères facilitent la livraison</mat-hint>
+                </mat-form-field>
+                <div class="co-f2">
+                  <mat-form-field appearance="outline">
+                    <mat-label>Ville</mat-label>
+                    <input matInput formControlName="city" autocomplete="address-level2" required>
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Région</mat-label>
+                    <mat-select formControlName="region" required>
+                      @for (region of regions(); track region.name) {
+                        <mat-option [value]="region.name">{{ region.name }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
                 </div>
-              </label>
-            </mat-radio-group>
-
-            <div *ngIf="addressForm.controls.choice.value === 'new'" formGroupName="newAddress" class="co-new-addr">
-              <div class="co-f2">
-                <mat-form-field appearance="outline" class="co-f">
-                  <mat-label>Nom complet</mat-label>
-                  <input matInput formControlName="fullName" autocomplete="name" required>
-                </mat-form-field>
-                <mat-form-field appearance="outline" class="co-f">
-                  <mat-label>Téléphone</mat-label>
-                  <input matInput type="tel" formControlName="phone" autocomplete="tel" required placeholder="+226 70 00 00 00">
-                  <mat-error>Numéro invalide (8 à 20 chiffres)</mat-error>
-                </mat-form-field>
+                <mat-checkbox formControlName="saveToBook">Enregistrer dans mon carnet d'adresses</mat-checkbox>
               </div>
-              <mat-form-field appearance="outline" class="co-fw">
-                <mat-label>Quartier / Secteur / Rue</mat-label>
-                <textarea matInput formControlName="street" rows="2" required autocomplete="street-address"
-                          placeholder="Ex: Patte d'oie, Secteur 15, face à la pharmacie..."></textarea>
-                <mat-hint>Donnez des précisions pour faciliter la livraison</mat-hint>
-              </mat-form-field>
-              <div class="co-f2">
-                <mat-form-field appearance="outline" class="co-f">
-                  <mat-label>Ville</mat-label>
-                  <input matInput formControlName="city" autocomplete="address-level2" required>
-                </mat-form-field>
-                <mat-form-field appearance="outline" class="co-f">
-                  <mat-label>Région</mat-label>
-                  <mat-select formControlName="region" required>
-                    <mat-option *ngFor="let region of regions()" [value]="region.name">{{ region.name }}</mat-option>
-                  </mat-select>
-                </mat-form-field>
-              </div>
-              <mat-checkbox formControlName="saveToBook">Enregistrer dans mon carnet d'adresses</mat-checkbox>
-            </div>
+            }
 
             <div class="co-actions">
-              <button type="button" class="co-btn-next" matStepperNext [disabled]="addressForm.invalid">
-                Suivant <mat-icon>east</mat-icon>
+              <button type="button" class="btn btn-primary btn-lg" matStepperNext [disabled]="addressForm.invalid">
+                Continuer <mat-icon aria-hidden="true">arrow_forward</mat-icon>
               </button>
             </div>
           </form>
         </mat-step>
 
-        <!-- ── STEP 2: MODE DE LIVRAISON ── -->
+        <!-- 2. Livraison -->
         <mat-step [stepControl]="deliveryForm" [editable]="!placedOrder()">
           <ng-template matStepLabel>Livraison</ng-template>
-          <form [formGroup]="deliveryForm" class="co-card">
-            <div class="co-card-hdr">
-              <div class="co-card-ic co-ic-blue"><mat-icon>local_shipping</mat-icon></div>
-              <div>
-                <h2 class="co-card-title">Mode de livraison</h2>
-                <p class="co-card-sub">Livraison en {{ selectedRegion() || 'Burkina Faso' }}</p>
-              </div>
-            </div>
+          <form [formGroup]="deliveryForm" class="card co-card">
+            <h2 class="co-title"><mat-icon aria-hidden="true">local_shipping</mat-icon> Mode de livraison</h2>
+            <p class="co-sub">Livraison en {{ selectedRegion() || 'Burkina Faso' }}</p>
 
             <mat-radio-group formControlName="method" class="co-opts" aria-label="Mode de livraison">
-              <label class="co-opt" *ngFor="let option of deliveryOptions" [class.co-opt--sel]="deliveryForm.controls.method.value === option.code">
-                <mat-radio-button [value]="option.code" class="co-radio"></mat-radio-button>
-                <div class="co-opt-ic" [ngClass]="option.iconClass"><mat-icon>{{ option.icon }}</mat-icon></div>
-                <div class="co-opt-txt">
-                  <div class="co-opt-name">
-                    {{ option.label }}
-                    <span *ngIf="option.tag" class="co-tag" [ngClass]="option.tag.cls">{{ option.tag.label }}</span>
-                  </div>
-                  <div class="co-opt-desc" *ngIf="quotes()?.[option.code] as q">
-                    Délai estimé : {{ q.estimatedDays }} jour(s)
-                  </div>
-                </div>
-                <span class="co-opt-cost" *ngIf="quotes()?.[option.code] as q; else costLoading">
-                  {{ q.shippingCost === 0 ? 'Offerte' : (q.shippingCost | number:'1.0-0') + ' FCFA' }}
-                </span>
-                <ng-template #costLoading><span class="co-opt-cost">—</span></ng-template>
-              </label>
+              @for (option of deliveryOptions; track option.code) {
+                <label class="co-opt" [class.is-selected]="deliveryForm.controls.method.value === option.code">
+                  <mat-radio-button [value]="option.code"></mat-radio-button>
+                  <span class="co-ic" aria-hidden="true"><mat-icon>{{ option.icon }}</mat-icon></span>
+                  <span class="co-opt-txt">
+                    <span class="co-opt-name">
+                      {{ option.label }}
+                      @if (option.tag) { <span class="badge" [ngClass]="option.tag.cls">{{ option.tag.label }}</span> }
+                    </span>
+                    @if (quotes()?.[option.code]; as q) {
+                      <span class="co-opt-desc">Délai estimé : {{ q.estimatedDays }} jour{{ q.estimatedDays > 1 ? 's' : '' }}</span>
+                    }
+                  </span>
+                  <span class="co-cost" [class.is-free]="quotes()?.[option.code]?.shippingCost === 0">
+                    @if (quotes()?.[option.code]; as q) { {{ q.shippingCost === 0 ? 'Offerte' : (q.shippingCost | number:'1.0-0') + ' FCFA' }} }
+                    @else { <span class="skeleton co-sk-cost"></span> }
+                  </span>
+                </label>
+              }
             </mat-radio-group>
 
-            <p class="co-hint" *ngIf="freeShippingThreshold() as threshold">
-              <mat-icon aria-hidden="true">info</mat-icon>
-              Livraison standard offerte dès {{ threshold | number:'1.0-0' }} FCFA d'achat.
-            </p>
+            @if (freeShippingThreshold(); as threshold) {
+              <p class="co-hint"><mat-icon aria-hidden="true">info</mat-icon>
+                Livraison standard offerte dès {{ threshold | number:'1.0-0' }} FCFA d'achat.</p>
+            }
 
-            <div class="co-actions co-actions-2">
-              <button type="button" class="co-btn-back" matStepperPrevious><mat-icon>west</mat-icon> Retour</button>
-              <button type="button" class="co-btn-next" matStepperNext>Suivant <mat-icon>east</mat-icon></button>
+            <div class="co-actions">
+              <button type="button" class="btn btn-outline btn-lg" matStepperPrevious><mat-icon aria-hidden="true">arrow_back</mat-icon> Retour</button>
+              <button type="button" class="btn btn-primary btn-lg" matStepperNext>Continuer <mat-icon aria-hidden="true">arrow_forward</mat-icon></button>
             </div>
           </form>
         </mat-step>
 
-        <!-- ── STEP 3: PAIEMENT ── -->
+        <!-- 3. Paiement -->
         <mat-step [stepControl]="paymentForm" [editable]="!placedOrder()">
           <ng-template matStepLabel>Paiement</ng-template>
-          <form [formGroup]="paymentForm" class="co-card">
-            <div class="co-card-hdr">
-              <div class="co-card-ic co-ic-pur"><mat-icon>credit_card</mat-icon></div>
-              <div>
-                <h2 class="co-card-title">Moyen de paiement</h2>
-                <p class="co-card-sub">Choisissez votre méthode préférée</p>
-              </div>
-            </div>
+          <form [formGroup]="paymentForm" class="card co-card">
+            <h2 class="co-title"><mat-icon aria-hidden="true">account_balance_wallet</mat-icon> Moyen de paiement</h2>
 
-            <app-loading-spinner *ngIf="methodsLoading()" [size]="32" message="Chargement des moyens de paiement..."></app-loading-spinner>
+            @if (methodsLoading()) {
+              <div class="co-opts" aria-busy="true" aria-label="Chargement des moyens de paiement">
+                <span class="skeleton co-sk"></span><span class="skeleton co-sk"></span><span class="skeleton co-sk"></span>
+              </div>
+            }
 
             <mat-radio-group formControlName="method" class="co-opts" aria-label="Moyen de paiement">
-              <label class="co-opt" *ngFor="let method of paymentMethods()" [class.co-opt--sel]="paymentForm.controls.method.value === method.code"
-                     [class.co-opt--off]="!method.enabled">
-                <mat-radio-button [value]="method.code" class="co-radio" [disabled]="!method.enabled"></mat-radio-button>
-                <ng-container [ngSwitch]="method.code">
-                  <div *ngSwitchCase="'orange_money'" class="co-pay-logo co-pl-om" aria-hidden="true">OM</div>
-                  <div *ngSwitchCase="'moov_money'" class="co-pay-logo co-pl-moov" aria-hidden="true">Moov</div>
-                  <div *ngSwitchCase="'wave'" class="co-pay-logo co-pl-wave" aria-hidden="true">W</div>
-                  <div *ngSwitchCase="'cash_on_delivery'" class="co-opt-ic co-oi-cash"><mat-icon>payments</mat-icon></div>
-                  <div *ngSwitchDefault class="co-opt-ic co-oi-pur"><mat-icon>credit_card</mat-icon></div>
-                </ng-container>
-                <div class="co-opt-txt">
-                  <div class="co-opt-name">
-                    {{ method.label }}
-                    <span class="co-tag co-tag-neu" *ngIf="!method.enabled">Indisponible</span>
-                  </div>
-                  <div class="co-opt-desc">{{ method.description }}</div>
-                </div>
-              </label>
+              @for (method of paymentMethods(); track method.code) {
+                <label class="co-opt" [class.is-selected]="paymentForm.controls.method.value === method.code" [class.is-off]="!method.enabled">
+                  <mat-radio-button [value]="method.code" [disabled]="!method.enabled"></mat-radio-button>
+                  <span class="op" [attr.data-op]="method.code" aria-hidden="true">
+                    @switch (method.code) {
+                      @case ('orange_money') { OM }
+                      @case ('moov_money') { Moov }
+                      @case ('wave') { Wave }
+                      @case ('cash_on_delivery') { <mat-icon>payments</mat-icon> }
+                      @default { <mat-icon>credit_card</mat-icon> }
+                    }
+                  </span>
+                  <span class="co-opt-txt">
+                    <span class="co-opt-name">
+                      {{ method.label }}
+                      @if (!method.enabled) { <span class="badge">Indisponible</span> }
+                    </span>
+                    <span class="co-opt-desc">{{ method.description }}</span>
+                  </span>
+                </label>
+              }
             </mat-radio-group>
 
-            <mat-form-field appearance="outline" class="co-fw co-pay-phone" *ngIf="selectedMethodInfo()?.requiresPhone">
-              <mat-label>Numéro {{ selectedMethodInfo()?.label }}</mat-label>
-              <input matInput type="tel" formControlName="phone" autocomplete="tel" placeholder="+226 70 00 00 00">
-              <mat-hint>Le numéro qui recevra la demande de paiement</mat-hint>
-              <mat-error>Numéro invalide (8 à 20 chiffres)</mat-error>
-            </mat-form-field>
+            @if (selectedMethodInfo()?.requiresPhone) {
+              <mat-form-field appearance="outline" class="co-fw co-phone animate-in">
+                <mat-label>Numéro {{ selectedMethodInfo()?.label }}</mat-label>
+                <input matInput type="tel" inputmode="tel" formControlName="phone" autocomplete="tel" placeholder="+226 70 00 00 00">
+                <mat-hint>Ce numéro recevra la demande de paiement</mat-hint>
+                <mat-error>Numéro invalide (8 à 20 chiffres)</mat-error>
+              </mat-form-field>
+            }
 
-            <div class="co-actions co-actions-2">
-              <button type="button" class="co-btn-back" matStepperPrevious><mat-icon>west</mat-icon> Retour</button>
-              <button type="button" class="co-btn-next" matStepperNext [disabled]="paymentForm.invalid">Suivant <mat-icon>east</mat-icon></button>
+            <div class="co-actions">
+              <button type="button" class="btn btn-outline btn-lg" matStepperPrevious><mat-icon aria-hidden="true">arrow_back</mat-icon> Retour</button>
+              <button type="button" class="btn btn-primary btn-lg" matStepperNext [disabled]="paymentForm.invalid">Continuer <mat-icon aria-hidden="true">arrow_forward</mat-icon></button>
             </div>
           </form>
         </mat-step>
 
-        <!-- ── STEP 4: RÉCAPITULATIF ── -->
+        <!-- 4. Récapitulatif -->
         <mat-step>
           <ng-template matStepLabel>Récapitulatif</ng-template>
-          <div class="co-card">
-            <div class="co-card-hdr">
-              <div class="co-card-ic co-ic-grn"><mat-icon>fact_check</mat-icon></div>
+          <div class="card co-card">
+            <h2 class="co-title"><mat-icon aria-hidden="true">fact_check</mat-icon>
+              {{ placedOrder() ? 'Commande ' + placedOrder()!.orderNumber : 'Vérifiez votre commande' }}</h2>
+            <p class="co-sub">{{ placedOrder() ? 'Votre commande est enregistrée. Il reste à régler le paiement.' : 'Tout est correct ? Confirmez pour passer commande.' }}</p>
+
+            <dl class="co-review">
               <div>
-                <h2 class="co-card-title">{{ placedOrder() ? 'Commande ' + placedOrder()!.orderNumber : 'Vérifiez votre commande' }}</h2>
-                <p class="co-card-sub" *ngIf="!placedOrder()">Tout est correct ? Confirmez pour passer commande.</p>
-                <p class="co-card-sub" *ngIf="placedOrder()">Votre commande est enregistrée. Il reste à régler le paiement.</p>
+                <dt><mat-icon aria-hidden="true">location_on</mat-icon> Livraison à</dt>
+                <dd>
+                  @if (shippingAddress(); as address) {
+                    <strong>{{ address.fullName }}</strong>
+                    <span>{{ address.street }}, {{ address.city }} ({{ address.region }})</span>
+                    <span>{{ address.phone }}</span>
+                  }
+                </dd>
+                @if (!placedOrder()) { <button type="button" class="btn btn-ghost btn-sm" (click)="stepper.selectedIndex = 0">Modifier</button> }
               </div>
-            </div>
+              <div>
+                <dt><mat-icon aria-hidden="true">local_shipping</mat-icon> Mode</dt>
+                <dd><strong>{{ deliveryLabel() }}</strong></dd>
+                @if (!placedOrder()) { <button type="button" class="btn btn-ghost btn-sm" (click)="stepper.selectedIndex = 1">Modifier</button> }
+              </div>
+              <div>
+                <dt><mat-icon aria-hidden="true">account_balance_wallet</mat-icon> Paiement</dt>
+                <dd>
+                  <strong>{{ paymentLabel() }}</strong>
+                  @if (selectedMethodInfo()?.requiresPhone) { <span>{{ paymentForm.controls.phone.value }}</span> }
+                </dd>
+                @if (!placedOrder()) { <button type="button" class="btn btn-ghost btn-sm" (click)="stepper.selectedIndex = 2">Modifier</button> }
+              </div>
+            </dl>
 
-            <div class="co-confirm-box">
-              <div class="co-conf-row">
-                <div class="co-conf-ic co-conf-ic-grn"><mat-icon>location_on</mat-icon></div>
-                <div class="co-conf-body" *ngIf="shippingAddress() as address">
-                  <div class="co-conf-lbl">Adresse de livraison</div>
-                  <div class="co-conf-val">{{ address.fullName }}</div>
-                  <div class="co-conf-sub">{{ address.street }}, {{ address.city }} ({{ address.region }})</div>
-                  <div class="co-conf-sub">{{ address.phone }}</div>
-                </div>
-              </div>
-              <div class="co-conf-div"></div>
-              <div class="co-conf-row">
-                <div class="co-conf-ic co-conf-ic-blue"><mat-icon>local_shipping</mat-icon></div>
-                <div class="co-conf-body">
-                  <div class="co-conf-lbl">Mode de livraison</div>
-                  <div class="co-conf-val">{{ deliveryLabel() }}</div>
-                </div>
-              </div>
-              <div class="co-conf-div"></div>
-              <div class="co-conf-row">
-                <div class="co-conf-ic co-conf-ic-pur"><mat-icon>credit_card</mat-icon></div>
-                <div class="co-conf-body">
-                  <div class="co-conf-lbl">Paiement</div>
-                  <div class="co-conf-val">{{ paymentLabel() }}</div>
-                  <div class="co-conf-sub" *ngIf="selectedMethodInfo()?.requiresPhone">{{ paymentForm.controls.phone.value }}</div>
-                </div>
-              </div>
-            </div>
-
-            <ng-container *ngIf="!placedOrder(); else payStep">
+            @if (!placedOrder()) {
               <mat-form-field appearance="outline" class="co-fw">
                 <mat-label>Note pour la livraison (facultatif)</mat-label>
                 <textarea matInput [formControl]="notes" rows="2" maxlength="1000"></textarea>
               </mat-form-field>
 
-              <div class="co-stock-err" role="alert" *ngIf="stockIssues().length">
-                <div class="co-stock-title"><mat-icon>inventory</mat-icon> Certains articles ne peuvent pas être commandés</div>
-                <ul>
-                  <li *ngFor="let issue of stockIssues()"><strong>{{ issue.name }}</strong> : {{ issue.message }}</li>
-                </ul>
-                <a routerLink="/cart" class="co-link">Modifier mon panier</a>
+              <div aria-live="polite">
+                @if (stockIssues().length) {
+                  <div class="co-alert" role="alert">
+                    <p class="co-alert-title"><mat-icon aria-hidden="true">inventory</mat-icon> Certains articles ne peuvent pas être commandés</p>
+                    <ul>
+                      @for (issue of stockIssues(); track issue.productId) { <li><strong>{{ issue.name }}</strong> : {{ issue.message }}</li> }
+                    </ul>
+                    <a routerLink="/cart" class="btn btn-outline btn-sm">Modifier mon panier</a>
+                  </div>
+                }
+                @if (orderError()) { <p class="co-alert" role="alert">{{ orderError() }}</p> }
               </div>
-              <p class="co-err" role="alert" *ngIf="orderError()">{{ orderError() }}</p>
 
-              <div class="co-secure-badge">
-                <mat-icon>lock</mat-icon>
-                <span>Le montant définitif (prix et frais de livraison) est calculé par le serveur à la validation.</span>
-              </div>
+              <p class="co-hint"><mat-icon aria-hidden="true">lock</mat-icon>
+                Le montant définitif (prix et livraison) est calculé par le serveur à la validation.</p>
 
-              <div class="co-actions co-actions-2">
-                <button type="button" class="co-btn-back" matStepperPrevious><mat-icon>west</mat-icon> Retour</button>
-                <button type="button" class="co-btn-confirm" (click)="placeOrder()" [disabled]="placing()">
-                  <mat-spinner *ngIf="placing()" diameter="20" class="co-spin"></mat-spinner>
-                  <mat-icon *ngIf="!placing()">check_circle</mat-icon>
-                  <span>{{ placing() ? 'Traitement...' : (isCashOnDelivery() ? 'Commander' : 'Payer') + ' · ' + (estimatedTotal() | number:'1.0-0') + ' FCFA' }}</span>
+              <div class="co-actions">
+                <button type="button" class="btn btn-outline btn-lg" matStepperPrevious><mat-icon aria-hidden="true">arrow_back</mat-icon> Retour</button>
+                <button type="button" class="btn btn-primary btn-lg co-confirm" (click)="placeOrder()" [disabled]="placing()" [attr.aria-busy]="placing()">
+                  @if (placing()) { <mat-spinner diameter="20" class="co-spin" aria-hidden="true"></mat-spinner> Traitement… }
+                  @else {
+                    <mat-icon aria-hidden="true">check_circle</mat-icon>
+                    {{ (isCashOnDelivery() ? 'Commander' : 'Payer') + ' · ' + (estimatedTotal() | number:'1.0-0') + ' FCFA' }}
+                  }
                 </button>
               </div>
-            </ng-container>
-
-            <ng-template #payStep>
-              <app-payment-flow
-                *ngIf="placedOrder() as order"
-                [orderId]="order.id"
-                [method]="order.paymentMethod"
-                [methodInfo]="selectedMethodInfo()"
-                [amount]="order.total"
-                [initialPhone]="paymentForm.controls.phone.value"
-                [autoStart]="true"
-                (succeeded)="goToSuccess(order.id)">
-              </app-payment-flow>
-              <p class="co-later">
-                Vous pourrez aussi payer plus tard depuis
-                <a class="co-link" [routerLink]="['/orders', placedOrder()!.id]">le détail de la commande</a>.
-              </p>
-            </ng-template>
+            } @else {
+              @if (placedOrder(); as order) {
+                <app-payment-flow
+                  [orderId]="order.id"
+                  [method]="order.paymentMethod"
+                  [methodInfo]="selectedMethodInfo()"
+                  [amount]="order.total"
+                  [initialPhone]="paymentForm.controls.phone.value"
+                  [autoStart]="true"
+                  (succeeded)="goToSuccess(order.id)">
+                </app-payment-flow>
+                <p class="co-hint">
+                  Vous pourrez aussi payer plus tard depuis
+                  <a [routerLink]="['/orders', order.id]">le détail de la commande</a>.
+                </p>
+              }
+            }
           </div>
         </mat-step>
 
       </mat-stepper>
     </div>
 
-    <!-- SIDEBAR -->
-    <div class="co-aside">
-      <div class="co-aside-wrap">
-        <div class="co-aside-hdr">
-          <mat-icon>shopping_bag</mat-icon>
-          <span>{{ placedOrder() ? 'Votre commande' : 'Votre panier (' + cartCount() + ')' }}</span>
-        </div>
+    <!-- Récapitulatif -->
+    <aside class="card co-aside" aria-labelledby="co-aside-title">
+      <h2 id="co-aside-title" class="co-aside-title">
+        {{ placedOrder() ? 'Votre commande' : 'Votre panier (' + cartCount() + ')' }}
+      </h2>
 
-        <!-- Après validation : montants renvoyés par l'API -->
-        <ng-container *ngIf="placedOrder() as order; else cartSummary">
-          <div class="co-aside-items">
-            <div *ngFor="let item of order.items" class="co-aitem">
-              <div class="co-aitem-img-wrap">
-                <img *ngIf="item.image" [src]="item.image" class="co-aitem-img" [alt]="item.name">
-                <span class="co-aitem-qty">{{ item.quantity }}</span>
-              </div>
-              <div class="co-aitem-info">
-                <div class="co-aitem-name">{{ item.name }}</div>
-                <div class="co-aitem-price">{{ item.total | number:'1.0-0' }} FCFA</div>
-              </div>
-            </div>
-          </div>
-          <div class="co-aside-totals">
-            <div class="co-atot-row"><span>Sous-total</span><span>{{ order.subtotal | number:'1.0-0' }} FCFA</span></div>
-            <div class="co-atot-row"><span>Livraison</span><span>{{ order.shippingCost | number:'1.0-0' }} FCFA</span></div>
-            <div class="co-atot-row" *ngIf="order.discount"><span>Réduction</span><span>-{{ order.discount | number:'1.0-0' }} FCFA</span></div>
-            <div class="co-atot-row" *ngIf="order.tax"><span>Taxes</span><span>{{ order.tax | number:'1.0-0' }} FCFA</span></div>
-            <div class="co-atot-final">
-              <span>Total à payer</span>
-              <strong>{{ order.total | number:'1.0-0' }} FCFA</strong>
-            </div>
-          </div>
-        </ng-container>
+      @if (placedOrder(); as order) {
+        <ul class="co-items" role="list">
+          @for (item of order.items; track $index) {
+            <li>
+              <span class="co-thumb">
+                @if (item.image) { <img [src]="item.image" alt="" loading="lazy"> }
+                <span class="co-qty" [attr.aria-label]="'Quantité ' + item.quantity">{{ item.quantity }}</span>
+              </span>
+              <span class="co-item-name">{{ item.name }}</span>
+              <span class="co-item-price">{{ item.total | number:'1.0-0' }} FCFA</span>
+            </li>
+          }
+        </ul>
+        <dl class="co-totals">
+          <div><dt>Sous-total</dt><dd>{{ order.subtotal | number:'1.0-0' }} FCFA</dd></div>
+          <div><dt>Livraison</dt><dd>{{ order.shippingCost | number:'1.0-0' }} FCFA</dd></div>
+          @if (order.discount) { <div><dt>Réduction</dt><dd>-{{ order.discount | number:'1.0-0' }} FCFA</dd></div> }
+          @if (order.tax) { <div><dt>Taxes</dt><dd>{{ order.tax | number:'1.0-0' }} FCFA</dd></div> }
+          <div class="co-grand"><dt>Total à payer</dt><dd class="price">{{ order.total | number:'1.0-0' }}<span class="currency">FCFA</span></dd></div>
+        </dl>
+      } @else {
+        <ul class="co-items" role="list">
+          @for (item of cartItems(); track item.id) {
+            <li>
+              <span class="co-thumb">
+                @if (item.product?.images?.[0]; as img) { <img [src]="img" alt="" loading="lazy"> }
+                <span class="co-qty" [attr.aria-label]="'Quantité ' + item.quantity">{{ item.quantity }}</span>
+              </span>
+              <span class="co-item-name">{{ item.product?.name }}</span>
+              <span class="co-item-price">{{ (item.product?.price ?? 0) * item.quantity | number:'1.0-0' }} FCFA</span>
+            </li>
+          }
+        </ul>
+        <dl class="co-totals">
+          <div><dt>Sous-total</dt><dd>{{ subtotal() | number:'1.0-0' }} FCFA</dd></div>
+          <div><dt>Livraison</dt><dd>{{ selectedQuote() ? (selectedQuote()!.shippingCost === 0 ? 'Offerte' : (selectedQuote()!.shippingCost | number:'1.0-0') + ' FCFA') : '—' }}</dd></div>
+          <div class="co-grand"><dt>Total estimé</dt><dd class="price">{{ estimatedTotal() | number:'1.0-0' }}<span class="currency">FCFA</span></dd></div>
+        </dl>
+      }
 
-        <ng-template #cartSummary>
-          <div class="co-aside-items">
-            <div *ngFor="let item of cartItems()" class="co-aitem">
-              <div class="co-aitem-img-wrap">
-                <img *ngIf="item.product?.images?.[0]" [src]="item.product?.images?.[0]" class="co-aitem-img" [alt]="item.product?.name ?? 'Produit'">
-                <span class="co-aitem-qty">{{ item.quantity }}</span>
-              </div>
-              <div class="co-aitem-info">
-                <div class="co-aitem-name">{{ item.product?.name }}</div>
-                <div class="co-aitem-price">{{ (item.product?.price ?? 0) * item.quantity | number:'1.0-0' }} FCFA</div>
-              </div>
-            </div>
-          </div>
-          <div class="co-aside-totals">
-            <div class="co-atot-row"><span>Sous-total</span><span>{{ subtotal() | number:'1.0-0' }} FCFA</span></div>
-            <div class="co-atot-row">
-              <span>Livraison</span>
-              <span>{{ selectedQuote() ? (selectedQuote()!.shippingCost | number:'1.0-0') + ' FCFA' : '—' }}</span>
-            </div>
-            <div class="co-atot-final">
-              <span>Total estimé</span>
-              <strong>{{ estimatedTotal() | number:'1.0-0' }} FCFA</strong>
-            </div>
-          </div>
-        </ng-template>
-
-        <div class="co-trust-grid">
-          <div class="co-trust-item"><div class="co-tric co-tric-g"><mat-icon>security</mat-icon></div><span>Sécurisé</span></div>
-          <div class="co-trust-item"><div class="co-tric co-tric-b"><mat-icon>local_shipping</mat-icon></div><span>Livraison rapide</span></div>
-          <div class="co-trust-item"><div class="co-tric co-tric-a"><mat-icon>replay</mat-icon></div><span>Retours faciles</span></div>
-          <div class="co-trust-item"><div class="co-tric co-tric-p"><mat-icon>support_agent</mat-icon></div><span>Support 7j/7</span></div>
-        </div>
-      </div>
-    </div>
-
+      <ul class="co-trust" role="list">
+        <li><mat-icon aria-hidden="true">verified_user</mat-icon> Paiement sécurisé</li>
+        <li><mat-icon aria-hidden="true">support_agent</mat-icon> Support 7j/7</li>
+      </ul>
+    </aside>
   </div>
 </div>
     `,
     styles: [`
-:host { display: block; background: #f8fafc; min-height: 100vh; }
+.co-back { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--tap-target); font-size: var(--text-sm); color: var(--text-secondary); }
+.co-secure { display: none; align-items: center; gap: var(--space-1); margin: 0; font-size: var(--text-sm); font-weight: 600; color: var(--success); }
+mat-icon, mat-radio-button { flex-shrink: 0; }
+.co-back mat-icon, .co-secure mat-icon, .co-hint mat-icon, .co-step-num mat-icon, .co-review dt mat-icon { font-size: 18px; width: 18px; height: 18px; }
 
-.co-hero { background: linear-gradient(135deg, #065f46 0%, #047857 60%, #059669 100%); color: white; padding: 24px 0; }
-.co-hero-inner { max-width: 1200px; margin: 0 auto; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
-.co-hero-title { font-size: 1.5rem; font-weight: 700; margin: 0; }
-.co-hero-sub { font-size: 0.875rem; opacity: 0.85; margin: 4px 0 0; }
+/* Étapes */
+.co-steps { margin-bottom: var(--space-5); }
+.co-steps ol { list-style: none; margin: 0; padding: 0; display: flex; }
+.co-steps li { flex: 1; position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--space-1); font-size: var(--text-xs); color: var(--text-muted); text-align: center; }
+.co-steps li + li::before { content: ''; position: absolute; top: 16px; left: calc(-50% + 22px); right: calc(50% + 22px); height: 2px; background: var(--border); }
+.co-steps li.is-done + li::before { background: var(--primary); }
+.co-step-num { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--border-strong); background: var(--surface); font-weight: 700; font-size: var(--text-sm); color: var(--text-secondary); transition: all var(--dur) var(--ease); }
+.is-done .co-step-num { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-strong); }
+.is-current { color: var(--text); font-weight: 600; }
+.is-current .co-step-num { background: var(--primary); border-color: var(--primary); color: var(--on-primary); box-shadow: var(--focus-ring); }
+.co-step-lbl { display: none; }
+.co-step-now { margin: var(--space-3) 0 0; text-align: center; font-size: var(--text-sm); color: var(--text-secondary); }
 
-.co-steps-bar { display: flex; align-items: center; }
-.co-step-dot { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.co-step-num { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.875rem; background: rgba(255,255,255,.2); border: 2px solid rgba(255,255,255,.35); transition: all .3s; }
-.co-step-dot--active .co-step-num { background: white; color: #059669; border-color: white; box-shadow: 0 0 0 4px rgba(255,255,255,.25); }
-.co-step-dot--done .co-step-num { background: #a7f3d0; color: #065f46; border-color: #a7f3d0; }
-.co-step-lbl { font-size: 0.7rem; opacity: 0.8; white-space: nowrap; }
-.co-step-dot--active .co-step-lbl { opacity: 1; font-weight: 600; }
-.co-step-line { width: 48px; height: 2px; background: rgba(255,255,255,.3); margin: 0 6px 22px; transition: background .3s; }
-.co-step-line--done { background: #a7f3d0; }
-.co-chk { font-size: 18px !important; width: 18px !important; height: 18px !important; }
+.co-body { display: grid; gap: var(--space-6); align-items: start; }
+/* En-tête natif du mat-stepper masqué (remplacé par l'indicateur ci-dessus) */
+:host ::ng-deep .co-stepper .mat-horizontal-stepper-header-container { display: none; }
+:host ::ng-deep .co-stepper .mat-horizontal-content-container { padding: 0; }
+.co-stepper { background: none; }
 
-.co-body { max-width: 1200px; margin: 32px auto; padding: 0 24px; display: grid; grid-template-columns: 1fr 360px; gap: 28px; align-items: start; }
-@media (max-width: 900px) { .co-body { grid-template-columns: 1fr; } .co-aside { order: -1; } }
+.co-card { padding: var(--space-5) var(--space-4); }
+.co-title { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-xl); margin-bottom: var(--space-4); }
+.co-title mat-icon { color: var(--primary); }
+.co-sub { margin: calc(var(--space-3) * -1) 0 var(--space-4); font-size: var(--text-sm); color: var(--text-secondary); }
 
-::ng-deep .mat-horizontal-stepper-header-container { display: none !important; }
-::ng-deep .mat-horizontal-content-container { padding: 0 !important; }
-::ng-deep .co-stepper { box-shadow: none !important; background: transparent !important; }
-::ng-deep .co-stepper .mat-horizontal-stepper-wrapper { background: transparent !important; }
+/* Cartes radio */
+.co-opts { display: grid; gap: var(--space-3); }
+.co-opt { display: flex; align-items: center; gap: var(--space-3); min-height: 64px; padding: var(--space-3) var(--space-4) var(--space-3) var(--space-1); border: 1.5px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); cursor: pointer; transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease); }
+.co-opt:hover { border-color: var(--primary-border); }
+.co-opt.is-selected { border-color: var(--primary); background: var(--primary-tint); box-shadow: inset 0 0 0 1px var(--primary); }
+.co-opt:has(input:focus-visible) { box-shadow: var(--focus-ring); }
+.co-opt.is-off { opacity: 0.6; cursor: not-allowed; }
+.co-opt-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--text-sm); color: var(--text-secondary); overflow-wrap: anywhere; }
+.co-opt-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-base); font-weight: 600; color: var(--text); }
+.co-ic, .op { display: none; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: 50%; background: var(--surface-muted); color: var(--text-secondary); }
+.op { display: grid; font-size: var(--text-xs); font-weight: 700; }
+.is-selected .co-ic, .op[data-op='cash_on_delivery'] { background: var(--primary-soft); color: var(--primary-strong); }
+.op[data-op='orange_money'] { background: var(--accent-soft); color: var(--accent-hover); }
+.op[data-op='moov_money'] { background: var(--info-soft); color: var(--info); }
+.op[data-op='wave'] { background: var(--status-shipped-bg); color: var(--status-shipped); }
+.co-cost { font-weight: 700; white-space: nowrap; }
+.co-cost.is-free { color: var(--success); }
+.co-sk { display: block; height: 64px; border-radius: var(--radius-lg); }
+.co-sk-cost { display: inline-block; width: 56px; height: 14px; }
 
-.co-card { background: white; border-radius: 16px; padding: 28px; box-shadow: 0 1px 3px rgba(0,0,0,.08), 0 4px 16px rgba(0,0,0,.06); }
-.co-card-hdr { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
-.co-card-ic { width: 48px; height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.co-card-ic mat-icon { font-size: 24px; width: 24px; height: 24px; }
-.co-ic-grn { background: #dcfce7; color: #059669; }
-.co-ic-blue { background: #dbeafe; color: #2563eb; }
-.co-ic-pur { background: #ede9fe; color: #7c3aed; }
-.co-card-title { font-size: 1.2rem; font-weight: 700; color: #111827; margin: 0; }
-.co-card-sub { font-size: 0.85rem; color: #6b7280; margin: 3px 0 0; }
+/* Formulaires */
+.co-new { margin-top: var(--space-5); }
+.co-f2 { display: grid; gap: 0 var(--space-3); }
+.co-f2 mat-form-field, .co-fw { width: 100%; }
+.co-phone { margin-top: var(--space-4); }
+.co-hint { display: flex; gap: var(--space-2); margin: var(--space-4) 0 0; font-size: var(--text-sm); color: var(--text-secondary); }
+.co-hint mat-icon { color: var(--primary); }
+.co-actions { display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; gap: var(--space-3); margin-top: var(--space-6); padding-top: var(--space-5); border-top: 1px solid var(--border); }
+.co-actions .btn { flex: 1 1 auto; }
+.co-spin { --mat-progress-spinner-active-indicator-color: var(--on-primary); }
 
-.co-f2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-@media (max-width: 600px) { .co-f2 { grid-template-columns: 1fr; } }
-.co-f { width: 100%; }
-.co-fw { width: 100%; display: block; }
+/* Vérification (étape 4) */
+.co-review { margin: 0 0 var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.co-review > div { display: grid; grid-template-columns: 1fr auto; gap: var(--space-1) var(--space-3); padding: var(--space-4); }
+.co-review > div + div, .co-totals .co-grand { border-top: 1px solid var(--border); }
+.co-review dt { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+.co-review dt mat-icon { color: var(--primary); }
+.co-review dd { grid-column: 1; margin: 0; display: flex; flex-direction: column; font-size: var(--text-sm); color: var(--text-secondary); }
+.co-review dd strong { font-size: var(--text-base); color: var(--text); }
+.co-review .btn { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+.co-alert { margin: 0 0 var(--space-4); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--danger-soft); color: var(--danger); font-size: var(--text-sm); }
+.co-alert-title { display: flex; gap: var(--space-2); margin: 0; font-weight: 700; }
 
-.co-actions { display: flex; justify-content: flex-end; margin-top: 24px; padding-top: 20px; border-top: 1px solid #f1f5f9; }
-.co-actions-2 { justify-content: space-between; }
-.co-btn-next { display: flex; align-items: center; gap: 8px; padding: 12px 28px; background: linear-gradient(135deg, #059669, #047857); color: white; border: none; border-radius: 10px; font-size: 0.9rem; font-weight: 600; cursor: pointer; transition: all .2s; box-shadow: 0 4px 12px rgba(5,150,105,.35); }
-.co-btn-next:hover:not([disabled]) { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(5,150,105,.45); }
-.co-btn-next[disabled] { opacity: 0.5; cursor: not-allowed; }
-.co-btn-back { display: flex; align-items: center; gap: 6px; padding: 12px 20px; background: transparent; color: #6b7280; border: 1px solid #e5e7eb; border-radius: 10px; font-size: 0.875rem; font-weight: 500; cursor: pointer; transition: all .2s; }
-.co-btn-back:hover { background: #f9fafb; border-color: #d1d5db; color: #374151; }
+/* Colonne récapitulatif */
+.co-aside-title { font-size: var(--text-lg); margin-bottom: var(--space-4); }
+.co-items { list-style: none; margin: 0 0 var(--space-4); padding: 6px 0 0; display: grid; gap: var(--space-3); max-height: 280px; overflow-y: auto; }
+.co-items li { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); font-size: var(--text-sm); }
+.co-thumb { position: relative; width: 52px; height: 52px; border-radius: var(--radius-md); background: var(--surface-muted); }
+.co-thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.co-qty { position: absolute; top: -6px; right: -6px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: var(--radius-full); background: var(--text-secondary); color: var(--text-inverse); font-size: 11px; font-weight: 700; }
+.co-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.co-item-price { font-weight: 600; white-space: nowrap; }
+.co-totals { margin: 0; padding-top: var(--space-4); border-top: 1px solid var(--border); display: grid; gap: var(--space-2); }
+.co-totals div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); font-size: var(--text-sm); color: var(--text-secondary); }
+.co-totals dd { margin: 0; font-weight: 600; color: var(--text); }
+.co-totals .co-grand { margin-top: var(--space-2); padding-top: var(--space-3); font-weight: 700; color: var(--text); }
+.co-grand dd { font-size: var(--text-2xl); }
+.co-trust { list-style: none; margin: var(--space-4) 0 0; padding: var(--space-4) 0 0; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); font-size: var(--text-xs); color: var(--text-secondary); }
+.co-trust mat-icon { font-size: 16px; width: 16px; height: 16px; vertical-align: -3px; margin-right: var(--space-1); color: var(--primary); }
 
-.co-opts { display: flex; flex-direction: column; gap: 12px; }
-.co-opt { display: flex; align-items: center; gap: 14px; padding: 16px 20px; border: 1.5px solid #e5e7eb; border-radius: 12px; cursor: pointer; transition: all .2s; }
-.co-opt:hover { border-color: #a7f3d0; background: #f9fffe; }
-.co-opt--sel { border-color: #059669 !important; background: #f0fdf4 !important; }
-.co-opt-ic { width: 42px; height: 42px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.co-opt-ic mat-icon { font-size: 22px; width: 22px; height: 22px; }
-.co-oi-std { background: #e0f2fe; color: #0284c7; }
-.co-oi-exp { background: #fef3c7; color: #d97706; }
-.co-oi-pur { background: #f3e8ff; color: #7c3aed; }
-.co-oi-cash { background: #dcfce7; color: #059669; }
-.co-opt-txt { flex: 1; min-width: 0; }
-.co-opt-name { font-weight: 600; font-size: 0.9rem; color: #111827; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.co-opt-desc { font-size: 0.8rem; color: #6b7280; margin-top: 2px; }
-.co-opt-cost { font-weight: 700; font-size: 0.95rem; color: #374151; white-space: nowrap; }
-.co-cost-amb { color: #d97706; }
-.co-cost-grn { color: #059669; }
-.co-radio { flex-shrink: 0; }
-
-.co-pay-logo { width: 42px; height: 42px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 0.85rem; flex-shrink: 0; }
-.co-pl-om { background: #ff6b00; color: white; }
-.co-pl-wave { background: #1a56db; color: white; }
-
-.co-tag { font-size: 0.65rem; font-weight: 700; padding: 2px 8px; border-radius: 20px; text-transform: uppercase; letter-spacing: .03em; }
-.co-tag-org { background: #ffedd5; color: #ea580c; }
-.co-tag-amb { background: #fef3c7; color: #b45309; }
-.co-tag-grn { background: #dcfce7; color: #059669; }
-.co-tag-neu { background: #f1f5f9; color: #475569; }
-
-.co-confirm-box { background: linear-gradient(135deg, #f0fdf4, #ecfdf5); border: 1px solid #bbf7d0; border-radius: 12px; padding: 20px; margin-bottom: 20px; }
-.co-conf-row { display: flex; align-items: flex-start; gap: 14px; padding: 12px 0; }
-.co-conf-div { border-top: 1px solid #d1fae5; }
-.co-conf-ic { width: 38px; height: 38px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.co-conf-ic mat-icon { font-size: 20px; width: 20px; height: 20px; }
-.co-conf-ic-grn { background: #dcfce7; color: #059669; }
-.co-conf-ic-blue { background: #dbeafe; color: #2563eb; }
-.co-conf-ic-pur { background: #ede9fe; color: #7c3aed; }
-.co-conf-lbl { font-size: 0.7rem; color: #6b7280; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
-.co-conf-val { font-size: 0.9rem; font-weight: 700; color: #111827; margin-top: 2px; }
-.co-conf-sub { font-size: 0.8rem; color: #6b7280; margin-top: 1px; }
-
-.co-secure-badge { display: flex; align-items: center; gap: 10px; font-size: 0.8rem; color: #6b7280; background: #f8fafc; padding: 12px 16px; border-radius: 8px; margin-bottom: 20px; }
-.co-secure-badge mat-icon { font-size: 18px; width: 18px; height: 18px; color: #059669; }
-
-.co-btn-confirm { display: flex; align-items: center; gap: 10px; padding: 13px 28px; background: linear-gradient(135deg, #059669, #047857); color: white; border: none; border-radius: 10px; font-size: 0.9rem; font-weight: 700; cursor: pointer; transition: all .2s; box-shadow: 0 4px 16px rgba(5,150,105,.4); }
-.co-btn-confirm:hover:not([disabled]) { transform: translateY(-1px); box-shadow: 0 6px 22px rgba(5,150,105,.5); }
-.co-btn-confirm[disabled] { opacity: 0.6; cursor: not-allowed; }
-::ng-deep .co-spin { display: inline-flex !important; width: 20px !important; height: 20px !important; }
-::ng-deep .co-spin svg { width: 20px !important; height: 20px !important; }
-::ng-deep .co-spin circle { stroke: white !important; }
-
-.co-aside-wrap { background: white; border-radius: 16px; padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,.08), 0 4px 16px rgba(0,0,0,.06); position: sticky; top: 88px; }
-.co-aside-hdr { display: flex; align-items: center; gap: 10px; font-size: 1rem; font-weight: 700; color: #111827; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid #f1f5f9; }
-.co-aside-hdr mat-icon { color: #059669; }
-.co-aside-items { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; margin-bottom: 20px; padding-right: 4px; }
-.co-aitem { display: flex; gap: 12px; align-items: center; }
-.co-aitem-img-wrap { position: relative; flex-shrink: 0; }
-.co-aitem-img { width: 54px; height: 54px; object-fit: cover; border-radius: 8px; border: 1px solid #f1f5f9; }
-.co-aitem-qty { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; background: #059669; color: white; font-size: 0.7rem; font-weight: 700; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
-.co-aitem-info { flex: 1; min-width: 0; }
-.co-aitem-name { font-size: 0.82rem; font-weight: 600; color: #374151; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.co-aitem-price { font-size: 0.8rem; color: #059669; font-weight: 600; margin-top: 2px; }
-.co-aside-totals { margin-bottom: 20px; }
-.co-atot-row { display: flex; justify-content: space-between; font-size: 0.875rem; color: #6b7280; padding: 6px 0; }
-.co-atot-final { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; background: linear-gradient(135deg, #f0fdf4, #ecfdf5); border: 1px solid #bbf7d0; border-radius: 10px; margin-top: 8px; font-size: 0.875rem; font-weight: 600; color: #065f46; }
-.co-atot-final strong { font-size: 1.1rem; font-weight: 800; }
-.co-trust-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding-top: 16px; border-top: 1px solid #f1f5f9; }
-.co-trust-item { display: flex; align-items: center; gap: 8px; font-size: 0.75rem; color: #6b7280; }
-.co-tric { width: 28px; height: 28px; border-radius: 7px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.co-tric mat-icon { font-size: 14px; width: 14px; height: 14px; }
-.co-tric-g { background: #dcfce7; color: #059669; }
-.co-tric-b { background: #dbeafe; color: #2563eb; }
-.co-tric-a { background: #fef3c7; color: #b45309; }
-.co-tric-p { background: #f3e8ff; color: #7c3aed; }
-
-@media (max-width: 600px) {
-  .co-hero-inner { flex-direction: column; align-items: flex-start; }
-  .co-steps-bar { display: none; }
-  .co-body { padding: 0 16px; margin: 16px auto; }
-  .co-card { padding: 20px 16px; }
+@media (min-width: 640px) {
+  .co-card { padding: var(--space-6); }
+  .co-f2 { grid-template-columns: 1fr 1fr; }
+  .co-ic { display: grid; }
+  .co-actions { justify-content: space-between; }
+  .co-actions .btn { flex: 0 0 auto; }
+  .co-actions .btn:only-child { margin-left: auto; }
+  .co-step-lbl { display: block; }
+  .co-step-now { display: none; }
+  .co-secure { display: inline-flex; }
 }
-.co-steps-bar { list-style: none; margin: 0; padding: 0; }
-.co-new-addr { margin-top: 20px; }
-.co-opt--off { opacity: 0.55; cursor: not-allowed; }
-.co-pl-moov { background: #009fe3; color: white; font-size: 0.7rem; }
-.co-pay-phone { margin-top: 16px; }
-.co-hint { display: flex; align-items: center; gap: 8px; margin: 16px 0 0; font-size: 0.82rem; color: var(--text-muted); }
-.co-hint mat-icon { font-size: 18px; width: 18px; height: 18px; color: var(--primary); }
-.co-stock-err { background: var(--danger-soft); color: var(--danger); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; font-size: 0.875rem; }
-.co-stock-title { display: flex; align-items: center; gap: 8px; font-weight: 700; }
-.co-stock-err ul { margin: 8px 0; padding-left: 20px; }
-.co-err { background: var(--danger-soft); color: var(--danger); border-radius: 10px; padding: 12px 16px; margin: 0 0 16px; font-size: 0.875rem; }
-.co-link { color: var(--primary); font-weight: 600; }
-.co-later { font-size: 0.82rem; color: var(--text-muted); margin: 16px 0 0; }
+@media (min-width: 1024px) {
+  .co-body { grid-template-columns: minmax(0, 1fr) 360px; gap: var(--space-8); }
+  .co-aside { position: sticky; top: calc(var(--header-height) + var(--space-4)); }
+  .co-steps { max-width: 640px; }
+}
     `]
 })
 export class CheckoutComponent implements OnInit {
@@ -785,6 +725,11 @@ export class CheckoutComponent implements OnInit {
                 }
             }
         });
+    }
+
+    /** Changement d'étape : on remonte en haut pour afficher l'indicateur et le début de l'étape (mobile). */
+    onStepChange(): void {
+        if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     goToSuccess(orderId: number): void {

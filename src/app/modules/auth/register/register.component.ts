@@ -4,6 +4,9 @@ import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
@@ -18,413 +21,268 @@ import { RegisterRequest } from '@shared/models/user.model';
     CommonModule,
     ReactiveFormsModule,
     RouterLink,
+    MatFormFieldModule,
+    MatInputModule,
+    MatButtonModule,
     MatIconModule,
     MatProgressSpinnerModule
   ],
   template: `
-    <div class="register-form">
-      <div class="form-header">
-        <h2>Créer un compte</h2>
-        <p>Rejoignez LocalMarket et découvrez les trésors du Burkina Faso</p>
+    <header class="auth-head">
+      <h1>Créer un compte</h1>
+      <p>Rejoignez LocalMarket : achetez local ou ouvrez votre boutique.</p>
+    </header>
+
+    <form [formGroup]="registerForm" (ngSubmit)="onSubmit()" class="auth-form" novalidate>
+      <fieldset class="roles">
+        <legend>Vous souhaitez…</legend>
+        <label class="role">
+          <input type="radio" formControlName="role" value="customer" name="role">
+          <span class="role-icon" aria-hidden="true"><mat-icon>shopping_bag</mat-icon></span>
+          <span class="role-text">
+            <strong>Acheter</strong>
+            <small>Commander auprès des producteurs</small>
+          </span>
+          <mat-icon class="role-check" aria-hidden="true">check_circle</mat-icon>
+        </label>
+        <label class="role">
+          <input type="radio" formControlName="role" value="vendor" name="role">
+          <span class="role-icon" aria-hidden="true"><mat-icon>storefront</mat-icon></span>
+          <span class="role-text">
+            <strong>Vendre</strong>
+            <small>Ouvrir ma boutique en ligne</small>
+          </span>
+          <mat-icon class="role-check" aria-hidden="true">check_circle</mat-icon>
+        </label>
+      </fieldset>
+
+      <div class="grid-2">
+        <mat-form-field appearance="outline">
+          <mat-label>Prénom</mat-label>
+          <input matInput formControlName="firstName" autocomplete="given-name" required>
+          <mat-error *ngIf="registerForm.controls.firstName.hasError('required')">Le prénom est requis</mat-error>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline">
+          <mat-label>Nom</mat-label>
+          <input matInput formControlName="lastName" autocomplete="family-name" required>
+          <mat-error *ngIf="registerForm.controls.lastName.hasError('required')">Le nom est requis</mat-error>
+        </mat-form-field>
       </div>
 
-      <form [formGroup]="registerForm" (ngSubmit)="onSubmit()">
+      <mat-form-field appearance="outline">
+        <mat-label>Téléphone</mat-label>
+        <span matTextPrefix class="phone-prefix">+226&nbsp;</span>
+        <input matInput type="tel" formControlName="phone" autocomplete="tel-national" inputmode="tel"
+               placeholder="70 00 00 00" required>
+        <mat-hint>Utilisé pour le suivi de livraison et le mobile money</mat-hint>
+        <mat-error *ngIf="registerForm.controls.phone.hasError('required')">Le téléphone est requis</mat-error>
+        <mat-error *ngIf="registerForm.controls.phone.hasError('pattern')">Format attendu : 70 00 00 00</mat-error>
+      </mat-form-field>
 
-      <!-- Role Selection -->
-      <div class="role-selection">
-        <label class="role-option" [class.selected]="registerForm.get('role')?.value === 'customer'">
-          <input type="radio" formControlName="role" value="customer">
-          <div class="role-content">
-            <mat-icon>shopping_bag</mat-icon>
-            <span>Je veux acheter</span>
-          </div>
-        </label>
-        <label class="role-option" [class.selected]="registerForm.get('role')?.value === 'vendor'">
-          <input type="radio" formControlName="role" value="vendor">
-          <div class="role-content">
-            <mat-icon>store</mat-icon>
-            <span>Je veux vendre</span>
-          </div>
-        </label>
+      <mat-form-field appearance="outline">
+        <mat-label>Adresse e-mail</mat-label>
+        <input matInput type="email" formControlName="email" autocomplete="email" inputmode="email" required>
+        <mat-error *ngIf="registerForm.controls.email.hasError('required')">L'e-mail est requis</mat-error>
+        <mat-error *ngIf="registerForm.controls.email.hasError('email')">Adresse e-mail invalide</mat-error>
+      </mat-form-field>
+
+      <div class="grid-2">
+        <mat-form-field appearance="outline">
+          <mat-label>Mot de passe</mat-label>
+          <input matInput [type]="hidePassword ? 'password' : 'text'" formControlName="password"
+                 autocomplete="new-password" required>
+          <button mat-icon-button matSuffix type="button" (click)="hidePassword = !hidePassword"
+                  [attr.aria-label]="hidePassword ? 'Afficher les mots de passe' : 'Masquer les mots de passe'"
+                  [attr.aria-pressed]="!hidePassword">
+            <mat-icon aria-hidden="true">{{ hidePassword ? 'visibility' : 'visibility_off' }}</mat-icon>
+          </button>
+          <mat-hint>8 caractères minimum</mat-hint>
+          <mat-error *ngIf="registerForm.controls.password.hasError('required')">Le mot de passe est requis</mat-error>
+          <mat-error *ngIf="registerForm.controls.password.hasError('minlength')">8 caractères minimum</mat-error>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline">
+          <mat-label>Confirmation</mat-label>
+          <input matInput [type]="hidePassword ? 'password' : 'text'" formControlName="confirmPassword"
+                 autocomplete="new-password" required>
+          <mat-error *ngIf="registerForm.controls.confirmPassword.hasError('required')">Confirmation requise</mat-error>
+          <mat-hint *ngIf="mismatchVisible()" class="hint-error" role="alert">
+            Les mots de passe ne correspondent pas
+          </mat-hint>
+        </mat-form-field>
       </div>
-      
-        
-        <div class="form-row">
-          <div class="form-group">
-            <label>Prénom</label>
-            <input type="text" formControlName="firstName" placeholder="Moussa" class="form-input">
-            <div class="error-message" *ngIf="registerForm.get('firstName')?.touched && registerForm.get('firstName')?.hasError('required')">
-              Requis
-            </div>
-          </div>
 
-          <div class="form-group">
-            <label>Nom</label>
-            <input type="text" formControlName="lastName" placeholder="Kaboré" class="form-input">
-            <div class="error-message" *ngIf="registerForm.get('lastName')?.touched && registerForm.get('lastName')?.hasError('required')">
-              Requis
-            </div>
-          </div>
-        </div>
+      <section *ngIf="isVendorSelected()" class="vendor-block animate-in" aria-labelledby="vendor-title">
+        <h2 id="vendor-title"><mat-icon aria-hidden="true">storefront</mat-icon> Votre boutique</h2>
+        <p>Ces informations sont vérifiées par notre équipe avant l'ouverture de la boutique.</p>
 
-        <div class="form-group">
-          <label>Téléphone</label>
-          <div class="phone-input">
-            <span class="phone-prefix">+226</span>
-            <input type="tel" formControlName="phone" placeholder="70 00 00 00" class="form-input" autocomplete="tel-national">
-          </div>
-          <div class="error-message" *ngIf="registerForm.get('phone')?.touched && registerForm.get('phone')?.hasError('required')">
-            Requis
-          </div>
-          <div class="error-message" *ngIf="registerForm.get('phone')?.touched && registerForm.get('phone')?.hasError('pattern')">
-            Format attendu : 70 00 00 00
-          </div>
-        </div>
+        <mat-form-field appearance="outline">
+          <mat-label>Nom de la boutique</mat-label>
+          <input matInput formControlName="shopName" autocomplete="organization" required>
+          <mat-error *ngIf="registerForm.controls.shopName.hasError('required')">Le nom de la boutique est requis</mat-error>
+          <mat-error *ngIf="registerForm.controls.shopName.hasError('maxlength')">150 caractères maximum</mat-error>
+        </mat-form-field>
 
-        <div class="form-group">
-          <label>Email</label>
-          <input type="email" formControlName="email" placeholder="exemple@email.bf" class="form-input">
-          <div class="error-message" *ngIf="registerForm.get('email')?.touched && registerForm.get('email')?.hasError('required')">
-            L'email est requis
-          </div>
-          <div class="error-message" *ngIf="registerForm.get('email')?.touched && registerForm.get('email')?.hasError('email')">
-            Email invalide
-          </div>
-        </div>
+        <mat-form-field appearance="outline">
+          <mat-label>Numéro CNIB / IFU</mat-label>
+          <input matInput formControlName="taxId" placeholder="B12345678" required>
+          <mat-error *ngIf="registerForm.controls.taxId.hasError('required')">Ce numéro est requis</mat-error>
+          <mat-error *ngIf="registerForm.controls.taxId.hasError('maxlength')">50 caractères maximum</mat-error>
+        </mat-form-field>
+      </section>
 
-        <div class="form-row">
-          <div class="form-group">
-            <label>Mot de passe</label>
-            <div class="password-input">
-              <input [type]="hidePassword ? 'password' : 'text'" formControlName="password" class="form-input">
-              <button type="button" class="password-toggle" (click)="hidePassword = !hidePassword"
-                [attr.aria-label]="hidePassword ? 'Afficher le mot de passe' : 'Masquer le mot de passe'">
-                <mat-icon>{{hidePassword ? 'visibility_off' : 'visibility'}}</mat-icon>
-              </button>
-            </div>
-            <div class="error-message" *ngIf="registerForm.get('password')?.touched && registerForm.get('password')?.hasError('required')">
-              Requis
-            </div>
-            <div class="error-message" *ngIf="registerForm.get('password')?.touched && registerForm.get('password')?.hasError('minlength')">
-              8 caractères min.
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label>Confirmer</label>
-            <input [type]="hidePassword ? 'password' : 'text'" formControlName="confirmPassword" class="form-input">
-            <div class="error-message" *ngIf="registerForm.hasError('mismatch') && registerForm.get('confirmPassword')?.touched">
-              Les mots de passe ne correspondent pas
-            </div>
-          </div>
-        </div>
-
-        <!-- Vendor Fields -->
-        <div *ngIf="isVendorSelected()" class="vendor-section">
-          <h3>Informations vendeur</h3>
-          
-          <div class="form-group">
-            <label>Nom de la boutique</label>
-            <input type="text" formControlName="shopName" placeholder="Ma Boutique" class="form-input">
-            <div class="error-message" *ngIf="registerForm.get('shopName')?.touched && registerForm.get('shopName')?.hasError('required')">
-              Requis
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label>Numéro CNIB / NINEA</label>
-            <input type="text" formControlName="taxId" placeholder="B12345678" class="form-input">
-            <div class="error-message" *ngIf="registerForm.get('taxId')?.touched && registerForm.get('taxId')?.hasError('required')">
-              Requis
-            </div>
-          </div>
-        </div>
-
-        <div class="api-error" role="alert" *ngIf="errorMessage()">
-          <div class="api-error-title">
-            <mat-icon>error_outline</mat-icon>
+      <div aria-live="polite">
+        <div class="form-alert" role="alert" *ngIf="errorMessage()">
+          <div class="form-alert-title">
+            <mat-icon aria-hidden="true">error_outline</mat-icon>
             <span>{{ errorMessage() }}</span>
           </div>
           <ul *ngIf="errorDetails().length">
             <li *ngFor="let detail of errorDetails()">{{ detail }}</li>
           </ul>
         </div>
-
-        <button type="submit" class="submit-btn" [disabled]="registerForm.invalid || isLoading()">
-          <span *ngIf="!isLoading()">Créer mon compte</span>
-          <mat-spinner *ngIf="isLoading()" diameter="20" color="accent"></mat-spinner>
-        </button>
-
-      </form>
-
-      <div class="login-link">
-        <p>Vous avez déjà un compte ? <a routerLink="/auth/login">Se connecter</a></p>
       </div>
-    </div>
+
+      <button type="submit" class="btn btn-primary btn-lg btn-block" [disabled]="isLoading()" [attr.aria-busy]="isLoading()">
+        <mat-spinner *ngIf="isLoading()" diameter="20" aria-hidden="true"></mat-spinner>
+        {{ isLoading() ? 'Création du compte…' : (isVendorSelected() ? 'Créer mon compte vendeur' : 'Créer mon compte') }}
+      </button>
+    </form>
+
+    <p class="auth-switch">
+      Vous avez déjà un compte&nbsp;? <a routerLink="/auth/login" class="text-link">Se connecter</a>
+    </p>
   `,
   styles: [`
-    .register-form {
-      width: 100%;
-    }
+    :host { display: block; }
+    .auth-head { margin-bottom: var(--space-6); }
+    .auth-head h1 { font-size: var(--text-3xl); margin-bottom: var(--space-2); }
+    .auth-head p { margin: 0; color: var(--text-secondary); }
 
-    .form-header {
-      margin-bottom: 1.5rem;
-    }
+    .auth-form { display: flex; flex-direction: column; gap: var(--space-1); }
+    mat-form-field { width: 100%; }
+    .grid-2 { display: grid; gap: 0 var(--space-3); }
+    .phone-prefix { color: var(--text-secondary); font-weight: 600; }
+    .hint-error { color: var(--danger); }
 
-    .form-header h2 {
-      font-size: 1.75rem;
-      font-weight: 800;
-      color: #1f2937;
-      margin: 0 0 0.5rem 0;
-    }
-
-    .form-header p {
-      color: #6b7280;
-      margin: 0;
-      font-size: 0.95rem;
-    }
-
-    .role-selection {
+    /* Cartes radio client / vendeur */
+    .roles {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 0.75rem;
-      margin-bottom: 1.5rem;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-3);
+      margin: 0 0 var(--space-5);
+      padding: 0;
+      border: 0;
+      min-width: 0;
     }
-
-    .role-option {
+    .roles legend {
+      grid-column: 1 / -1;
+      margin-bottom: var(--space-2);
+      padding: 0;
+      font-weight: 600;
+      font-size: var(--text-sm);
+      color: var(--text);
+    }
+    .role {
       position: relative;
-      border: 2px solid #e5e7eb;
-      border-radius: 8px;
-      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+      min-height: 100%;
+      padding: var(--space-4);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
       cursor: pointer;
-      transition: all 0.3s ease;
+      transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
     }
-
-    .role-option input[type="radio"] {
+    .role:hover { border-color: var(--primary-border); }
+    .role input {
       position: absolute;
       opacity: 0;
+      width: 1px;
+      height: 1px;
+      pointer-events: none;
     }
-
-    .role-option.selected {
-      border-color: #10b981;
-      background: #f0fdf4;
-    }
-
-    .role-option:hover {
-      border-color: #10b981;
-    }
-
-    .role-content {
-      display: flex;
-      flex-direction: column;
+    .role:has(input:focus-visible) { box-shadow: var(--focus-ring); border-color: var(--primary); }
+    .role:has(input:checked) { border-color: var(--primary); background: var(--primary-tint); }
+    .role-icon {
+      display: inline-flex;
       align-items: center;
-      gap: 0.5rem;
-      text-align: center;
+      justify-content: center;
+      width: 40px;
+      height: 40px;
+      border-radius: var(--radius-md);
+      background: var(--surface-muted);
+      color: var(--text-secondary);
+      transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease);
     }
-
-    .role-content mat-icon {
-      font-size: 28px;
-      width: 28px;
-      height: 28px;
-      color: #10b981;
-    }
-
-    .role-content span {
-      font-weight: 600;
-      color: #374151;
-      font-size: 0.9rem;
-    }
-
-    form {
-      display: flex;
-      flex-direction: column;
-      gap: 1rem;
-    }
-
-    .form-row {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 1rem;
-    }
-
-    @media (max-width: 640px) {
-      .form-row {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .form-group {
-      display: flex;
-      flex-direction: column;
-      gap: 0.5rem;
-    }
-
-    label {
-      font-weight: 600;
-      color: #374151;
-      font-size: 0.9rem;
-    }
-
-    .form-input {
-      width: 100%;
-      padding: 0.875rem 1rem;
-      border: 2px solid #e5e7eb;
-      border-radius: 8px;
-      font-size: 0.95rem;
-      transition: all 0.3s ease;
-      background: #f9fafb;
-    }
-
-    .form-input:focus {
-      outline: none;
-      border-color: #10b981;
-      background: white;
-      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.1);
-    }
-
-    .form-input::placeholder {
-      color: #9ca3af;
-    }
-
-    .phone-input {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-    }
-
-    .phone-prefix {
-      padding: 0.875rem 1rem;
-      background: #f3f4f6;
-      border: 2px solid #e5e7eb;
-      border-radius: 8px;
-      font-weight: 600;
-      color: #374151;
-      white-space: nowrap;
-    }
-
-    .password-input {
-      position: relative;
-    }
-
-    .password-toggle {
+    .role:has(input:checked) .role-icon { background: var(--primary); color: var(--on-primary); }
+    .role-text { display: flex; flex-direction: column; }
+    .role-text strong { color: var(--text); }
+    .role-text small { font-size: var(--text-xs); color: var(--text-muted); line-height: 1.4; }
+    .role-check {
       position: absolute;
-      right: 0.75rem;
-      top: 50%;
-      transform: translateY(-50%);
-      background: none;
-      border: none;
-      cursor: pointer;
-      color: #6b7280;
-      padding: 0.25rem;
+      top: var(--space-3);
+      right: var(--space-3);
+      color: var(--primary);
+      opacity: 0;
+      transform: scale(0.6);
+      transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease-spring);
+    }
+    .role:has(input:checked) .role-check { opacity: 1; transform: none; }
+
+    .vendor-block {
+      margin: var(--space-2) 0 var(--space-4);
+      padding: var(--space-4) var(--space-4) var(--space-1);
+      border: 1px solid var(--accent-soft);
+      border-left: 4px solid var(--accent);
+      border-radius: var(--radius-md);
+      background: var(--accent-tint);
+    }
+    .vendor-block h2 {
       display: flex;
       align-items: center;
-      justify-content: center;
+      gap: var(--space-2);
+      font-size: var(--text-lg);
+      margin-bottom: var(--space-1);
     }
+    .vendor-block h2 .mat-icon { color: var(--accent); }
+    .vendor-block p { font-size: var(--text-sm); color: var(--text-secondary); margin-bottom: var(--space-4); }
 
-    .password-toggle mat-icon {
-      font-size: 20px;
-      width: 20px;
-      height: 20px;
-    }
-
-    .error-message {
-      color: #ef4444;
-      font-size: 0.85rem;
-      margin-top: -0.25rem;
-    }
-
-    .vendor-section {
-      background: #fef3c7;
-      border: 2px dashed #f59e0b;
-      border-radius: 8px;
-      padding: 1rem;
-      margin-top: 0.5rem;
-    }
-
-    .vendor-section h3 {
-      font-size: 1rem;
-      font-weight: 700;
-      color: #92400e;
-      margin: 0 0 1rem 0;
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-    }
-
-    .submit-btn {
-      width: 100%;
-      padding: 1rem;
-      background: #1f2937;
-      color: white;
-      border: none;
-      border-radius: 8px;
-      font-size: 1rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.3s ease;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      margin-top: 0.5rem;
-    }
-
-    .submit-btn:hover:not(:disabled) {
-      background: #111827;
-      transform: translateY(-2px);
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-    }
-
-    .submit-btn:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-    }
-
-    .login-link {
-      text-align: center;
-      margin-top: 1.5rem;
-      padding-top: 1.5rem;
-      border-top: 1px solid #e5e7eb;
-    }
-
-    .login-link p {
-      color: #6b7280;
-      margin: 0;
-      font-size: 0.95rem;
-    }
-
-    .login-link a {
-      color: #10b981;
-      text-decoration: none;
-      font-weight: 600;
-    }
-
-    .api-error {
-      padding: 0.75rem 1rem;
-      border-radius: 8px;
+    .form-alert {
+      margin-bottom: var(--space-3);
+      padding: var(--space-3) var(--space-4);
+      border-radius: var(--radius-md);
       background: var(--danger-soft);
       color: var(--danger);
-      font-size: 0.9rem;
+      font-size: var(--text-sm);
     }
+    .form-alert-title { display: flex; align-items: flex-start; gap: var(--space-2); }
+    .form-alert .mat-icon { font-size: 20px; width: 20px; height: 20px; flex-shrink: 0; }
+    .form-alert ul { margin: var(--space-2) 0 0 var(--space-6); padding: 0; }
 
-    .api-error-title {
-      display: flex;
+    .btn mat-spinner { --mat-progress-spinner-active-indicator-color: var(--on-primary); }
+
+    .text-link {
+      display: inline-flex;
       align-items: center;
-      gap: 0.5rem;
+      min-height: var(--tap-target);
+      font-weight: 600;
+    }
+    .text-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+    .auth-switch {
+      margin: var(--space-6) 0 0;
+      padding-top: var(--space-4);
+      border-top: 1px solid var(--border);
+      text-align: center;
+      color: var(--text-secondary);
+      font-size: var(--text-sm);
     }
 
-    .api-error mat-icon {
-      font-size: 20px;
-      width: 20px;
-      height: 20px;
-    }
-
-    .api-error ul {
-      margin: 0.5rem 0 0 1.75rem;
-      padding: 0;
-    }
-
-    .login-link a:hover {
-      text-decoration: underline;
+    @media (min-width: 640px) {
+      .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
   `]
 })
@@ -463,8 +321,19 @@ export class RegisterComponent {
     }
   }
 
+  /** Erreur « mots de passe différents » affichée une fois la confirmation saisie. */
+  mismatchVisible(): boolean {
+    const confirm = this.registerForm.controls.confirmPassword;
+    return this.registerForm.hasError('mismatch') && confirm.touched && !!confirm.value;
+  }
+
   onSubmit(): void {
-    if (this.registerForm.invalid || this.isLoading()) return;
+    // Formulaire invalide : on révèle les erreurs liées aux champs au lieu de désactiver le bouton.
+    if (this.registerForm.invalid) {
+      this.registerForm.markAllAsTouched();
+      return;
+    }
+    if (this.isLoading()) return;
     this.isLoading.set(true);
     this.errorMessage.set(null);
     this.errorDetails.set([]);
@@ -527,7 +396,7 @@ const FIELD_LABELS: Record<string, string> = {
   lastName: 'Nom',
   phone: 'Téléphone',
   shopName: 'Nom de la boutique',
-  taxId: 'Numéro CNIB / NINEA'
+  taxId: 'Numéro CNIB / IFU'
 };
 
 function passwordMatchValidator(group: AbstractControl): ValidationErrors | null {

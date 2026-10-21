@@ -2,7 +2,7 @@ import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { MatButtonModule } from '@angular/material/button';
+import { RouterLink } from '@angular/router';
 import { MatIconModule } from '@angular/material/icon';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -16,7 +16,6 @@ import { NotificationService } from '@core/services/notification.service';
 import { Vendor, VendorInput } from '@shared/models/product.model';
 import { Region } from '@shared/models/region.model';
 import { Category } from '@shared/models/category.model';
-import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
 import { VendorShopStore } from '../vendor-shop.store';
 
 const URL_PATTERN = /^https?:\/\/\S+$/i;
@@ -34,268 +33,209 @@ const DAYS: { key: string; label: string }[] = [
   selector: 'app-vendor-profile',
   standalone: true,
   imports: [
-    CommonModule, ReactiveFormsModule,
-    MatButtonModule, MatIconModule, MatFormFieldModule, MatInputModule, MatSelectModule,
-    LoadingSpinnerComponent
+    CommonModule, ReactiveFormsModule, RouterLink,
+    MatIconModule, MatFormFieldModule, MatInputModule, MatSelectModule
   ],
   template: `
-    <div class="pr-header">
+    <header class="page-header animate-in">
       <div>
-        <h1 class="pr-title">Ma Boutique</h1>
-        <p class="pr-sub">Personnalisez le profil public de votre boutique</p>
+        <h1>Ma boutique</h1>
+        <p class="page-subtitle">Personnalisez le profil public de votre boutique : il apparaît dans l'annuaire et sur chaque produit.</p>
       </div>
-    </div>
+      @if (vendor(); as v) {
+        <div class="bo-page-actions">
+          <a class="btn btn-outline" [routerLink]="['/vendors', v.id]">
+            <mat-icon aria-hidden="true">visibility</mat-icon> Voir ma vitrine
+          </a>
+        </div>
+      }
+    </header>
 
     @if (vendor(); as v) {
-      <div class="pr-layout">
-
-        <!-- ── Left: Identity card ── -->
-        <div class="pr-id-card">
-          @if (form.controls.banner.value && !form.controls.banner.invalid) {
-            <img class="pr-banner" [src]="form.controls.banner.value" alt="Bannière de la boutique">
-          }
-          <div class="pr-avatar-wrap">
-            @if (form.controls.logo.value && !form.controls.logo.invalid) {
-              <img class="pr-avatar pr-avatar-img" [src]="form.controls.logo.value" [alt]="'Logo de ' + v.shopName">
-            } @else {
-              <div class="pr-avatar" aria-hidden="true">{{ initials(v.shopName) }}</div>
+      <div class="bo-split">
+        <!-- Aperçu public -->
+        <aside class="vp-card" aria-label="Aperçu de la boutique">
+          <div class="vp-banner">
+            @if (form.controls.banner.value && !form.controls.banner.invalid) {
+              <img [src]="form.controls.banner.value" alt="">
             }
+          </div>
+          <div class="vp-id">
+            <span class="bo-avatar vp-logo">
+              @if (form.controls.logo.value && !form.controls.logo.invalid) {
+                <img [src]="form.controls.logo.value" [alt]="'Logo de ' + v.shopName">
+              } @else {
+                <span aria-hidden="true">{{ initials(form.controls.shopName.value || v.shopName) }}</span>
+              }
+            </span>
+            <h2 class="vp-name">{{ form.controls.shopName.value || v.shopName }}</h2>
             @if (v.verified) {
-              <div class="pr-verified"><mat-icon>verified</mat-icon> Vendeur vérifié</div>
+              <span class="badge badge-success"><mat-icon aria-hidden="true">verified</mat-icon> Vendeur vérifié</span>
             }
+            <dl class="vp-meta">
+              <div><dt><mat-icon aria-hidden="true">location_on</mat-icon> Ville</dt><dd>{{ form.controls.city.value || '—' }}</dd></div>
+              <div><dt><mat-icon aria-hidden="true">map</mat-icon> Région</dt><dd>{{ regionName(form.controls.regionId.value) || '—' }}</dd></div>
+              <div><dt><mat-icon aria-hidden="true">star</mat-icon> Note</dt><dd>{{ v.rating | number:'1.1-1' }} / 5 · {{ v.reviewCount }} avis</dd></div>
+              <div><dt><mat-icon aria-hidden="true">inventory_2</mat-icon> Produits</dt><dd>{{ v.productCount }}</dd></div>
+            </dl>
           </div>
-          <h2 class="pr-name">{{ v.shopName }}</h2>
-          <p class="pr-email">{{ v.contact.email }}</p>
+        </aside>
 
-          <div class="pr-divider"></div>
-
-          <div class="pr-meta-list">
-            <div class="pr-meta-item">
-              <div class="pr-meta-icon"><mat-icon>location_on</mat-icon></div>
+        <form class="bo-form" [formGroup]="form" (ngSubmit)="save(v)" novalidate>
+          <section class="bo-section" aria-labelledby="vpf-shop">
+            <div class="bo-section-head">
+              <span class="bo-section-icon" aria-hidden="true"><mat-icon>store</mat-icon></span>
               <div>
-                <div class="pr-meta-val">{{ form.controls.city.value || '—' }}</div>
-                <div class="pr-meta-lbl">Ville</div>
+                <h2 id="vpf-shop">Informations de la boutique</h2>
+                <p class="bo-help">Nom, description et visuels visibles par vos clients. Utilisez des liens https vers des images.</p>
               </div>
             </div>
-            <div class="pr-meta-item">
-              <div class="pr-meta-icon"><mat-icon>map</mat-icon></div>
-              <div>
-                <div class="pr-meta-val">{{ regionName(form.controls.regionId.value) || '—' }}</div>
-                <div class="pr-meta-lbl">Région</div>
-              </div>
-            </div>
-            <div class="pr-meta-item">
-              <div class="pr-meta-icon"><mat-icon>star</mat-icon></div>
-              <div>
-                <div class="pr-meta-val">{{ v.rating | number:'1.1-1' }} / 5 · {{ v.reviewCount }} avis</div>
-                <div class="pr-meta-lbl">{{ v.productCount }} produit(s)</div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- ── Right: Edit form ── -->
-        <div class="pr-form-card">
-          <form [formGroup]="form" (ngSubmit)="save(v)" novalidate>
-
-            <div class="pr-section">
-              <div class="pr-section-head">
-                <div class="pr-section-icon"><mat-icon>store</mat-icon></div>
-                <div>
-                  <div class="pr-section-title">Informations de la boutique</div>
-                  <div class="pr-section-sub">Nom, description et visuels visibles par vos clients</div>
-                </div>
-              </div>
-              <mat-form-field appearance="outline" class="pr-field">
+            <div class="bo-fields">
+              <mat-form-field appearance="outline" class="bo-span-all">
                 <mat-label>Nom de la boutique</mat-label>
+                <mat-icon matPrefix aria-hidden="true">storefront</mat-icon>
                 <input matInput formControlName="shopName" maxlength="150" required>
-                <mat-icon matPrefix>storefront</mat-icon>
                 @if (form.controls.shopName.invalid) { <mat-error>2 à 150 caractères</mat-error> }
               </mat-form-field>
-              <mat-form-field appearance="outline" class="pr-field">
+              <mat-form-field appearance="outline" class="bo-span-all">
                 <mat-label>Description</mat-label>
-                <textarea matInput formControlName="description" rows="3" maxlength="5000"
-                  placeholder="Décrivez votre activité, vos produits, votre région..."></textarea>
+                <textarea matInput formControlName="description" rows="4" maxlength="5000"
+                  placeholder="Décrivez votre activité, vos produits, votre région…"></textarea>
               </mat-form-field>
-              <mat-form-field appearance="outline" class="pr-field">
+              <mat-form-field appearance="outline" class="bo-span-all">
                 <mat-label>Catégorie principale</mat-label>
                 <mat-select formControlName="category">
                   <mat-option value="">—</mat-option>
                   @for (c of categories(); track c.id) { <mat-option [value]="c.name">{{ c.name }}</mat-option> }
                 </mat-select>
               </mat-form-field>
-              <div class="pr-row2">
-                <mat-form-field appearance="outline" class="pr-field">
-                  <mat-label>Logo (URL)</mat-label>
-                  <input matInput formControlName="logo" type="url" placeholder="https://…">
-                  @if (form.controls.logo.invalid) { <mat-error>URL invalide</mat-error> }
-                </mat-form-field>
-                <mat-form-field appearance="outline" class="pr-field">
-                  <mat-label>Bannière (URL)</mat-label>
-                  <input matInput formControlName="banner" type="url" placeholder="https://…">
-                  @if (form.controls.banner.invalid) { <mat-error>URL invalide</mat-error> }
-                </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Logo (URL)</mat-label>
+                <input matInput formControlName="logo" type="url" inputmode="url" placeholder="https://…">
+                <mat-hint>Image carrée conseillée</mat-hint>
+                @if (form.controls.logo.invalid) { <mat-error>URL invalide</mat-error> }
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Bannière (URL)</mat-label>
+                <input matInput formControlName="banner" type="url" inputmode="url" placeholder="https://…">
+                <mat-hint>Format paysage conseillé</mat-hint>
+                @if (form.controls.banner.invalid) { <mat-error>URL invalide</mat-error> }
+              </mat-form-field>
+            </div>
+          </section>
+
+          <section class="bo-section" aria-labelledby="vpf-loc">
+            <div class="bo-section-head">
+              <span class="bo-section-icon" data-tone="accent" aria-hidden="true"><mat-icon>location_on</mat-icon></span>
+              <div>
+                <h2 id="vpf-loc">Localisation</h2>
+                <p class="bo-help">Région et adresse d'activité : elles déterminent les frais de livraison affichés aux clients.</p>
               </div>
             </div>
-
-            <div class="pr-section">
-              <div class="pr-section-head">
-                <div class="pr-section-icon green"><mat-icon>location_on</mat-icon></div>
-                <div>
-                  <div class="pr-section-title">Localisation</div>
-                  <div class="pr-section-sub">Région et adresse d'activité</div>
-                </div>
-              </div>
-              <div class="pr-row2">
-                <mat-form-field appearance="outline" class="pr-field">
-                  <mat-label>Région</mat-label>
-                  <mat-select formControlName="regionId">
-                    @for (r of regions(); track r.id) { <mat-option [value]="r.id">{{ r.name }}</mat-option> }
-                  </mat-select>
-                </mat-form-field>
-                <mat-form-field appearance="outline" class="pr-field">
-                  <mat-label>Ville</mat-label>
-                  <input matInput formControlName="city">
-                </mat-form-field>
-              </div>
-              <mat-form-field appearance="outline" class="pr-field">
+            <div class="bo-fields">
+              <mat-form-field appearance="outline">
+                <mat-label>Région</mat-label>
+                <mat-select formControlName="regionId">
+                  @for (r of regions(); track r.id) { <mat-option [value]="r.id">{{ r.name }}</mat-option> }
+                </mat-select>
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Ville</mat-label>
+                <input matInput formControlName="city">
+              </mat-form-field>
+              <mat-form-field appearance="outline" class="bo-span-all">
                 <mat-label>Adresse (rue, quartier)</mat-label>
                 <input matInput formControlName="street">
               </mat-form-field>
             </div>
+          </section>
 
-            <div class="pr-section">
-              <div class="pr-section-head">
-                <div class="pr-section-icon violet"><mat-icon>contacts</mat-icon></div>
-                <div>
-                  <div class="pr-section-title">Contact professionnel</div>
-                  <div class="pr-section-sub">Coordonnées utilisées pour les commandes</div>
-                </div>
+          <section class="bo-section" aria-labelledby="vpf-contact">
+            <div class="bo-section-head">
+              <span class="bo-section-icon" data-tone="info" aria-hidden="true"><mat-icon>contacts</mat-icon></span>
+              <div>
+                <h2 id="vpf-contact">Contact professionnel</h2>
+                <p class="bo-help">Coordonnées utilisées pour les commandes et affichées sur votre vitrine.</p>
               </div>
-              <div class="pr-row2">
-                <mat-form-field appearance="outline" class="pr-field">
-                  <mat-label>Téléphone</mat-label>
-                  <input matInput formControlName="phone" type="tel" placeholder="+226 XX XX XX XX">
-                  <mat-icon matPrefix>phone</mat-icon>
-                </mat-form-field>
-                <mat-form-field appearance="outline" class="pr-field">
-                  <mat-label>E-mail</mat-label>
-                  <input matInput formControlName="email" type="email">
-                  <mat-icon matPrefix>mail_outline</mat-icon>
-                  @if (form.controls.email.invalid) { <mat-error>E-mail invalide</mat-error> }
-                </mat-form-field>
-              </div>
-              <mat-form-field appearance="outline" class="pr-field">
+            </div>
+            <div class="bo-fields">
+              <mat-form-field appearance="outline">
+                <mat-label>Téléphone</mat-label>
+                <mat-icon matPrefix aria-hidden="true">phone</mat-icon>
+                <input matInput formControlName="phone" type="tel" inputmode="tel" placeholder="+226 XX XX XX XX">
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>E-mail</mat-label>
+                <mat-icon matPrefix aria-hidden="true">mail_outline</mat-icon>
+                <input matInput formControlName="email" type="email" inputmode="email">
+                @if (form.controls.email.invalid) { <mat-error>E-mail invalide</mat-error> }
+              </mat-form-field>
+              <mat-form-field appearance="outline">
                 <mat-label>WhatsApp (optionnel)</mat-label>
-                <input matInput formControlName="whatsapp" type="tel">
-                <mat-icon matPrefix>chat</mat-icon>
+                <mat-icon matPrefix aria-hidden="true">chat</mat-icon>
+                <input matInput formControlName="whatsapp" type="tel" inputmode="tel">
               </mat-form-field>
             </div>
+          </section>
 
-            <div class="pr-section">
-              <div class="pr-section-head">
-                <div class="pr-section-icon"><mat-icon>schedule</mat-icon></div>
-                <div>
-                  <div class="pr-section-title">Horaires d'ouverture</div>
-                  <div class="pr-section-sub">Ex. « 08:00-18:00 » ou « Fermé » ; laissez vide si non renseigné</div>
-                </div>
-              </div>
-              <div class="pr-hours" formGroupName="businessHours">
-                @for (d of days; track d.key) {
-                  <mat-form-field appearance="outline" class="pr-field">
-                    <mat-label>{{ d.label }}</mat-label>
-                    <input matInput [formControlName]="d.key" maxlength="50">
-                  </mat-form-field>
-                }
+          <section class="bo-section" aria-labelledby="vpf-hours">
+            <div class="bo-section-head">
+              <span class="bo-section-icon" data-tone="gold" aria-hidden="true"><mat-icon>schedule</mat-icon></span>
+              <div>
+                <h2 id="vpf-hours">Horaires d'ouverture</h2>
+                <p class="bo-help">Ex. « 08:00-18:00 » ou « Fermé » ; laissez vide si non renseigné.</p>
               </div>
             </div>
-
-            <div class="pr-footer">
-              <button type="button" mat-button class="pr-cancel" (click)="resetForm(v)" [disabled]="saving() || form.pristine">Annuler</button>
-              <button type="submit" mat-flat-button color="primary" class="pr-save" [disabled]="saving() || form.pristine">
-                <mat-icon>{{ saving() ? 'hourglass_empty' : 'save' }}</mat-icon>
-                {{ saving() ? 'Enregistrement…' : 'Sauvegarder' }}
-              </button>
+            <div class="bo-fields vp-hours" formGroupName="businessHours">
+              @for (d of days; track d.key) {
+                <mat-form-field appearance="outline">
+                  <mat-label>{{ d.label }}</mat-label>
+                  <input matInput [formControlName]="d.key" maxlength="50">
+                </mat-form-field>
+              }
             </div>
-          </form>
-        </div>
+          </section>
+
+          <div class="bo-savebar">
+            <p class="bo-savebar-info" aria-live="polite">
+              {{ form.dirty ? 'Modifications non enregistrées' : 'Aucune modification en attente' }}
+            </p>
+            <button type="button" class="btn btn-ghost" (click)="resetForm(v)" [disabled]="saving() || form.pristine">Annuler</button>
+            <button type="submit" class="btn btn-primary" [disabled]="saving() || form.pristine">
+              <mat-icon aria-hidden="true">{{ saving() ? 'hourglass_empty' : 'save' }}</mat-icon>
+              {{ saving() ? 'Enregistrement…' : 'Enregistrer' }}
+            </button>
+          </div>
+        </form>
       </div>
     } @else {
-      <app-loading-spinner message="Chargement de la boutique…"></app-loading-spinner>
+      <div class="bo-split" aria-busy="true" aria-label="Chargement de la boutique">
+        <div class="skeleton vp-skel"></div>
+        <div class="skeleton vp-skel"></div>
+      </div>
     }
   `,
   styles: [`
-    .pr-header { margin-bottom: 20px; }
-    .pr-title { font-size: 1.5rem; font-weight: 800; color: #0f172a; margin: 0; }
-    .pr-sub { font-size: 0.78rem; color: #94a3b8; margin: 4px 0 0; }
-
-    .pr-layout { display: grid; grid-template-columns: 280px 1fr; gap: 20px; align-items: start; }
-
-    .pr-id-card {
-      background: linear-gradient(160deg, #0f172a 0%, #1e293b 100%);
-      border-radius: 16px; padding: 24px; overflow: hidden;
-      display: flex; flex-direction: column; align-items: center; color: white;
+    .vp-skel { height: 320px; border-radius: var(--radius-lg); }
+    .vp-card {
+      overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg);
+      background: var(--surface); box-shadow: var(--shadow-xs);
     }
-    .pr-banner { width: calc(100% + 48px); margin: -24px -24px 16px; height: 90px; object-fit: cover; }
-    .pr-avatar-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 12px; }
-    .pr-avatar {
-      width: 72px; height: 72px;
-      background: linear-gradient(135deg, #22c55e, #15803d);
-      border-radius: 20px;
-      display: flex; align-items: center; justify-content: center;
-      font-size: 1.6rem; font-weight: 800; color: white;
-      box-shadow: 0 8px 24px rgba(34,197,94,0.3);
+    .vp-banner { height: 96px; background: linear-gradient(135deg, var(--primary-strong), var(--primary)); }
+    .vp-banner img { width: 100%; height: 100%; object-fit: cover; }
+    .vp-id { display: grid; justify-items: center; gap: var(--space-2); padding: 0 var(--space-5) var(--space-5); text-align: center; }
+    .vp-logo {
+      width: 76px; height: 76px; margin-top: -38px; border: 3px solid var(--surface);
+      border-radius: var(--radius-lg); font-size: var(--text-xl); box-shadow: var(--shadow-sm);
     }
-    .pr-avatar-img { object-fit: cover; background: white; }
-    .pr-verified {
-      display: flex; align-items: center; gap: 4px;
-      background: rgba(74,222,128,0.15); border: 1px solid rgba(74,222,128,0.25);
-      color: #4ade80; font-size: 0.68rem; font-weight: 700;
-      padding: 3px 10px; border-radius: 20px;
-    }
-    .pr-verified mat-icon { font-size: 13px; }
-    .pr-name { font-size: 1rem; font-weight: 700; color: #f1f5f9; margin: 0 0 4px; text-align: center; }
-    .pr-email { font-size: 0.72rem; color: rgba(255,255,255,0.4); margin: 0; text-align: center; }
-    .pr-divider { width: 100%; height: 1px; background: rgba(255,255,255,0.07); margin: 16px 0; }
-    .pr-meta-list { width: 100%; display: flex; flex-direction: column; gap: 12px; }
-    .pr-meta-item { display: flex; align-items: center; gap: 10px; }
-    .pr-meta-icon {
-      width: 32px; height: 32px; border-radius: 8px;
-      background: rgba(255,255,255,0.07);
-      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-    }
-    .pr-meta-icon mat-icon { font-size: 16px; color: rgba(255,255,255,0.5); }
-    .pr-meta-val { font-size: 0.82rem; font-weight: 600; color: #f1f5f9; }
-    .pr-meta-lbl { font-size: 0.65rem; color: rgba(255,255,255,0.3); }
-
-    .pr-form-card {
-      background: white; border-radius: 16px; padding: 24px;
-      border: 1px solid #f1f5f9; box-shadow: 0 1px 3px rgba(0,0,0,0.04);
-    }
-    .pr-section { margin-bottom: 24px; padding-bottom: 24px; border-bottom: 1px solid #f8fafc; }
-    .pr-section:last-of-type { border-bottom: none; }
-    .pr-section-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
-    .pr-section-icon {
-      width: 36px; height: 36px; border-radius: 10px; flex-shrink: 0;
-      background: linear-gradient(135deg, #3b82f6, #1d4ed8);
-      display: flex; align-items: center; justify-content: center;
-    }
-    .pr-section-icon.green  { background: linear-gradient(135deg, #22c55e, #15803d); }
-    .pr-section-icon.violet { background: linear-gradient(135deg, #8b5cf6, #6d28d9); }
-    .pr-section-icon mat-icon { font-size: 18px; color: white; }
-    .pr-section-title { font-size: 0.9rem; font-weight: 700; color: #0f172a; }
-    .pr-section-sub { font-size: 0.72rem; color: #94a3b8; margin-top: 2px; }
-    .pr-field { width: 100%; display: block; margin-bottom: 4px; }
-    .pr-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .pr-hours { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0 12px; }
-    .pr-footer { display: flex; justify-content: flex-end; gap: 10px; padding-top: 8px; }
-    .pr-cancel { color: #64748b !important; border-radius: 10px !important; }
-    .pr-save { border-radius: 10px !important; font-weight: 600 !important; }
-
-    @media (max-width: 900px) {
-      .pr-layout { grid-template-columns: 1fr; }
-      .pr-row2 { grid-template-columns: 1fr; }
-    }
+    .vp-name { margin: 0; font-size: var(--text-lg); }
+    .vp-meta { display: grid; gap: var(--space-2); width: 100%; margin: var(--space-2) 0 0; padding-top: var(--space-3); border-top: 1px solid var(--border); text-align: left; }
+    .vp-meta div { display: flex; justify-content: space-between; gap: var(--space-3); font-size: var(--text-sm); }
+    .vp-meta dt { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-muted); }
+    .vp-meta dt .mat-icon { font-size: 16px; width: 16px; height: 16px; }
+    .vp-meta dd { margin: 0; color: var(--text); font-weight: 600; text-align: right; }
+    .badge .mat-icon { font-size: 14px; width: 14px; height: 14px; }
+    @media (min-width: 640px) { .vp-hours { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); } }
   `]
 })
 export class VendorProfileComponent implements OnInit {

@@ -1,7 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
-import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
@@ -18,7 +17,7 @@ export interface RegionFormDialogData {
 @Component({
     selector: 'app-region-form-dialog',
     standalone: true,
-    imports: [ReactiveFormsModule, MatDialogModule, MatButtonModule, MatFormFieldModule, MatInputModule, MatSlideToggleModule],
+    imports: [ReactiveFormsModule, MatDialogModule, MatFormFieldModule, MatInputModule, MatSlideToggleModule],
     template: `
         <h2 mat-dialog-title>{{ data.region ? 'Modifier la région ' + data.region.name : 'Nouvelle région' }}</h2>
         <form [formGroup]="form" (ngSubmit)="save()">
@@ -69,12 +68,12 @@ export interface RegionFormDialogData {
                 </mat-form-field>
                 <mat-slide-toggle formControlName="isActive" class="full">Région active</mat-slide-toggle>
                 @if (coordinatesIncomplete()) {
-                    <p class="hint full">Renseignez la latitude et la longitude, ou aucune des deux.</p>
+                    <p class="hint full" role="alert">Renseignez la latitude et la longitude, ou aucune des deux.</p>
                 }
             </mat-dialog-content>
             <mat-dialog-actions align="end">
-                <button mat-stroked-button type="button" (click)="cancel()" [disabled]="saving()">Annuler</button>
-                <button mat-flat-button color="primary" type="submit" [disabled]="saving()">
+                <button class="btn btn-ghost" type="button" (click)="cancel()" [disabled]="saving()">Annuler</button>
+                <button class="btn btn-primary" type="submit" [disabled]="saving()">
                     {{ saving() ? 'Enregistrement…' : 'Enregistrer' }}
                 </button>
             </mat-dialog-actions>

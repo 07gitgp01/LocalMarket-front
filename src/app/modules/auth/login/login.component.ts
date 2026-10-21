@@ -34,301 +34,125 @@ const DEMO_ACCOUNTS: Record<'admin' | 'vendor' | 'customer', string> = {
     MatProgressSpinnerModule
   ],
   template: `
-    <div class="login-form">
-      <div class="form-header">
-        <h2>Bienvenue de retour !</h2>
-        <p>Connectez-vous pour accéder à votre compte</p>
+    <header class="auth-head">
+      <h1>Bon retour parmi nous</h1>
+      <p>Connectez-vous pour suivre vos commandes et retrouver vos favoris.</p>
+    </header>
+
+    <form [formGroup]="loginForm" (ngSubmit)="onSubmit()" class="auth-form" novalidate>
+      <mat-form-field appearance="outline">
+        <mat-label>Adresse e-mail</mat-label>
+        <mat-icon matPrefix aria-hidden="true">mail_outline</mat-icon>
+        <input matInput type="email" formControlName="email" autocomplete="email" inputmode="email" required>
+        <mat-error *ngIf="loginForm.controls.email.hasError('required')">L'e-mail est requis</mat-error>
+        <mat-error *ngIf="loginForm.controls.email.hasError('email')">Adresse e-mail invalide</mat-error>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Mot de passe</mat-label>
+        <mat-icon matPrefix aria-hidden="true">lock_outline</mat-icon>
+        <input matInput [type]="hidePassword ? 'password' : 'text'" formControlName="password"
+               autocomplete="current-password" required>
+        <button mat-icon-button matSuffix type="button" (click)="hidePassword = !hidePassword"
+                [attr.aria-label]="hidePassword ? 'Afficher le mot de passe' : 'Masquer le mot de passe'"
+                [attr.aria-pressed]="!hidePassword">
+          <mat-icon aria-hidden="true">{{ hidePassword ? 'visibility' : 'visibility_off' }}</mat-icon>
+        </button>
+        <mat-error *ngIf="loginForm.controls.password.hasError('required')">Le mot de passe est requis</mat-error>
+      </mat-form-field>
+
+      <div class="form-row-end">
+        <a routerLink="/auth/forgot-password" class="text-link">Mot de passe oublié&nbsp;?</a>
       </div>
-      
-      <form [formGroup]="loginForm" (ngSubmit)="onSubmit()">
-        
-        <!-- Email -->
-        <div class="form-group">
-          <label>Email</label>
-          <input 
-            type="email" 
-            formControlName="email" 
-            placeholder="Entrez votre email"
-            class="form-input"
-          >
-          <div class="error-message" *ngIf="loginForm.get('email')?.touched && loginForm.get('email')?.hasError('required')">
-            L'email est requis
-          </div>
-          <div class="error-message" *ngIf="loginForm.get('email')?.touched && loginForm.get('email')?.hasError('email')">
-            Email invalide
-          </div>
-        </div>
 
-        <!-- Password -->
-        <div class="form-group">
-          <label>Mot de passe</label>
-          <div class="password-input">
-            <input 
-              [type]="hidePassword ? 'password' : 'text'" 
-              formControlName="password" 
-              placeholder="Entrez votre mot de passe"
-              class="form-input"
-            >
-            <button type="button" class="password-toggle" (click)="hidePassword = !hidePassword"
-              [attr.aria-label]="hidePassword ? 'Afficher le mot de passe' : 'Masquer le mot de passe'">
-              <mat-icon>{{hidePassword ? 'visibility_off' : 'visibility'}}</mat-icon>
-            </button>
-          </div>
-          <div class="error-message" *ngIf="loginForm.get('password')?.touched && loginForm.get('password')?.hasError('required')">
-            Le mot de passe est requis
-          </div>
-        </div>
-
-        <div class="form-options">
-          <a routerLink="/auth/forgot-password" class="forgot-link">
-            Mot de passe oublié ?
-          </a>
-        </div>
-
-        <div class="api-error" role="alert" *ngIf="errorMessage()">
-          <mat-icon>error_outline</mat-icon>
+      <div aria-live="polite">
+        <div class="form-alert" role="alert" *ngIf="errorMessage()">
+          <mat-icon aria-hidden="true">error_outline</mat-icon>
           <span>{{ errorMessage() }}</span>
         </div>
-
-        <button type="submit" class="submit-btn" [disabled]="loginForm.invalid || isLoading()">
-          <span *ngIf="!isLoading()">Connexion - Continuer l'exploration</span>
-          <mat-spinner *ngIf="isLoading()" diameter="20" color="accent"></mat-spinner>
-        </button>
-
-        <!-- Quick Login Demo -->
-        <div class="quick-login" *ngIf="showDemoLogin">
-          <p class="quick-title">Connexion rapide (Démo)</p>
-          <div class="quick-buttons">
-            <button type="button" (click)="quickLogin('admin')" class="quick-btn" [disabled]="isLoading()">Admin</button>
-            <button type="button" (click)="quickLogin('vendor')" class="quick-btn" [disabled]="isLoading()">Vendeur</button>
-            <button type="button" (click)="quickLogin('customer')" class="quick-btn" [disabled]="isLoading()">Client</button>
-          </div>
-        </div>
-
-      </form>
-
-      <div class="register-link">
-        <p>Nouveau sur LocalMarket ? <a routerLink="/auth/register">Créer un compte</a></p>
       </div>
-    </div>
+
+      <button type="submit" class="btn btn-primary btn-lg btn-block" [disabled]="isLoading()"
+              [attr.aria-busy]="isLoading()">
+        <mat-spinner *ngIf="isLoading()" diameter="20" aria-hidden="true"></mat-spinner>
+        {{ isLoading() ? 'Connexion…' : 'Se connecter' }}
+      </button>
+
+      <div class="demo" *ngIf="showDemoLogin">
+        <p class="demo-title">Connexion rapide (démo)</p>
+        <div class="demo-buttons">
+          <button type="button" class="btn btn-outline btn-sm" (click)="quickLogin('customer')" [disabled]="isLoading()">Client</button>
+          <button type="button" class="btn btn-outline btn-sm" (click)="quickLogin('vendor')" [disabled]="isLoading()">Vendeur</button>
+          <button type="button" class="btn btn-outline btn-sm" (click)="quickLogin('admin')" [disabled]="isLoading()">Admin</button>
+        </div>
+      </div>
+    </form>
+
+    <p class="auth-switch">
+      Nouveau sur LocalMarket&nbsp;? <a routerLink="/auth/register" class="text-link">Créer un compte</a>
+    </p>
   `,
   styles: [`
-    .login-form {
-      width: 100%;
-    }
+    :host { display: block; }
+    .auth-head { margin-bottom: var(--space-6); }
+    .auth-head h1 { font-size: var(--text-3xl); margin-bottom: var(--space-2); }
+    .auth-head p { margin: 0; color: var(--text-secondary); }
 
-    .form-header {
-      margin-bottom: 2rem;
-    }
+    .auth-form { display: flex; flex-direction: column; gap: var(--space-1); }
+    mat-form-field { width: 100%; }
+    mat-form-field .mat-icon[matPrefix] { margin: 0 var(--space-1) 0 var(--space-3); color: var(--text-muted); }
 
-    .form-header h2 {
-      font-size: 1.75rem;
-      font-weight: 800;
-      color: #1f2937;
-      margin: 0 0 0.5rem 0;
-    }
-
-    .form-header p {
-      color: #6b7280;
-      margin: 0;
-      font-size: 0.95rem;
-    }
-
-    form {
-      display: flex;
-      flex-direction: column;
-      gap: 1.25rem;
-    }
-
-    .form-group {
-      display: flex;
-      flex-direction: column;
-      gap: 0.5rem;
-    }
-
-    label {
+    .form-row-end { display: flex; justify-content: flex-end; margin: calc(-1 * var(--space-2)) 0 var(--space-3); }
+    .text-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--tap-target);
       font-weight: 600;
-      color: #374151;
-      font-size: 0.9rem;
+      font-size: var(--text-sm);
     }
+    .text-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 
-    .form-input {
-      width: 100%;
-      padding: 0.875rem 1rem;
-      border: 2px solid #e5e7eb;
-      border-radius: 8px;
-      font-size: 0.95rem;
-      transition: all 0.3s ease;
-      background: #f9fafb;
-    }
-
-    .form-input:focus {
-      outline: none;
-      border-color: #10b981;
-      background: white;
-      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.1);
-    }
-
-    .form-input::placeholder {
-      color: #9ca3af;
-    }
-
-    .password-input {
-      position: relative;
-    }
-
-    .password-toggle {
-      position: absolute;
-      right: 0.75rem;
-      top: 50%;
-      transform: translateY(-50%);
-      background: none;
-      border: none;
-      cursor: pointer;
-      color: #6b7280;
-      padding: 0.25rem;
+    .form-alert {
       display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .password-toggle mat-icon {
-      font-size: 20px;
-      width: 20px;
-      height: 20px;
-    }
-
-    .error-message {
-      color: #ef4444;
-      font-size: 0.85rem;
-      margin-top: -0.25rem;
-    }
-
-    .api-error {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      padding: 0.75rem 1rem;
-      border-radius: 8px;
+      align-items: flex-start;
+      gap: var(--space-2);
+      margin-bottom: var(--space-3);
+      padding: var(--space-3) var(--space-4);
+      border-radius: var(--radius-md);
       background: var(--danger-soft);
       color: var(--danger);
-      font-size: 0.9rem;
+      font-size: var(--text-sm);
     }
+    .form-alert .mat-icon { font-size: 20px; width: 20px; height: 20px; flex-shrink: 0; }
 
-    .api-error mat-icon {
-      font-size: 20px;
-      width: 20px;
-      height: 20px;
+    .btn mat-spinner { --mat-progress-spinner-active-indicator-color: var(--on-primary); }
+
+    .demo {
+      margin-top: var(--space-5);
+      padding: var(--space-4);
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius-md);
+      background: var(--surface-muted);
     }
-
-    .form-options {
-      display: flex;
-      justify-content: flex-end;
-      align-items: center;
-      margin-top: -0.5rem;
-    }
-
-    .forgot-link {
-      color: #10b981;
-      text-decoration: none;
-      font-size: 0.9rem;
-      font-weight: 500;
-      transition: color 0.3s ease;
-    }
-
-    .forgot-link:hover {
-      color: #059669;
-      text-decoration: underline;
-    }
-
-    .submit-btn {
-      width: 100%;
-      padding: 1rem;
-      background: #1f2937;
-      color: white;
-      border: none;
-      border-radius: 8px;
-      font-size: 1rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.3s ease;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      margin-top: 0.5rem;
-    }
-
-    .submit-btn:hover:not(:disabled) {
-      background: #111827;
-      transform: translateY(-2px);
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-    }
-
-    .submit-btn:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-    }
-
-    .quick-login {
-      background: #f0fdf4;
-      border: 1px solid #10b981;
-      border-radius: 8px;
-      padding: 1rem;
-      margin-top: 0.5rem;
-    }
-
-    .quick-title {
-      font-size: 0.85rem;
-      color: #059669;
-      font-weight: 600;
+    .demo-title {
+      margin: 0 0 var(--space-3);
       text-align: center;
-      margin: 0 0 0.75rem 0;
-    }
-
-    .quick-buttons {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 0.5rem;
-    }
-
-    .quick-btn {
-      padding: 0.5rem;
-      background: white;
-      border: 1px solid #10b981;
-      border-radius: 6px;
-      color: #059669;
-      font-size: 0.85rem;
-      font-weight: 500;
-      cursor: pointer;
-      transition: all 0.3s ease;
-    }
-
-    .quick-btn:hover {
-      background: #10b981;
-      color: white;
-    }
-
-    .register-link {
-      text-align: center;
-      margin-top: 1.5rem;
-      padding-top: 1.5rem;
-      border-top: 1px solid #e5e7eb;
-    }
-
-    .register-link p {
-      color: #6b7280;
-      margin: 0;
-      font-size: 0.95rem;
-    }
-
-    .register-link a {
-      color: #10b981;
-      text-decoration: none;
+      font-size: var(--text-xs);
       font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
     }
+    .demo-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+    .demo-buttons .btn { min-height: var(--tap-target); }
 
-    .register-link a:hover {
-      text-decoration: underline;
+    .auth-switch {
+      margin: var(--space-6) 0 0;
+      padding-top: var(--space-5);
+      border-top: 1px solid var(--border);
+      text-align: center;
+      color: var(--text-secondary);
+      font-size: var(--text-sm);
     }
   `]
 })
@@ -349,7 +173,12 @@ export class LoginComponent {
   });
 
   onSubmit(): void {
-    if (this.loginForm.invalid || this.isLoading()) return;
+    // Formulaire invalide : on révèle les erreurs liées aux champs au lieu de désactiver le bouton.
+    if (this.loginForm.invalid) {
+      this.loginForm.markAllAsTouched();
+      return;
+    }
+    if (this.isLoading()) return;
     this.isLoading.set(true);
     this.errorMessage.set(null);
     const returnUrl: string | undefined = this.route.snapshot.queryParamMap.get('returnUrl') ?? undefined;

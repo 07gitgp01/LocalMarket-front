@@ -7,10 +7,9 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSelectModule } from '@angular/material/select';
-import { MatChipsModule } from '@angular/material/chips';
 import { MatInputModule } from '@angular/material/input';
 import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatTooltipModule } from '@angular/material/tooltip';
+import { A11yModule } from '@angular/cdk/a11y';
 import { catchError, debounceTime, distinctUntilChanged, map, of, switchMap, tap } from 'rxjs';
 
 import { environment } from '@environments/environment';
@@ -22,7 +21,6 @@ import { Category } from '@shared/models/category.model';
 import { Region } from '@shared/models/region.model';
 import { Page } from '@shared/models/common.model';
 import { ProductCardComponent } from '@shared/components/product-card/product-card.component';
-import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
 import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 
@@ -73,824 +71,344 @@ function parseQuery(params: ParamMap): CatalogQuery {
     CommonModule,
     RouterLink,
     ReactiveFormsModule,
+    A11yModule,
     MatCheckboxModule,
     MatButtonModule,
     MatIconModule,
     MatSelectModule,
-    MatChipsModule,
     MatInputModule,
     MatFormFieldModule,
-    MatTooltipModule,
     ProductCardComponent,
-    LoadingSpinnerComponent,
     EmptyStateComponent,
     ErrorStateComponent
   ],
   template: `
-    <div class="products-page">
+    <div class="container page-content">
+      <header class="page-header catalog-head animate-in">
+        <div>
+          <span class="eyebrow">Produits locaux du Burkina Faso</span>
+          <h1>{{ pageTitle() }}</h1>
+          <p class="page-subtitle" *ngIf="currentCategory()?.description as description; else defaultSub">{{ description }}</p>
+          <ng-template #defaultSub>
+            <p class="page-subtitle">Achetez directement auprès des producteurs, coopératives et artisans.</p>
+          </ng-template>
+        </div>
+      </header>
 
-      <!-- Hero Banner -->
-      <div class="hero-banner">
-        <div class="hero-content">
-          <div class="hero-text">
-            <div class="promo-badge">🇧🇫 Produits locaux du Burkina Faso</div>
-            <h1>{{ pageTitle() }}</h1>
-            <p *ngIf="currentCategory()?.description as description">{{ description }}</p>
-            <p *ngIf="!currentCategory()">Achetez directement auprès des producteurs, coopératives et artisans.</p>
+      <!-- Barre d'outils : recherche, tri, affichage, filtres mobiles -->
+      <div class="toolbar" role="search">
+        <mat-form-field appearance="outline" class="search" subscriptSizing="dynamic">
+          <mat-label>Rechercher un produit</mat-label>
+          <mat-icon matPrefix aria-hidden="true">search</mat-icon>
+          <input matInput type="search" [formControl]="searchControl" placeholder="Nom, description…" enterkeyhint="search">
+          <button *ngIf="searchControl.value" matSuffix mat-icon-button (click)="searchControl.setValue('')" type="button"
+                  aria-label="Effacer la recherche">
+            <mat-icon>close</mat-icon>
+          </button>
+        </mat-form-field>
+        <div class="toolbar-actions">
+          <button type="button" class="btn btn-outline filters-btn" (click)="mobileFiltersOpen.set(true)"
+                  aria-haspopup="dialog" [attr.aria-expanded]="mobileFiltersOpen()">
+            <mat-icon aria-hidden="true">tune</mat-icon>
+            Filtres<span *ngIf="activeFilterCount()" class="count-dot">{{ activeFilterCount() }}</span>
+          </button>
+          <mat-form-field appearance="outline" class="sort" subscriptSizing="dynamic">
+            <mat-label>Trier par</mat-label>
+            <mat-select [value]="query().sort ?? ''" (selectionChange)="setSort($event.value)">
+              <mat-option value="">Pertinence</mat-option>
+              <mat-option *ngFor="let option of sortOptions" [value]="option.value">{{ option.label }}</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <div class="view-toggle" role="group" aria-label="Mode d'affichage">
+            <button type="button" (click)="viewMode.set('grid')" aria-label="Affichage en grille" [attr.aria-pressed]="viewMode() === 'grid'">
+              <mat-icon aria-hidden="true">grid_view</mat-icon>
+            </button>
+            <button type="button" (click)="viewMode.set('list')" aria-label="Affichage en liste" [attr.aria-pressed]="viewMode() === 'list'">
+              <mat-icon aria-hidden="true">view_list</mat-icon>
+            </button>
           </div>
         </div>
       </div>
 
-      <div class="container">
+      <div class="catalog">
+        <aside class="sidebar card" aria-labelledby="filters-title">
+          <h2 id="filters-title" class="filters-title">Filtres</h2>
+          <ng-container *ngTemplateOutlet="filtersTpl"></ng-container>
+        </aside>
 
-        <!-- Main Content -->
-        <div class="main-content">
-
-          <!-- Sidebar (desktop) -->
-          <aside class="sidebar" aria-label="Filtres du catalogue">
-            <ng-container *ngTemplateOutlet="filtersTpl"></ng-container>
-          </aside>
-
-          <!-- Products Section -->
-          <div class="products-section">
-
-            <!-- Mobile Filter Panel -->
-            <div class="mobile-filter-overlay" *ngIf="mobileFiltersOpen()" (click)="mobileFiltersOpen.set(false)" aria-hidden="true"></div>
-            <div class="mobile-filter-panel" [class.open]="mobileFiltersOpen()" role="dialog" aria-label="Filtres"
-                 [attr.aria-hidden]="!mobileFiltersOpen()">
-              <div class="mobile-filter-header">
-                <h3>Filtres</h3>
-                <button mat-icon-button type="button" (click)="mobileFiltersOpen.set(false)" aria-label="Fermer les filtres">
-                  <mat-icon>close</mat-icon>
-                </button>
-              </div>
-              <div class="mobile-filter-body">
-                <ng-container *ngTemplateOutlet="filtersTpl"></ng-container>
-              </div>
-            </div>
-
-            <!-- Section Header -->
-            <div class="section-header">
-              <div class="section-title">
-                <h2>{{ currentCategory()?.name || 'Tous les produits' }}</h2>
-                <p *ngIf="!loading() && !error()">
-                  {{ total() | number:'1.0-0' }} produit{{ total() > 1 ? 's' : '' }} disponible{{ total() > 1 ? 's' : '' }}
-                </p>
-              </div>
-              <div class="section-actions">
-                <button mat-stroked-button type="button" class="mobile-filter-btn" (click)="mobileFiltersOpen.set(true)">
-                  <mat-icon>tune</mat-icon> Filtres
-                </button>
-                <mat-form-field appearance="outline" class="sort-select">
-                  <mat-label>Trier par</mat-label>
-                  <mat-select [value]="query().sort ?? ''" (selectionChange)="setSort($event.value)">
-                    <mat-option value="">Pertinence</mat-option>
-                    <mat-option *ngFor="let option of sortOptions" [value]="option.value">{{ option.label }}</mat-option>
-                  </mat-select>
-                </mat-form-field>
-                <div class="view-toggle" role="group" aria-label="Mode d'affichage">
-                  <button mat-icon-button type="button" [class.active]="viewMode() === 'grid'" (click)="viewMode.set('grid')"
-                          aria-label="Affichage en grille" [attr.aria-pressed]="viewMode() === 'grid'">
-                    <mat-icon>grid_view</mat-icon>
-                  </button>
-                  <button mat-icon-button type="button" [class.active]="viewMode() === 'list'" (click)="viewMode.set('list')"
-                          aria-label="Affichage en liste" [attr.aria-pressed]="viewMode() === 'list'">
-                    <mat-icon>view_list</mat-icon>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Search Bar -->
-            <mat-form-field appearance="outline" class="search-field">
-              <mat-label>Rechercher un produit...</mat-label>
-              <mat-icon matPrefix>search</mat-icon>
-              <input matInput [formControl]="searchControl" placeholder="Nom, description...">
-              <button *ngIf="searchControl.value" matSuffix mat-icon-button (click)="searchControl.setValue('')" type="button"
-                      aria-label="Effacer la recherche">
-                <mat-icon>close</mat-icon>
-              </button>
-            </mat-form-field>
-
-            <!-- Active filters -->
-            <mat-chip-set class="active-filters" *ngIf="hasActiveFilters()" aria-label="Filtres actifs">
-              <mat-chip *ngIf="query().q" (removed)="updateQuery({ q: null })">
-                « {{ query().q }} »
-                <button matChipRemove aria-label="Retirer la recherche"><mat-icon>cancel</mat-icon></button>
-              </mat-chip>
-              <mat-chip *ngIf="currentCategory() as category" (removed)="updateQuery({ category: null })">
-                {{ category.name }}
-                <button matChipRemove [attr.aria-label]="'Retirer le filtre ' + category.name"><mat-icon>cancel</mat-icon></button>
-              </mat-chip>
-              <mat-chip *ngIf="query().vendorId" (removed)="updateQuery({ vendorId: null })">
-                {{ vendorName() || 'Boutique #' + query().vendorId }}
-                <button matChipRemove aria-label="Retirer le filtre boutique"><mat-icon>cancel</mat-icon></button>
-              </mat-chip>
-              <mat-chip *ngIf="currentRegion() as region" (removed)="updateQuery({ regionId: null })">
-                {{ region.name }}
-                <button matChipRemove [attr.aria-label]="'Retirer le filtre ' + region.name"><mat-icon>cancel</mat-icon></button>
-              </mat-chip>
-              <mat-chip *ngIf="query().minPrice !== null || query().maxPrice !== null" (removed)="updateQuery({ minPrice: null, maxPrice: null })">
-                {{ query().minPrice ?? 0 | number:'1.0-0' }} – {{ query().maxPrice !== null ? (query().maxPrice | number:'1.0-0') : '∞' }} FCFA
-                <button matChipRemove aria-label="Retirer le filtre de prix"><mat-icon>cancel</mat-icon></button>
-              </mat-chip>
-              <mat-chip *ngIf="query().inStock" (removed)="updateQuery({ inStock: null })">
-                En stock
-                <button matChipRemove aria-label="Retirer le filtre en stock"><mat-icon>cancel</mat-icon></button>
-              </mat-chip>
-              <mat-chip *ngIf="query().minRating" (removed)="updateQuery({ minRating: null })">
-                {{ query().minRating }}★ et plus
-                <button matChipRemove aria-label="Retirer le filtre de note"><mat-icon>cancel</mat-icon></button>
-              </mat-chip>
-              <button mat-button type="button" color="primary" (click)="resetFilters()">Tout effacer</button>
-            </mat-chip-set>
-
-            <!-- Loading -->
-            <app-loading-spinner *ngIf="loading()" message="Chargement des produits..."></app-loading-spinner>
-
-            <!-- Error -->
-            <app-error-state *ngIf="error() && !loading()" (retry)="reload()"
-                             message="Impossible de charger le catalogue."></app-error-state>
-
-            <!-- Empty State -->
-            <app-empty-state
-              *ngIf="!loading() && !error() && products().length === 0"
-              icon="search_off"
-              title="Aucun produit trouvé"
-              description="Essayez de modifier vos filtres ou votre recherche."
-              actionLabel="Effacer les filtres"
-              actionIcon="filter_alt_off"
-              [actionClick]="resetFiltersFn">
-            </app-empty-state>
-
-            <!-- Products Grid/List -->
-            <div *ngIf="!loading() && !error() && products().length > 0"
-                 [ngClass]="viewMode() === 'grid' ? 'products-grid' : 'products-list'">
-              <app-product-card *ngFor="let product of products(); trackBy: trackById"
-                                [product]="product" [viewMode]="viewMode()"></app-product-card>
-            </div>
-
-            <!-- Pagination -->
-            <nav class="pager" *ngIf="!loading() && !error() && pages() > 1" aria-label="Pagination des produits">
-              <button mat-stroked-button type="button" (click)="goToPage(query().page - 1)" [disabled]="query().page <= 1">
-                <mat-icon>chevron_left</mat-icon> Précédent
-              </button>
-              <span class="pager-info" aria-live="polite">Page {{ query().page }} sur {{ pages() }}</span>
-              <button mat-stroked-button type="button" (click)="goToPage(query().page + 1)" [disabled]="query().page >= pages()">
-                Suivant <mat-icon iconPositionEnd>chevron_right</mat-icon>
-              </button>
-            </nav>
-
+        <section class="results" aria-labelledby="results-title">
+          <h2 id="results-title" class="sr-only">Résultats</h2>
+          <div class="results-bar">
+            <p class="results-count" aria-live="polite" aria-atomic="true">
+              <ng-container *ngIf="loading()">Recherche en cours…</ng-container>
+              <ng-container *ngIf="!loading() && !error()">
+                <strong>{{ total() | number:'1.0-0' }}</strong> produit{{ total() > 1 ? 's' : '' }}
+                trouvé{{ total() > 1 ? 's' : '' }}
+              </ng-container>
+            </p>
           </div>
-        </div>
 
+          <ul class="active-filters" *ngIf="hasActiveFilters()" aria-label="Filtres actifs">
+            <li *ngIf="query().q">
+              <button type="button" class="chip" (click)="updateQuery({ q: null })" aria-label="Retirer la recherche">
+                « {{ query().q }} » <mat-icon aria-hidden="true">close</mat-icon></button>
+            </li>
+            <li *ngIf="currentCategory() as category">
+              <button type="button" class="chip" (click)="updateQuery({ category: null })" [attr.aria-label]="'Retirer le filtre ' + category.name">
+                {{ category.name }} <mat-icon aria-hidden="true">close</mat-icon></button>
+            </li>
+            <li *ngIf="query().vendorId">
+              <button type="button" class="chip" (click)="updateQuery({ vendorId: null })" aria-label="Retirer le filtre boutique">
+                {{ vendorName() || 'Boutique #' + query().vendorId }} <mat-icon aria-hidden="true">close</mat-icon></button>
+            </li>
+            <li *ngIf="currentRegion() as region">
+              <button type="button" class="chip" (click)="updateQuery({ regionId: null })" [attr.aria-label]="'Retirer le filtre ' + region.name">
+                {{ region.name }} <mat-icon aria-hidden="true">close</mat-icon></button>
+            </li>
+            <li *ngIf="query().minPrice !== null || query().maxPrice !== null">
+              <button type="button" class="chip" (click)="updateQuery({ minPrice: null, maxPrice: null })" aria-label="Retirer le filtre de prix">
+                {{ query().minPrice ?? 0 | number:'1.0-0' }} – {{ query().maxPrice !== null ? (query().maxPrice | number:'1.0-0') : '∞' }} FCFA
+                <mat-icon aria-hidden="true">close</mat-icon></button>
+            </li>
+            <li *ngIf="query().inStock">
+              <button type="button" class="chip" (click)="updateQuery({ inStock: null })" aria-label="Retirer le filtre en stock">
+                En stock <mat-icon aria-hidden="true">close</mat-icon></button>
+            </li>
+            <li *ngIf="query().minRating">
+              <button type="button" class="chip" (click)="updateQuery({ minRating: null })" aria-label="Retirer le filtre de note">
+                {{ query().minRating }}★ et plus <mat-icon aria-hidden="true">close</mat-icon></button>
+            </li>
+            <li><button type="button" class="btn btn-ghost btn-sm" (click)="resetFilters()">Tout effacer</button></li>
+          </ul>
+
+          <!-- Chargement : squelettes -->
+          <div *ngIf="loading()" class="grid" aria-hidden="true">
+            <div *ngFor="let s of skeletons" class="sk-card">
+              <div class="skeleton sk-img"></div>
+              <div class="skeleton sk-line"></div>
+              <div class="skeleton sk-line short"></div>
+              <div class="skeleton sk-btn"></div>
+            </div>
+          </div>
+
+          <app-error-state *ngIf="error() && !loading()" (retry)="reload()"
+                           message="Impossible de charger le catalogue."></app-error-state>
+
+          <app-empty-state
+            *ngIf="!loading() && !error() && products().length === 0"
+            icon="search_off"
+            title="Aucun produit trouvé"
+            description="Essayez de modifier vos filtres ou votre recherche."
+            actionLabel="Effacer les filtres"
+            actionIcon="filter_alt_off"
+            [actionClick]="resetFiltersFn">
+          </app-empty-state>
+
+          <div *ngIf="!loading() && !error() && products().length > 0"
+               class="stagger" [class.grid]="viewMode() === 'grid'" [class.list]="viewMode() === 'list'">
+            <app-product-card *ngFor="let product of products(); trackBy: trackById"
+                              [product]="product" [viewMode]="viewMode()"></app-product-card>
+          </div>
+
+          <nav class="pager" *ngIf="!loading() && !error() && pages() > 1" aria-label="Pagination des produits">
+            <button type="button" class="btn btn-outline btn-icon" (click)="goToPage(query().page - 1)"
+                    [disabled]="query().page <= 1" aria-label="Page précédente">
+              <mat-icon aria-hidden="true">chevron_left</mat-icon>
+            </button>
+            <ng-container *ngFor="let p of pageItems()">
+              <span *ngIf="p === 0" class="pager-gap" aria-hidden="true">…</span>
+              <button *ngIf="p !== 0" type="button" class="pager-num" (click)="goToPage(p)"
+                      [attr.aria-current]="p === query().page ? 'page' : null" [attr.aria-label]="'Page ' + p">{{ p }}</button>
+            </ng-container>
+            <button type="button" class="btn btn-outline btn-icon" (click)="goToPage(query().page + 1)"
+                    [disabled]="query().page >= pages()" aria-label="Page suivante">
+              <mat-icon aria-hidden="true">chevron_right</mat-icon>
+            </button>
+            <span class="sr-only">Page {{ query().page }} sur {{ pages() }}</span>
+          </nav>
+        </section>
       </div>
     </div>
 
-    <!-- Filtres (partagés entre la barre latérale et le panneau mobile) -->
-    <ng-template #filtersTpl>
-      <div class="sidebar-section categories-section">
-        <h3 class="categories-header">
-          <mat-icon aria-hidden="true">menu</mat-icon>
-          <span>Catégories</span>
-        </h3>
-        <div class="categories-list">
-          <a [routerLink]="['/products']" [queryParams]="categoryParams(null)" class="category-item"
-             [class.active]="!query().category" (click)="mobileFiltersOpen.set(false)">
-            <span>Toutes les catégories</span>
-            <mat-icon aria-hidden="true">chevron_right</mat-icon>
-          </a>
-          <a *ngFor="let cat of categories()"
-             [routerLink]="['/products']"
-             [queryParams]="categoryParams(cat.slug)"
-             class="category-item"
-             [class.active]="query().category === cat.slug"
-             [attr.aria-current]="query().category === cat.slug ? 'true' : null"
-             (click)="mobileFiltersOpen.set(false)">
-            <span>{{ cat.name }} <small class="cat-count">({{ cat.productCount }})</small></span>
-            <mat-icon aria-hidden="true">chevron_right</mat-icon>
-          </a>
+    <!-- Panneau de filtres (mobile / tablette) -->
+    <ng-container *ngIf="mobileFiltersOpen()">
+      <div class="sheet-backdrop" (click)="mobileFiltersOpen.set(false)" aria-hidden="true"></div>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title"
+           cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="mobileFiltersOpen.set(false)">
+        <div class="sheet-head">
+          <h2 id="sheet-title">Filtres</h2>
+          <button type="button" class="btn btn-ghost btn-icon" (click)="mobileFiltersOpen.set(false)" aria-label="Fermer les filtres">
+            <mat-icon aria-hidden="true">close</mat-icon>
+          </button>
+        </div>
+        <div class="sheet-body">
+          <ng-container *ngTemplateOutlet="filtersTpl"></ng-container>
+        </div>
+        <div class="sheet-foot">
+          <button type="button" class="btn btn-primary btn-block" (click)="mobileFiltersOpen.set(false)">
+            Voir {{ total() | number:'1.0-0' }} produit{{ total() > 1 ? 's' : '' }}
+          </button>
         </div>
       </div>
+    </ng-container>
 
-      <div class="services-section filters-box">
-        <mat-form-field appearance="outline" class="full-width">
+    <!-- Filtres (partagés entre la barre latérale et le panneau mobile) -->
+    <ng-template #filtersTpl>
+      <div class="filter-group">
+        <h3 class="filter-label">Catégories</h3>
+        <ul class="cat-list">
+          <li>
+            <a [routerLink]="['/products']" [queryParams]="categoryParams(null)" class="cat-item"
+               [class.active]="!query().category" [attr.aria-current]="!query().category ? 'true' : null"
+               (click)="mobileFiltersOpen.set(false)">Toutes les catégories</a>
+          </li>
+          <li *ngFor="let cat of categories()">
+            <a [routerLink]="['/products']" [queryParams]="categoryParams(cat.slug)" class="cat-item"
+               [class.active]="query().category === cat.slug"
+               [attr.aria-current]="query().category === cat.slug ? 'true' : null"
+               (click)="mobileFiltersOpen.set(false)">
+              <span>{{ cat.name }}</span><span class="cat-count">{{ cat.productCount }}</span>
+            </a>
+          </li>
+        </ul>
+      </div>
+
+      <div class="filter-group">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
           <mat-label>Région</mat-label>
           <mat-select [value]="query().regionId" (selectionChange)="updateQuery({ regionId: $event.value })">
             <mat-option [value]="null">Toutes les régions</mat-option>
             <mat-option *ngFor="let region of regions()" [value]="region.id">{{ region.name }}</mat-option>
           </mat-select>
         </mat-form-field>
+      </div>
 
-        <fieldset class="price-filter">
-          <legend>Prix (FCFA)</legend>
-          <div class="price-inputs">
-            <mat-form-field appearance="outline">
-              <mat-label>Min</mat-label>
-              <input matInput type="number" min="0" step="100" [formControl]="minPriceControl" (keyup.enter)="applyPrice()">
-            </mat-form-field>
-            <mat-form-field appearance="outline">
-              <mat-label>Max</mat-label>
-              <input matInput type="number" min="0" step="100" [formControl]="maxPriceControl" (keyup.enter)="applyPrice()">
-            </mat-form-field>
-          </div>
-          <button mat-stroked-button color="primary" type="button" class="full-width" (click)="applyPrice()">Appliquer</button>
-        </fieldset>
+      <fieldset class="filter-group price-filter">
+        <legend class="filter-label">Prix (FCFA)</legend>
+        <div class="price-inputs">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Min</mat-label>
+            <input matInput type="number" inputmode="numeric" min="0" step="100" [formControl]="minPriceControl" (keyup.enter)="applyPrice()">
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Max</mat-label>
+            <input matInput type="number" inputmode="numeric" min="0" step="100" [formControl]="maxPriceControl" (keyup.enter)="applyPrice()">
+          </mat-form-field>
+        </div>
+        <button type="button" class="btn btn-secondary btn-block" (click)="applyPrice()">Appliquer le prix</button>
+      </fieldset>
 
-        <mat-form-field appearance="outline" class="full-width">
+      <div class="filter-group">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
           <mat-label>Note minimale</mat-label>
           <mat-select [value]="query().minRating" (selectionChange)="updateQuery({ minRating: $event.value })">
             <mat-option [value]="null">Toutes les notes</mat-option>
             <mat-option *ngFor="let rating of ratingOptions" [value]="rating">{{ rating }}★ et plus</mat-option>
           </mat-select>
         </mat-form-field>
-
         <mat-checkbox [checked]="query().inStock" (change)="updateQuery({ inStock: $event.checked ? true : null })">
           En stock uniquement
         </mat-checkbox>
-
-        <button mat-button type="button" color="primary" *ngIf="hasActiveFilters()" (click)="resetFilters()">
-          <mat-icon>filter_alt_off</mat-icon> Réinitialiser les filtres
-        </button>
       </div>
+
+      <button type="button" class="btn btn-ghost btn-block" *ngIf="hasActiveFilters()" (click)="resetFilters()">
+        <mat-icon aria-hidden="true">filter_alt_off</mat-icon> Réinitialiser les filtres
+      </button>
     </ng-template>
   `,
   styles: [`
-    .products-page {
-      background: #f5f5f5;
-      min-height: 100vh;
+    .catalog-head { margin-bottom: var(--space-4); }
+    .catalog-head h1 { margin-top: var(--space-1); }
+
+    .toolbar { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; margin-bottom: var(--space-4); }
+    .search { flex: 1 1 100%; }
+    .toolbar-actions { display: flex; gap: var(--space-2); align-items: center; flex: 1 1 100%; }
+    .sort { flex: 1; min-width: 0; }
+    .filters-btn { flex: none; }
+    .count-dot {
+      display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px;
+      border-radius: var(--radius-full); background: var(--primary); color: var(--on-primary); font-size: var(--text-xs);
     }
-
-    /* Hero Banner */
-    .hero-banner {
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      padding: 3rem 1rem;
-      margin-bottom: 2rem;
-    }
-
-    .hero-content {
-      max-width: 1400px;
-      margin: 0 auto;
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 3rem;
-      align-items: center;
-    }
-
-    @media (max-width: 768px) {
-      .hero-content {
-        grid-template-columns: 1fr;
-        text-align: center;
-      }
-    }
-
-    .hero-text {
-      color: white;
-    }
-
-    .promo-badge {
-      display: inline-block;
-      padding: 0.5rem 1rem;
-      background: rgba(255, 255, 255, 0.2);
-      border-radius: 20px;
-      font-size: 0.9rem;
-      margin-bottom: 1rem;
-    }
-
-    .hero-text h1 {
-      font-size: 3rem;
-      font-weight: 800;
-      margin: 0 0 1rem 0;
-      line-height: 1.2;
-    }
-
-    @media (max-width: 768px) {
-      .hero-text h1 { font-size: 1.75rem; }
-      .hero-text p { font-size: 0.95rem; margin-bottom: 1.25rem; }
-      .promo-badge { font-size: 0.8rem; }
-    }
-
-    .hero-text .highlight {
-      color: #4fc3f7;
-    }
-
-    .hero-text p {
-      font-size: 1.1rem;
-      margin: 0 0 2rem 0;
-      opacity: 0.9;
-    }
-
-    .hero-btn {
-      height: 56px !important;
-      padding: 0 2rem !important;
-      font-size: 1.1rem !important;
-      font-weight: 600 !important;
-    }
-
-    .hero-image {
-      display: flex;
-      justify-content: center;
-    }
-
-    .hero-image img {
-      max-width: 500px;
-      width: 100%;
-      height: auto;
-      border-radius: 16px;
-      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
-    }
-
-    /* Container */
-    .container {
-      max-width: 1400px;
-      margin: 0 auto;
-      padding: 0 1rem 3rem;
-    }
-
-    /* Promo Cards */
-    .promo-cards {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-      gap: 1.5rem;
-      margin-bottom: 3rem;
-    }
-
-    .promo-card {
-      background: white;
-      border-radius: 16px;
-      padding: 2rem;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-      transition: all 0.3s ease;
-    }
-
-    .promo-card:hover {
-      transform: translateY(-4px);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
-    }
-
-    .promo-card.blue { background: #e3f2fd; }
-    .promo-card.beige { background: #fff8e1; }
-    .promo-card.pink { background: #fce4ec; }
-    .promo-card.cream { background: #f5f5f5; }
-
-    .promo-content h3 {
-      font-size: 1rem;
-      font-weight: 600;
-      color: #666;
-      margin: 0 0 0.5rem 0;
-    }
-
-    .promo-discount {
-      font-size: 1.5rem;
-      font-weight: 800;
-      color: #1f2937;
-      margin: 0 0 1rem 0;
-    }
-
-    .promo-link {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.5rem;
-      color: #ef4444;
-      text-decoration: none;
-      font-weight: 600;
-      font-size: 0.9rem;
-    }
-
-    .promo-link mat-icon {
-      font-size: 18px;
-      width: 18px;
-      height: 18px;
-    }
-
-    .promo-image {
-      width: 100px;
-      height: 100px;
-      flex-shrink: 0;
-    }
-
-    .promo-image img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      border-radius: 8px;
-    }
-
-    /* Main Content */
-    .main-content {
-      display: grid;
-      grid-template-columns: 280px 1fr;
-      gap: 2rem;
-    }
-
-    @media (max-width: 1024px) {
-      .main-content {
-        grid-template-columns: 1fr;
-      }
-
-      .sidebar {
-        display: none;
-      }
-    }
-
-    /* Sidebar */
-    .sidebar {
-      display: flex;
-      flex-direction: column;
-      gap: 1.5rem;
-    }
-
-    .sidebar-section {
-      background: white;
-      border-radius: 12px;
-      overflow: hidden;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-    }
-
-    .categories-header {
-      width: 100%;
-      padding: 1rem 1.5rem;
-      background: #10b981;
-      color: white;
-      border: none;
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      font-size: 1rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    .categories-list {
-      padding: 0.5rem 0;
-    }
-
-    .category-item {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 0.875rem 1.5rem;
-      color: #374151;
-      text-decoration: none;
-      transition: all 0.3s ease;
-      font-size: 0.95rem;
-    }
-
-    .category-item:hover {
-      background: #f3f4f6;
-      color: #10b981;
-      padding-left: 2rem;
-    }
-
-    .category-item.active {
-      background: #f0fdf4;
-      color: #10b981;
-      font-weight: 600;
-    }
-
-    .category-item.view-all {
-      color: #3b82f6;
-      font-weight: 600;
-    }
-
-    .category-item mat-icon {
-      font-size: 18px;
-      width: 18px;
-      height: 18px;
-    }
-
-    /* Services */
-    .services-section {
-      background: white;
-      border-radius: 12px;
-      padding: 1.5rem;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-      display: flex;
-      flex-direction: column;
-      gap: 1.5rem;
-    }
-
-    .service-item {
-      display: flex;
-      gap: 1rem;
-      align-items: flex-start;
-    }
-
-    .service-icon {
-      width: 48px;
-      height: 48px;
-      border-radius: 8px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-
-    .service-icon.blue {
-      background: #dbeafe;
-      color: #3b82f6;
-    }
-
-    .service-icon mat-icon {
-      font-size: 24px;
-      width: 24px;
-      height: 24px;
-    }
-
-    .service-info h4 {
-      font-size: 0.95rem;
-      font-weight: 600;
-      color: #1f2937;
-      margin: 0 0 0.25rem 0;
-    }
-
-    .service-info p {
-      font-size: 0.85rem;
-      color: #6b7280;
-      margin: 0;
-    }
-
-    /* Products Section */
-    .products-section {
-      background: white;
-      border-radius: 12px;
-      padding: 2rem;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-    }
-
-    .section-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 2rem;
-      flex-wrap: wrap;
-      gap: 1rem;
-    }
-
-    .section-title h2 {
-      font-size: 1.75rem;
-      font-weight: 700;
-      color: #1f2937;
-      margin: 0 0 0.25rem 0;
-    }
-
-    .section-title p {
-      color: #6b7280;
-      margin: 0;
-    }
-
-    .section-actions {
-      display: flex;
-      gap: 1rem;
-      align-items: center;
-    }
-
-    .sort-select {
-      width: 180px;
-    }
-
-    .view-toggle {
-      display: flex;
-      border: 1px solid #e5e7eb;
-      border-radius: 8px;
-      overflow: hidden;
-    }
-
+    .view-toggle { display: none; border: 1px solid var(--border-strong); border-radius: var(--radius-md); overflow: hidden; background: var(--surface); }
     .view-toggle button {
-      color: #6b7280;
+      display: grid; place-items: center; width: var(--tap-target); height: var(--tap-target);
+      border: 0; background: none; color: var(--text-muted); cursor: pointer;
     }
+    .view-toggle button[aria-pressed='true'] { background: var(--primary-tint); color: var(--primary); }
 
-    .view-toggle button.active {
-      color: #10b981;
-      background: #f0fdf4;
+    .catalog { display: grid; gap: var(--space-6); align-items: start; }
+    .sidebar { display: none; }
+    .filters-title { font-size: var(--text-lg); margin-bottom: var(--space-4); }
+
+    .results-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-3); }
+    .results-count { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
+    .results-count strong { color: var(--text); }
+
+    .active-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; padding: 0; margin: 0 0 var(--space-4); }
+    .active-filters .chip { background: var(--primary-tint); border-color: var(--primary-border); color: var(--primary-strong); }
+    .active-filters mat-icon { font-size: 16px; width: 16px; height: 16px; }
+
+    .grid { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); }
+    .list { display: flex; flex-direction: column; gap: var(--space-3); }
+
+    .sk-card { display: flex; flex-direction: column; gap: var(--space-2); padding-bottom: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
+    .sk-card .skeleton { margin-inline: var(--space-3); }
+    .sk-card .sk-img { margin: 0; aspect-ratio: 4 / 3; border-radius: 0; }
+    .sk-line { height: 14px; }
+    .sk-line.short { width: 50%; }
+    .sk-btn { height: 40px; border-radius: var(--radius-md); }
+
+    .pager { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--space-1); margin-top: var(--space-10); }
+    .pager-num {
+      min-width: var(--tap-target); height: var(--tap-target); padding: 0 var(--space-2);
+      border: 1px solid transparent; border-radius: var(--radius-md); background: none;
+      color: var(--text-secondary); font-weight: 600; cursor: pointer;
     }
+    .pager-num:hover { background: var(--surface-muted); color: var(--text); }
+    .pager-num[aria-current='page'] { background: var(--primary); color: var(--on-primary); }
+    .pager-gap { padding: 0 var(--space-1); color: var(--text-muted); }
 
-    /* Products Grid */
-    .products-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-      gap: 1.5rem;
+    /* Filtres */
+    .filter-group { display: flex; flex-direction: column; gap: var(--space-3); margin: 0 0 var(--space-5); padding: 0; border: 0; }
+    .filter-label { margin: 0 0 var(--space-1); padding: 0; font-family: var(--font-body); font-size: var(--text-sm); font-weight: 600; color: var(--text); }
+    .cat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+    .cat-item {
+      display: flex; justify-content: space-between; align-items: center; gap: var(--space-2);
+      min-height: 40px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md);
+      color: var(--text-secondary); font-size: var(--text-sm);
     }
+    .cat-item:hover { background: var(--surface-muted); color: var(--text); }
+    .cat-item.active { background: var(--primary-tint); color: var(--primary-strong); font-weight: 600; }
+    .cat-count { font-size: var(--text-xs); color: var(--text-muted); }
+    .price-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
 
-    /* Products List */
-    .products-list {
-      display: flex;
-      flex-direction: column;
-      gap: 1.5rem;
+    /* Panneau mobile (bottom sheet) */
+    .sheet-backdrop { position: fixed; inset: 0; z-index: var(--z-overlay); background: rgb(0 0 0 / 0.45); animation: lm-fade-in var(--dur) var(--ease); }
+    .sheet {
+      position: fixed; z-index: var(--z-modal); left: 0; right: 0; bottom: 0;
+      display: flex; flex-direction: column; max-height: 88dvh;
+      background: var(--surface); border-radius: var(--radius-xl) var(--radius-xl) 0 0; box-shadow: var(--shadow-xl);
+      animation: sheet-in var(--dur-slow) var(--ease-out);
     }
+    @keyframes sheet-in { from { transform: translateY(100%); } }
+    .sheet-head { display: flex; justify-content: space-between; align-items: center; padding: var(--space-3) var(--space-4) var(--space-3) var(--space-5); border-bottom: 1px solid var(--border); }
+    .sheet-head h2 { margin: 0; font-size: var(--text-lg); }
+    .sheet-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-5); }
+    .sheet-foot { padding: var(--space-3) var(--space-5) calc(var(--space-3) + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
 
-    /* Loading & Empty States */
-    .loading-state,
-    .empty-state {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 4rem 2rem;
-      text-align: center;
+    @media (min-width: 640px) {
+      .grid { gap: var(--space-5); grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+      .search { flex: 1 1 320px; }
+      .toolbar-actions { flex: 0 1 auto; }
+      .sort { width: 200px; flex: none; }
+      .view-toggle { display: flex; }
+      .sheet { left: auto; top: 0; width: 380px; max-height: none; border-radius: var(--radius-xl) 0 0 var(--radius-xl); animation-name: drawer-in; }
+      @keyframes drawer-in { from { transform: translateX(100%); } }
     }
-
-    .empty-state mat-icon {
-      font-size: 64px;
-      width: 64px;
-      height: 64px;
-      color: #d1d5db;
-      margin-bottom: 1rem;
-    }
-
-    .empty-state h3 {
-      font-size: 1.5rem;
-      font-weight: 700;
-      color: #1f2937;
-      margin: 0 0 0.5rem 0;
-    }
-
-    .empty-state p {
-      color: #6b7280;
-      margin: 0 0 1.5rem 0;
-    }
-
-    /* Load More */
-    .load-more {
-      text-align: center;
-      margin-top: 3rem;
-    }
-
-    .load-more button {
-      min-width: 200px;
-    }
-
-    .load-more p {
-      font-size: 0.85rem;
-      color: #9ca3af;
-      margin-top: 1rem;
-    }
-
-    /* Mobile Filter Button */
-    .mobile-filter-btn {
-      display: none;
-    }
-
-    @media (max-width: 1024px) {
-      .mobile-filter-btn { display: inline-flex; }
-      .sort-select { width: 150px; }
-      .products-section { padding: 1rem; }
-      .promo-cards { grid-template-columns: repeat(2, 1fr); }
-    }
-
-    @media (max-width: 600px) {
-      .promo-cards { grid-template-columns: 1fr; }
-      .section-actions { flex-wrap: wrap; }
-      .sort-select { width: 100%; }
-    }
-
-    /* Mobile Filter Overlay */
-    .mobile-filter-overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.45);
-      z-index: 1000;
-    }
-
-    .mobile-filter-panel {
-      position: fixed;
-      top: 0;
-      right: -300px;
-      width: 280px;
-      height: 100vh;
-      background: white;
-      z-index: 1001;
-      transition: right 0.3s ease;
-      overflow-y: auto;
-      box-shadow: -4px 0 20px rgba(0, 0, 0, 0.15);
-    }
-
-    .mobile-filter-panel.open {
-      right: 0;
-    }
-
-    .mobile-filter-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 1rem 1.25rem;
-      border-bottom: 1px solid #e5e7eb;
-      background: #10b981;
-      color: white;
-    }
-
-    .mobile-filter-header h3 {
-      font-size: 1.1rem;
-      font-weight: 700;
-      margin: 0;
-    }
-
-    .mobile-filter-header button {
-      color: white;
-    }
-
-    .mobile-filter-body { padding: 0.5rem 0; }
-
-    .mf-item {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 0.875rem 1.5rem;
-      color: #374151;
-      text-decoration: none;
-      cursor: pointer;
-      transition: all 0.2s;
-      font-size: 0.95rem;
-      border-bottom: 1px solid #f3f4f6;
-    }
-
-    .mf-item:hover,
-    .mf-item.active {
-      background: #f0fdf4;
-      color: #10b981;
-      font-weight: 600;
-    }
-
-    .mf-item mat-icon {
-      font-size: 18px;
-      width: 18px;
-      height: 18px;
-      color: #9ca3af;
-    }
-    /* --- Câblage API : filtres, puces actives, pagination --- */
-    .hero-content.single,
-    .hero-banner .hero-content {
-      grid-template-columns: 1fr;
-    }
-
-    h3.categories-header {
-      margin: 0;
-      cursor: default;
-    }
-
-    .cat-count {
-      color: var(--text-muted);
-      font-weight: 400;
-    }
-
-    .filters-box {
-      gap: 0.75rem;
-    }
-
-    .full-width {
-      width: 100%;
-    }
-
-    .price-filter {
-      border: none;
-      padding: 0;
-      margin: 0;
-    }
-
-    .price-filter legend {
-      font-weight: 600;
-      font-size: 0.95rem;
-      color: var(--text);
-      margin-bottom: 0.5rem;
-    }
-
-    .price-inputs {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 0.5rem;
-    }
-
-    .search-field {
-      width: 100%;
-      margin-bottom: 0.5rem;
-    }
-
-    .active-filters {
-      display: block;
-      margin-bottom: 1.5rem;
-    }
-
-    .pager {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 1rem;
-      margin-top: 2.5rem;
-      flex-wrap: wrap;
-    }
-
-    .pager-info {
-      color: var(--text-muted);
-      font-size: 0.9rem;
-    }
-
-    .mobile-filter-body .sidebar-section,
-    .mobile-filter-body .services-section {
-      box-shadow: none;
-      border-radius: 0;
+    @media (min-width: 1024px) {
+      .catalog { grid-template-columns: 260px minmax(0, 1fr); }
+      .sidebar { display: block; position: sticky; top: calc(var(--header-height) + var(--space-4)); max-height: calc(100dvh - var(--header-height) - var(--space-8)); overflow-y: auto; }
+      .filters-btn, .sheet, .sheet-backdrop { display: none; }
     }
   `]
 })
@@ -972,6 +490,28 @@ export class ProductListComponent {
   readonly maxPriceControl = new FormControl<number | null>(this.query().maxPrice);
 
   readonly resetFiltersFn = () => this.resetFilters();
+
+  /** Emplacements de squelettes affichés pendant le chargement. */
+  readonly skeletons = Array.from({ length: 8 }, (_, i) => i);
+
+  /** Nombre de filtres actifs (pastille du bouton « Filtres » sur mobile). */
+  readonly activeFilterCount = computed(() => {
+    const q = this.query();
+    return [q.category, q.vendorId, q.regionId, q.minPrice !== null || q.maxPrice !== null, q.inStock, q.minRating]
+      .filter(Boolean).length;
+  });
+
+  /** Numéros de page à afficher (0 = ellipse). */
+  readonly pageItems = computed(() => {
+    const total = this.pages();
+    const current = this.query().page;
+    const items: number[] = [];
+    for (let p = 1; p <= total; p++) {
+      if (p === 1 || p === total || Math.abs(p - current) <= 1) items.push(p);
+      else if (items[items.length - 1] !== 0) items.push(0);
+    }
+    return items;
+  });
 
   constructor() {
     const query$ = this.route.queryParamMap.pipe(map(parseQuery));

@@ -15,7 +15,6 @@ import { apiErrorCode } from '@core/interceptors/http.interceptor';
 import { Product, ProductSort, Vendor } from '@shared/models/product.model';
 import { Page } from '@shared/models/common.model';
 import { ProductCardComponent, PRODUCT_IMAGE_FALLBACK, useImageFallback } from '@shared/components/product-card/product-card.component';
-import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
 import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 import { RatingStarsComponent } from '@shared/components/rating-stars/rating-stars.component';
@@ -45,242 +44,211 @@ const DAY_ORDER = Object.keys(DAY_LABELS);
         MatFormFieldModule,
         MatSelectModule,
         ProductCardComponent,
-        LoadingSpinnerComponent,
         EmptyStateComponent,
         ErrorStateComponent,
         RatingStarsComponent
     ],
     template: `
-    <app-loading-spinner *ngIf="loading()" message="Chargement de la boutique..."></app-loading-spinner>
+    <div *ngIf="loading()" class="container page-content" aria-busy="true" aria-label="Chargement de la boutique">
+      <div class="skeleton banner"></div>
+      <div class="skeleton sk-l"></div>
+      <div class="skeleton sk-l short"></div>
+    </div>
 
-    <app-error-state
-      *ngIf="!loading() && loadError()"
-      [title]="notFound() ? 'Boutique introuvable' : 'Une erreur est survenue'"
-      [message]="notFound() ? 'Cette boutique n’existe pas ou n’est plus active.' : 'Impossible de charger cette boutique.'"
-      [showRetry]="!notFound()"
-      [showHome]="true"
-      (retry)="retry()"
-      (goHome)="goToDirectory()">
-    </app-error-state>
+    <div *ngIf="!loading() && loadError()" class="container page-content">
+      <app-error-state
+        [title]="notFound() ? 'Boutique introuvable' : 'Une erreur est survenue'"
+        [message]="notFound() ? 'Cette boutique n’existe pas ou n’est plus active.' : 'Impossible de charger cette boutique.'"
+        [showRetry]="!notFound()" [showHome]="true" (retry)="retry()" (goHome)="goToDirectory()">
+      </app-error-state>
+    </div>
 
-    <div class="shop-page" *ngIf="!loading() && vendor() as vendor">
-      <!-- Bannière -->
-      <section class="shop-banner">
-        <img [src]="vendor.banner || fallbackImage" alt="" class="banner-img" (error)="onImageError($event)">
-        <div class="banner-shade"></div>
-      </section>
+    <div class="container page-content animate-in" *ngIf="!loading() && vendor() as vendor">
+      <nav class="crumbs" aria-label="Fil d'Ariane">
+        <ol>
+          <li><a routerLink="/vendors">Boutiques</a></li>
+          <li><span aria-current="page">{{ vendor.shopName }}</span></li>
+        </ol>
+      </nav>
 
-      <div class="container">
-        <!-- En-tête de la boutique -->
-        <section class="shop-header">
-          <div class="shop-logo">
-            <img *ngIf="vendor.logo; else initialTpl" [src]="vendor.logo" [alt]="'Logo ' + vendor.shopName" (error)="onImageError($event)">
-            <ng-template #initialTpl><span class="logo-initial" aria-hidden="true">{{ vendor.shopName.charAt(0) }}</span></ng-template>
+      <header class="shop-head">
+        <div class="banner">
+          <img *ngIf="vendor.banner" [src]="vendor.banner" alt="" (error)="onImageError($event)">
+        </div>
+        <div class="head-body">
+          <div class="logo">
+            <img *ngIf="vendor.logo; else initialTpl" [src]="vendor.logo" alt="" (error)="onImageError($event)">
+            <ng-template #initialTpl><span aria-hidden="true">{{ vendor.shopName.charAt(0) }}</span></ng-template>
           </div>
-          <div class="shop-identity">
-            <nav class="breadcrumb" aria-label="Fil d'Ariane">
-              <a routerLink="/vendors">Vendeurs</a>
-              <mat-icon aria-hidden="true">chevron_right</mat-icon>
-              <span aria-current="page">{{ vendor.shopName }}</span>
-            </nav>
-            <h1 class="shop-name">
-              {{ vendor.shopName }}
-              <mat-icon *ngIf="vendor.verified" class="verified" aria-label="Boutique vérifiée" title="Boutique vérifiée">verified</mat-icon>
+          <div class="identity">
+            <h1>{{ vendor.shopName }}
+              <span class="badge badge-primary" *ngIf="vendor.verified"><mat-icon aria-hidden="true">verified</mat-icon>Vérifiée</span>
             </h1>
-            <p class="shop-category" *ngIf="vendor.category">{{ vendor.category }}</p>
-            <div class="shop-rating">
+            <p class="meta">
+              <span *ngIf="vendor.category" class="cat">{{ vendor.category }}</span>
+              <span *ngIf="vendor.location.city"><mat-icon aria-hidden="true">place</mat-icon>{{ vendor.location.city }}<ng-container *ngIf="vendor.location.region">, {{ vendor.location.region }}</ng-container></span>
+            </p>
+            <div class="stats">
               <app-rating-stars [rating]="vendor.rating" [showCount]="false" [size]="18"></app-rating-stars>
-              <span>{{ vendor.rating | number:'1.1-1' }} · {{ vendor.reviewCount }} avis · {{ vendor.productCount }} produit{{ vendor.productCount > 1 ? 's' : '' }}</span>
+              <span><strong>{{ vendor.rating | number:'1.1-1' }}</strong> · {{ vendor.reviewCount }} avis · {{ vendor.productCount }} produit{{ vendor.productCount > 1 ? 's' : '' }}</span>
             </div>
           </div>
-          <div class="shop-actions">
-            <a *ngIf="whatsappUrl() as url" mat-flat-button color="primary" [href]="url" target="_blank" rel="noopener">
-              <mat-icon>chat</mat-icon> WhatsApp
+          <div class="actions">
+            <a *ngIf="vendor.contact.phone" class="btn btn-primary" [href]="'tel:' + vendor.contact.phone"
+               [attr.aria-label]="'Appeler ' + vendor.shopName + ' au ' + vendor.contact.phone">
+              <mat-icon aria-hidden="true">call</mat-icon> Appeler
             </a>
-            <a *ngIf="vendor.contact.phone" mat-stroked-button color="primary" [href]="'tel:' + vendor.contact.phone">
-              <mat-icon>call</mat-icon> Appeler
+            <a *ngIf="whatsappUrl() as url" class="btn btn-secondary" [href]="url" target="_blank" rel="noopener"
+               [attr.aria-label]="'Écrire à ' + vendor.shopName + ' sur WhatsApp (nouvel onglet)'">
+              <mat-icon aria-hidden="true">chat</mat-icon> WhatsApp
+            </a>
+            <a *ngIf="directionsUrl() as url" class="btn btn-outline" [href]="url" target="_blank" rel="noopener"
+               aria-label="Itinéraire vers la boutique (nouvel onglet)">
+              <mat-icon aria-hidden="true">directions</mat-icon> Itinéraire
             </a>
           </div>
+        </div>
+      </header>
+
+      <div class="layout">
+        <section class="products" aria-labelledby="shop-products-title">
+          <div class="products-head">
+            <h2 id="shop-products-title">Produits <span class="count" *ngIf="!productsLoading() && !productsError()">({{ total() }})</span></h2>
+            <mat-form-field appearance="outline" class="sort" subscriptSizing="dynamic">
+              <mat-label>Trier par</mat-label>
+              <mat-select [value]="sort()" (selectionChange)="setSort($event.value)">
+                <mat-option value="popularity">Populaires</mat-option>
+                <mat-option value="newest">Plus récents</mat-option>
+                <mat-option value="price_asc">Prix croissant</mat-option>
+                <mat-option value="price_desc">Prix décroissant</mat-option>
+                <mat-option value="rating">Meilleures notes</mat-option>
+              </mat-select>
+            </mat-form-field>
+          </div>
+
+          <div class="grid" *ngIf="productsLoading()" aria-hidden="true">
+            <div *ngFor="let s of [1,2,3,4,5,6]" class="skeleton sk-card"></div>
+          </div>
+
+          <app-error-state *ngIf="productsError() && !productsLoading()" message="Impossible de charger les produits."
+                           (retry)="reloadProducts()"></app-error-state>
+
+          <app-empty-state
+            *ngIf="!productsLoading() && !productsError() && products().length === 0"
+            icon="inventory_2" title="Aucun produit pour le moment"
+            description="Cette boutique n’a pas encore publié de produits."
+            actionLabel="Parcourir le catalogue" actionRoute="/products" [compact]="true">
+          </app-empty-state>
+
+          <div class="grid stagger" *ngIf="!productsLoading() && !productsError() && products().length">
+            <app-product-card *ngFor="let product of products(); trackBy: trackById" [product]="product"></app-product-card>
+          </div>
+
+          <nav class="pager" *ngIf="!productsLoading() && pages() > 1" aria-label="Pagination des produits">
+            <button type="button" class="btn btn-outline" (click)="goToPage(page() - 1)" [disabled]="page() <= 1">
+              <mat-icon aria-hidden="true">chevron_left</mat-icon> Précédent
+            </button>
+            <span aria-live="polite">Page {{ page() }} sur {{ pages() }}</span>
+            <button type="button" class="btn btn-outline" (click)="goToPage(page() + 1)" [disabled]="page() >= pages()">
+              Suivant <mat-icon aria-hidden="true">chevron_right</mat-icon>
+            </button>
+          </nav>
         </section>
 
-        <div class="shop-layout">
-          <!-- Informations -->
-          <aside class="shop-info">
-            <div class="info-card" *ngIf="vendor.description">
-              <h2>À propos</h2>
-              <p class="description">{{ vendor.description }}</p>
-            </div>
-
-            <div class="info-card">
-              <h2>Localisation & contact</h2>
-              <ul class="info-list">
-                <li *ngIf="address() as address">
-                  <mat-icon aria-hidden="true">place</mat-icon>
-                  <span>
-                    {{ address }}
-                    <a *ngIf="mapUrl() as url" [href]="url" target="_blank" rel="noopener" class="map-link">Voir sur la carte</a>
-                  </span>
-                </li>
-                <li *ngIf="vendor.contact.phone">
-                  <mat-icon aria-hidden="true">call</mat-icon>
-                  <a [href]="'tel:' + vendor.contact.phone">{{ vendor.contact.phone }}</a>
-                </li>
-                <li *ngIf="whatsappUrl() as url">
-                  <mat-icon aria-hidden="true">chat</mat-icon>
-                  <a [href]="url" target="_blank" rel="noopener">WhatsApp {{ vendor.contact.whatsapp }}</a>
-                </li>
-                <li *ngIf="vendor.contact.email">
-                  <mat-icon aria-hidden="true">email</mat-icon>
-                  <a [href]="'mailto:' + vendor.contact.email">{{ vendor.contact.email }}</a>
-                </li>
-              </ul>
-            </div>
-
-            <div class="info-card" *ngIf="hours().length">
-              <h2>Horaires</h2>
-              <dl class="hours">
-                <ng-container *ngFor="let entry of hours()">
-                  <dt>{{ entry.day }}</dt>
-                  <dd>{{ entry.value }}</dd>
-                </ng-container>
-              </dl>
-            </div>
-          </aside>
-
-          <!-- Produits -->
-          <section class="shop-products" aria-labelledby="shop-products-title">
-            <div class="products-header">
-              <h2 id="shop-products-title">
-                Produits de la boutique
-                <span class="count" *ngIf="!productsLoading() && !productsError()">({{ total() }})</span>
-              </h2>
-              <mat-form-field appearance="outline" class="sort-select">
-                <mat-label>Trier par</mat-label>
-                <mat-select [value]="sort()" (selectionChange)="setSort($event.value)">
-                  <mat-option value="popularity">Populaires</mat-option>
-                  <mat-option value="newest">Plus récents</mat-option>
-                  <mat-option value="price_asc">Prix croissant</mat-option>
-                  <mat-option value="price_desc">Prix décroissant</mat-option>
-                  <mat-option value="rating">Meilleures notes</mat-option>
-                </mat-select>
-              </mat-form-field>
-            </div>
-
-            <app-loading-spinner *ngIf="productsLoading()" message="Chargement des produits..."></app-loading-spinner>
-
-            <app-error-state *ngIf="productsError() && !productsLoading()" message="Impossible de charger les produits."
-                             (retry)="reloadProducts()"></app-error-state>
-
-            <app-empty-state
-              *ngIf="!productsLoading() && !productsError() && products().length === 0"
-              icon="inventory_2"
-              title="Aucun produit pour le moment"
-              description="Cette boutique n’a pas encore publié de produits."
-              actionLabel="Parcourir le catalogue"
-              actionRoute="/products"
-              [compact]="true">
-            </app-empty-state>
-
-            <div class="products-grid" *ngIf="!productsLoading() && !productsError() && products().length">
-              <app-product-card *ngFor="let product of products(); trackBy: trackById" [product]="product"></app-product-card>
-            </div>
-
-            <nav class="pager" *ngIf="!productsLoading() && pages() > 1" aria-label="Pagination des produits">
-              <button mat-stroked-button type="button" (click)="goToPage(page() - 1)" [disabled]="page() <= 1">
-                <mat-icon>chevron_left</mat-icon> Précédent
-              </button>
-              <span class="pager-info" aria-live="polite">Page {{ page() }} sur {{ pages() }}</span>
-              <button mat-stroked-button type="button" (click)="goToPage(page() + 1)" [disabled]="page() >= pages()">
-                Suivant <mat-icon iconPositionEnd>chevron_right</mat-icon>
-              </button>
-            </nav>
+        <aside class="info" aria-label="Informations sur la boutique">
+          <section class="card" *ngIf="vendor.description">
+            <h2>À propos</h2>
+            <p class="desc">{{ vendor.description }}</p>
           </section>
-        </div>
+
+          <section class="card">
+            <h2>Contact</h2>
+            <ul class="info-list">
+              <li *ngIf="address() as address">
+                <mat-icon aria-hidden="true">place</mat-icon>
+                <span>{{ address }}<a *ngIf="mapUrl() as url" [href]="url" target="_blank" rel="noopener" class="block-link">Voir sur la carte</a></span>
+              </li>
+              <li *ngIf="vendor.contact.phone"><mat-icon aria-hidden="true">call</mat-icon><a [href]="'tel:' + vendor.contact.phone">{{ vendor.contact.phone }}</a></li>
+              <li *ngIf="whatsappUrl() as url"><mat-icon aria-hidden="true">chat</mat-icon><a [href]="url" target="_blank" rel="noopener">WhatsApp {{ vendor.contact.whatsapp }}</a></li>
+              <li *ngIf="vendor.contact.email"><mat-icon aria-hidden="true">email</mat-icon><a [href]="'mailto:' + vendor.contact.email">{{ vendor.contact.email }}</a></li>
+            </ul>
+          </section>
+
+          <section class="card" *ngIf="hours().length">
+            <h2>Horaires</h2>
+            <dl class="hours">
+              <div *ngFor="let entry of hours()"><dt>{{ entry.day }}</dt><dd [class.closed]="entry.value === 'Fermé'">{{ entry.value }}</dd></div>
+            </dl>
+          </section>
+        </aside>
       </div>
     </div>
     `,
     styles: [`
-    :host { display: block; background: var(--bg); min-height: 100vh; }
+    .crumbs ol { display: flex; flex-wrap: wrap; gap: var(--space-1); list-style: none; padding: 0; margin: 0 0 var(--space-3); font-size: var(--text-sm); color: var(--text-muted); }
+    .crumbs li:not(:last-child)::after { content: '/'; margin-left: var(--space-1); }
 
-    .container { max-width: 1400px; margin: 0 auto; padding: 0 2rem 4rem; }
+    .shop-head { margin-bottom: var(--space-8); }
+    .banner { aspect-ratio: 3 / 1; max-height: 280px; width: 100%; border-radius: var(--radius-lg); overflow: hidden;
+      background: linear-gradient(135deg, var(--primary-strong), var(--primary)); }
+    .banner img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .head-body { display: grid; gap: var(--space-3) var(--space-5); padding: 0 var(--space-2); }
+    .logo { display: grid; place-items: center; width: 96px; height: 96px; margin-top: -48px; position: relative;
+      border: 4px solid var(--surface); border-radius: var(--radius-full); overflow: hidden; box-shadow: var(--shadow-md);
+      background: var(--primary-soft); color: var(--primary-strong); font-family: var(--font-heading); font-size: var(--text-3xl); font-weight: 700; }
+    .logo img { width: 100%; height: 100%; object-fit: cover; }
+    .identity h1 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-3xl); margin: 0 0 var(--space-1); }
+    .identity .badge { font-family: var(--font-body); }
+    .badge mat-icon { font-size: 14px; width: 14px; height: 14px; }
+    .meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0 0 var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); }
+    .meta span { display: inline-flex; align-items: center; gap: 2px; }
+    .meta mat-icon { font-size: 18px; width: 18px; height: 18px; }
+    .cat { color: var(--accent); font-weight: 600; }
+    .stats { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-secondary); }
+    .stats strong { color: var(--text); }
+    .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--space-2); }
 
-    /* Bannière */
-    .shop-banner { position: relative; height: 240px; overflow: hidden; background: var(--surface-sunken); }
-    .banner-img { width: 100%; height: 100%; object-fit: cover; }
-    .banner-shade { position: absolute; inset: 0; background: linear-gradient(to bottom, transparent 40%, rgba(0, 0, 0, 0.35)); }
+    .layout { display: grid; gap: var(--space-8); grid-template-columns: minmax(0, 1fr); }
+    .products-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-4); }
+    .products-head h2 { margin: 0; font-size: var(--text-2xl); }
+    .count { color: var(--text-muted); font-weight: 500; }
+    .sort { width: 100%; }
+    .grid { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); }
+    .sk-card { aspect-ratio: 3 / 4; border-radius: var(--radius-lg); }
+    .skeleton.banner { margin-bottom: var(--space-4); }
+    .sk-l { height: 18px; margin-bottom: var(--space-2); width: 40%; } .sk-l.short { width: 25%; }
+    .pager { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--space-3); margin-top: var(--space-8); font-size: var(--text-sm); color: var(--text-secondary); }
 
-    /* En-tête */
-    .shop-header {
-      display: flex; align-items: flex-end; gap: 1.5rem; flex-wrap: wrap;
-      margin-top: -60px; position: relative; padding-bottom: 2rem;
-      border-bottom: 1px solid var(--border); margin-bottom: 2rem;
+    .info { display: flex; flex-direction: column; gap: var(--space-4); }
+    .info h2 { font-size: var(--text-lg); margin-bottom: var(--space-3); }
+    .desc { white-space: pre-line; color: var(--text-secondary); margin: 0; }
+    .info-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); font-size: var(--text-sm); }
+    .info-list li { display: flex; gap: var(--space-2); align-items: flex-start; overflow-wrap: anywhere; }
+    .info-list mat-icon { color: var(--primary); font-size: 20px; width: 20px; height: 20px; flex: none; }
+    .block-link { display: block; margin-top: 2px; font-weight: 600; }
+    .hours { margin: 0; font-size: var(--text-sm); }
+    .hours div { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
+    .hours div:last-child { border-bottom: 0; }
+    .hours dt { color: var(--text-secondary); }
+    .hours dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .hours .closed { color: var(--text-muted); font-weight: 500; }
+
+    @media (min-width: 640px) {
+      .grid { gap: var(--space-5); grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+      .sort { width: 200px; }
     }
-    .shop-logo {
-      width: 120px; height: 120px; border-radius: 20px; overflow: hidden; flex-shrink: 0;
-      border: 4px solid var(--surface); background: var(--surface);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+    @media (min-width: 768px) {
+      .head-body { grid-template-columns: auto 1fr; align-items: end; padding: 0 var(--space-5); }
+      .logo { width: 120px; height: 120px; margin-top: -60px; }
+      .actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; }
     }
-    .shop-logo img { width: 100%; height: 100%; object-fit: cover; }
-    .logo-initial {
-      width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
-      font-size: 3rem; font-weight: 800; color: var(--primary); background: var(--primary-soft);
+    @media (min-width: 1024px) {
+      .head-body { grid-template-columns: auto 1fr auto; }
+      .actions { grid-column: auto; }
+      .layout { grid-template-columns: minmax(0, 1fr) 300px; }
+      .info { position: sticky; top: calc(var(--header-height) + var(--space-4)); align-self: start; }
     }
-    .shop-identity { flex: 1; min-width: 240px; }
-    .breadcrumb { display: flex; align-items: center; gap: 0.25rem; font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.25rem; }
-    .breadcrumb a { color: var(--text-muted); text-decoration: none; }
-    .breadcrumb a:hover { color: var(--primary); }
-    .breadcrumb mat-icon { font-size: 16px; width: 16px; height: 16px; }
-    .shop-name { display: flex; align-items: center; gap: 0.5rem; font-size: 2rem; font-weight: 800; color: var(--text); margin: 0; }
-    .shop-name .verified { color: var(--primary); }
-    .shop-category { color: var(--text-secondary); margin: 0.25rem 0 0.5rem; }
-    .shop-rating { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; color: var(--text-muted); font-size: 0.9rem; }
-    .shop-actions { display: flex; gap: 0.75rem; flex-wrap: wrap; }
-
-    /* Mise en page */
-    .shop-layout { display: grid; grid-template-columns: 320px 1fr; gap: 2rem; align-items: start; }
-
-    .shop-info { display: flex; flex-direction: column; gap: 1.25rem; }
-    .info-card {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 1.25rem 1.5rem;
-    }
-    .info-card h2 { font-size: 1.05rem; font-weight: 700; color: var(--text); margin: 0 0 0.75rem; }
-    .description { color: var(--text-secondary); line-height: 1.7; margin: 0; white-space: pre-line; }
-    .info-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.75rem; }
-    .info-list li { display: flex; gap: 0.75rem; align-items: flex-start; color: var(--text-secondary); font-size: 0.92rem; }
-    .info-list mat-icon { color: var(--primary); font-size: 20px; width: 20px; height: 20px; flex-shrink: 0; }
-    .info-list a { color: var(--text-secondary); text-decoration: none; word-break: break-word; }
-    .info-list a:hover { color: var(--primary); text-decoration: underline; }
-    .map-link { display: block; margin-top: 0.25rem; color: var(--primary) !important; font-weight: 600; }
-    .hours { display: grid; grid-template-columns: auto 1fr; gap: 0.4rem 1rem; margin: 0; font-size: 0.9rem; }
-    .hours dt { font-weight: 600; color: var(--text); }
-    .hours dd { margin: 0; color: var(--text-secondary); text-align: right; }
-
-    .shop-products {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 1.5rem;
-    }
-    .products-header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
-    .products-header h2 { font-size: 1.4rem; font-weight: 700; color: var(--text); margin: 0; }
-    .products-header .count { color: var(--text-muted); font-weight: 400; font-size: 1rem; }
-    .sort-select { width: 200px; }
-    .products-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 1.5rem; }
-
-    .pager { display: flex; align-items: center; justify-content: center; gap: 1rem; margin-top: 2rem; flex-wrap: wrap; }
-    .pager-info { color: var(--text-muted); font-size: 0.9rem; }
-
-    @media (max-width: 1024px) {
-      .shop-layout { grid-template-columns: 1fr; }
-    }
-
-    @media (max-width: 600px) {
-      .container { padding: 0 1rem 3rem; }
-      .shop-banner { height: 160px; }
-      .shop-header { margin-top: -40px; gap: 1rem; }
-      .shop-logo { width: 88px; height: 88px; }
-      .shop-name { font-size: 1.5rem; }
-      .shop-products { padding: 1rem; }
-      .sort-select { width: 100%; }
-    }
-  `]
+    `]
 })
 export class VendorShopComponent {
     private readonly route = inject(ActivatedRoute);
@@ -316,6 +284,15 @@ export class VendorShopComponent {
         return coords
             ? `https://www.openstreetmap.org/?mlat=${coords.lat}&mlon=${coords.lng}#map=15/${coords.lat}/${coords.lng}`
             : null;
+    });
+
+    /** Lien d'itinéraire (coordonnées GPS, sinon adresse). */
+    readonly directionsUrl = computed(() => {
+        const coords = this.vendor()?.location.coordinates;
+        const base = 'https://www.google.com/maps/dir/?api=1&destination=';
+        if (coords) return `${base}${coords.lat},${coords.lng}`;
+        const address = this.address();
+        return address ? base + encodeURIComponent(`${address}, Burkina Faso`) : null;
     });
 
     readonly hours = computed(() => {

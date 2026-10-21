@@ -1,7 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
-import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 
@@ -23,7 +22,7 @@ export interface ReasonDialogData {
 @Component({
     selector: 'app-reason-dialog',
     standalone: true,
-    imports: [ReactiveFormsModule, MatDialogModule, MatButtonModule, MatFormFieldModule, MatInputModule],
+    imports: [ReactiveFormsModule, MatDialogModule, MatFormFieldModule, MatInputModule],
     template: `
         <h2 mat-dialog-title>{{ data.title }}</h2>
         <mat-dialog-content>
@@ -39,8 +38,8 @@ export interface ReasonDialogData {
             </mat-form-field>
         </mat-dialog-content>
         <mat-dialog-actions align="end">
-            <button mat-stroked-button type="button" (click)="cancel()">Annuler</button>
-            <button mat-flat-button type="button" [color]="data.confirmColor || 'warn'" (click)="confirm()">
+            <button class="btn btn-ghost" type="button" (click)="cancel()">Annuler</button>
+            <button type="button" class="btn" [class.btn-danger]="(data.confirmColor || 'warn') === 'warn'" [class.btn-primary]="data.confirmColor === 'primary'" [class.btn-accent]="data.confirmColor === 'accent'" (click)="confirm()">
                 {{ data.confirmText || 'Confirmer' }}
             </button>
         </mat-dialog-actions>

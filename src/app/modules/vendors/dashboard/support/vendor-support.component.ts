@@ -1,8 +1,6 @@
 import { Component } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatExpansionModule } from '@angular/material/expansion';
 import { environment } from '@environments/environment';
 
 const SUPPORT_EMAIL = 'support@localmarket.bf';
@@ -10,132 +8,71 @@ const SUPPORT_EMAIL = 'support@localmarket.bf';
 @Component({
   selector: 'app-vendor-support',
   standalone: true,
-  imports: [CommonModule, MatButtonModule, MatIconModule, MatExpansionModule],
+  imports: [CommonModule, MatIconModule],
   template: `
-    <!-- Header -->
-    <div class="sp-header">
+    <header class="page-header animate-in">
       <div>
-        <h1 class="sp-title">Aide & Support</h1>
-        <p class="sp-sub">Comment pouvons-nous vous aider aujourd'hui ?</p>
+        <h1>Aide & support</h1>
+        <p class="page-subtitle">Les réponses aux questions courantes, et une équipe joignable si besoin.</p>
       </div>
-    </div>
+    </header>
 
-    <!-- Main content -->
-    <div class="sp-layout">
-
-      <!-- ── FAQ ── -->
-      <div class="sp-faq-card">
-        <div class="sp-card-head">
-          <div class="sp-head-icon"><mat-icon>quiz</mat-icon></div>
+    <div class="bo-grid sp-grid">
+      <section class="bo-panel sp-faq" aria-labelledby="sp-faq-title">
+        <div class="bo-panel-head">
           <div>
-            <h2 class="sp-card-title">Questions fréquentes</h2>
-            <div class="sp-card-sub">{{ faqs.length }} réponses disponibles</div>
+            <h2 id="sp-faq-title">Questions fréquentes</h2>
+            <p class="bo-panel-sub">{{ faqs.length }} réponses disponibles</p>
           </div>
         </div>
-
-        <mat-accordion class="sp-accordion">
-          @for (faq of faqs; track faq.question; let i = $index) {
-            <mat-expansion-panel class="sp-panel">
-              <mat-expansion-panel-header class="sp-panel-header">
-                <mat-panel-title class="sp-panel-title">
-                  <span class="sp-faq-num">{{ i + 1 }}</span>
-                  {{ faq.question }}
-                </mat-panel-title>
-              </mat-expansion-panel-header>
-              <div class="sp-panel-body">{{ faq.answer }}</div>
-            </mat-expansion-panel>
+        <div class="bo-panel-body bo-faq">
+          @for (faq of faqs; track faq.question) {
+            <details>
+              <summary>{{ faq.question }} <mat-icon aria-hidden="true">expand_more</mat-icon></summary>
+              <p>{{ faq.answer }}</p>
+            </details>
           }
-        </mat-accordion>
-      </div>
+        </div>
+      </section>
 
-      <!-- ── Contact ── -->
-      <div class="sp-form-card">
-        <div class="sp-card-head">
-          <div class="sp-head-icon violet"><mat-icon>support_agent</mat-icon></div>
+      <section class="bo-panel" aria-labelledby="sp-contact-title">
+        <div class="bo-panel-head">
           <div>
-            <h2 class="sp-card-title">Contacter l'équipe</h2>
-            <div class="sp-card-sub">Précisez votre numéro de commande ou le nom du produit concerné</div>
+            <h2 id="sp-contact-title">Contacter l'équipe</h2>
+            <p class="bo-panel-sub">Précisez votre numéro de commande ou le nom du produit concerné.</p>
           </div>
         </div>
-
-        <div class="sp-channels">
-          <a class="sp-channel" [href]="mailtoUrl">
-            <div class="sp-ch-icon amber"><mat-icon>mail_outline</mat-icon></div>
-            <div>
-              <div class="sp-ch-label">{{ supportEmail }}</div>
-              <div class="sp-ch-info">Écrire au support par e-mail</div>
-            </div>
+        <div class="bo-panel-body sp-channels">
+          <a class="sp-channel card-interactive" [href]="mailtoUrl">
+            <span class="bo-kpi-icon" data-tone="accent" aria-hidden="true"><mat-icon>mail_outline</mat-icon></span>
+            <span class="bo-cell-text">
+              <span class="bo-cell-title">{{ supportEmail }}</span>
+              <span class="bo-cell-sub">Écrire au support par e-mail</span>
+            </span>
           </a>
           @if (whatsappUrl) {
-            <a class="sp-channel" [href]="whatsappUrl" target="_blank" rel="noopener">
-              <div class="sp-ch-icon green"><mat-icon>chat</mat-icon></div>
-              <div>
-                <div class="sp-ch-label">WhatsApp {{ whatsappNumber }}</div>
-                <div class="sp-ch-info">Discuter avec le support (s'ouvre dans un nouvel onglet)</div>
-              </div>
+            <a class="sp-channel card-interactive" [href]="whatsappUrl" target="_blank" rel="noopener">
+              <span class="bo-kpi-icon" aria-hidden="true"><mat-icon>chat</mat-icon></span>
+              <span class="bo-cell-text">
+                <span class="bo-cell-title">WhatsApp {{ whatsappNumber }}</span>
+                <span class="bo-cell-sub">Discuter avec le support (nouvel onglet)</span>
+              </span>
             </a>
           }
         </div>
-      </div>
-
+      </section>
     </div>
   `,
   styles: [`
-    .sp-header { margin-bottom: 20px; }
-    .sp-title { font-size: 1.5rem; font-weight: 800; color: #0f172a; margin: 0; }
-    .sp-sub { font-size: 0.78rem; color: #94a3b8; margin: 4px 0 0; }
-
-    .sp-layout { display: grid; grid-template-columns: 1fr 360px; gap: 18px; align-items: start; }
-
-    .sp-faq-card, .sp-form-card {
-      background: white; border-radius: 14px; padding: 22px;
-      border: 1px solid #f1f5f9; box-shadow: 0 1px 3px rgba(0,0,0,0.04);
-    }
-    .sp-card-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 18px; }
-    .sp-head-icon {
-      width: 38px; height: 38px; border-radius: 10px; flex-shrink: 0;
-      background: linear-gradient(135deg, #22c55e, #15803d);
-      display: flex; align-items: center; justify-content: center;
-    }
-    .sp-head-icon.violet { background: linear-gradient(135deg, #8b5cf6, #6d28d9); }
-    .sp-head-icon mat-icon { font-size: 19px; color: white; }
-    .sp-card-title { font-size: 0.95rem; font-weight: 700; color: #0f172a; margin: 0; }
-    .sp-card-sub   { font-size: 0.72rem; color: #94a3b8; margin-top: 2px; }
-
-    /* Channels */
-    .sp-channels { display: flex; flex-direction: column; gap: 10px; }
+    .sp-channels { display: grid; gap: var(--space-3); }
     .sp-channel {
-      display: flex; align-items: center; gap: 12px; text-decoration: none;
-      border-radius: 12px; padding: 14px; border: 1px solid #f1f5f9;
-      transition: box-shadow 0.2s, transform 0.2s;
+      display: flex; align-items: center; gap: var(--space-3); min-height: var(--tap-target);
+      padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md);
+      color: var(--text);
     }
-    .sp-channel:hover, .sp-channel:focus-visible { box-shadow: 0 6px 20px rgba(0,0,0,0.07); transform: translateY(-1px); }
-    .sp-ch-icon { width: 40px; height: 40px; border-radius: 12px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
-    .sp-ch-icon mat-icon { font-size: 20px; color: white; }
-    .sp-ch-icon.green { background: linear-gradient(135deg, #22c55e, #15803d); }
-    .sp-ch-icon.amber { background: linear-gradient(135deg, #f59e0b, #d97706); }
-    .sp-ch-label { font-size: 0.85rem; font-weight: 700; color: #1e293b; }
-    .sp-ch-info  { font-size: 0.7rem; color: #94a3b8; }
-
-    /* FAQ accordion */
-    .sp-accordion { display: flex; flex-direction: column; gap: 6px; }
-    ::ng-deep .sp-panel {
-      border-radius: 10px !important; border: 1px solid #f1f5f9 !important;
-      box-shadow: none !important; margin: 0 !important;
+    @media (min-width: 1024px) {
+      .sp-grid { grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); }
     }
-    ::ng-deep .sp-panel .mat-expansion-panel-header { border-radius: 10px !important; padding: 0 16px !important; }
-    ::ng-deep .sp-panel.mat-expanded .mat-expansion-panel-header { background: #f8fafc !important; border-radius: 10px 10px 0 0 !important; }
-    .sp-panel-title { display: flex; align-items: center; gap: 10px; font-size: 0.85rem; font-weight: 600; color: #1e293b; }
-    .sp-faq-num {
-      width: 22px; height: 22px; border-radius: 6px;
-      background: #f1f5f9; color: #64748b;
-      font-size: 0.65rem; font-weight: 800;
-      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-    }
-    ::ng-deep .sp-panel.mat-expanded .sp-faq-num { background: #dcfce7; color: #16a34a; }
-    .sp-panel-body { font-size: 0.82rem; color: #475569; line-height: 1.7; padding: 0 16px 12px; }
-
-    @media (max-width: 900px) { .sp-layout { grid-template-columns: 1fr; } }
   `]
 })
 export class VendorSupportComponent {

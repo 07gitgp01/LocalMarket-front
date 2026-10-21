@@ -8,27 +8,27 @@ import { MatButtonModule } from '@angular/material/button';
     standalone: true,
     imports: [CommonModule, MatIconModule, MatButtonModule],
     template: `
-        <div class="error-state">
-            <div class="error-icon">
+        <div class="error-state animate-in" role="alert">
+            <div class="error-icon" aria-hidden="true">
                 <mat-icon>{{ icon }}</mat-icon>
             </div>
             <h3 class="error-title">{{ title }}</h3>
             <p class="error-message" *ngIf="message">{{ message }}</p>
             <div class="error-actions" *ngIf="showRetry || showHome">
-                <button 
-                    *ngIf="showRetry"
-                    mat-flat-button 
-                    color="primary"
-                    (click)="onRetry()"
-                    [disabled]="retrying">
-                    <mat-icon>refresh</mat-icon>
-                    {{ retrying ? 'Chargement...' : 'Réessayer' }}
+                <button *ngIf="showRetry"
+                        type="button"
+                        class="btn btn-primary"
+                        (click)="onRetry()"
+                        [disabled]="retrying"
+                        [attr.aria-busy]="retrying">
+                    <mat-icon aria-hidden="true" [class.spin]="retrying">refresh</mat-icon>
+                    {{ retrying ? 'Chargement…' : 'Réessayer' }}
                 </button>
-                <button 
-                    *ngIf="showHome"
-                    mat-stroked-button
-                    (click)="onGoHome()">
-                    <mat-icon>home</mat-icon>
+                <button *ngIf="showHome"
+                        type="button"
+                        class="btn btn-outline"
+                        (click)="onGoHome()">
+                    <mat-icon aria-hidden="true">home</mat-icon>
                     Retour à l'accueil
                 </button>
             </div>
@@ -40,58 +40,35 @@ import { MatButtonModule } from '@angular/material/button';
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            padding: 4rem 2rem;
+            padding: var(--space-12) var(--space-4);
             text-align: center;
         }
-
         .error-icon {
-            width: 120px;
-            height: 120px;
-            border-radius: 50%;
             display: flex;
             align-items: center;
             justify-content: center;
-            margin-bottom: 2rem;
-            background: linear-gradient(135deg, #fef2f2, #fee2e2);
+            width: 88px;
+            height: 88px;
+            margin-bottom: var(--space-5);
+            border-radius: var(--radius-full);
+            background: var(--danger-soft);
+            color: var(--danger);
         }
-
-        .error-icon mat-icon {
-            font-size: 64px;
-            width: 64px;
-            height: 64px;
-            color: #ef4444;
-        }
-
-        .error-title {
-            font-size: 1.75rem;
-            font-weight: 700;
-            color: #1f2937;
-            margin: 0 0 0.75rem 0;
-        }
-
+        .error-icon mat-icon { font-size: 40px; width: 40px; height: 40px; }
+        .error-title { font-size: var(--text-xl); margin: 0 0 var(--space-2); }
         .error-message {
-            font-size: 1.1rem;
-            color: #6b7280;
-            margin: 0 0 2rem 0;
-            max-width: 500px;
+            max-width: 46ch;
+            margin: 0 0 var(--space-6);
+            color: var(--text-secondary);
         }
-
         .error-actions {
             display: flex;
-            gap: 1rem;
             flex-wrap: wrap;
             justify-content: center;
+            gap: var(--space-3);
         }
-
-        .error-actions button {
-            height: 48px !important;
-            padding: 0 2rem !important;
-            font-size: 1rem !important;
-            font-weight: 600 !important;
-            display: inline-flex !important;
-            align-items: center !important;
-            gap: 0.5rem !important;
-        }
+        .spin { animation: error-spin 0.9s linear infinite; }
+        @keyframes error-spin { to { transform: rotate(360deg); } }
     `]
 })
 export class ErrorStateComponent {
@@ -101,7 +78,7 @@ export class ErrorStateComponent {
     @Input() showRetry: boolean = true;
     @Input() showHome: boolean = false;
     @Input() retrying: boolean = false;
-    
+
     @Output() retry = new EventEmitter<void>();
     @Output() goHome = new EventEmitter<void>();
 

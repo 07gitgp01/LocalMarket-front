@@ -4,14 +4,9 @@ import { RouterLink, RouterLinkActive, Router, NavigationEnd } from '@angular/ro
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { catchError, filter, map, of } from 'rxjs';
 import { FormsModule } from '@angular/forms';
-import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
-import { MatBadgeModule } from '@angular/material/badge';
-import { MatInputModule } from '@angular/material/input';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatSelectModule } from '@angular/material/select';
 import { MatDividerModule } from '@angular/material/divider';
 
 import { AuthService } from '@core/services/auth.service';
@@ -21,6 +16,12 @@ import { InboxService } from '@core/services/inbox.service';
 import { RegionService } from '@core/services/region.service';
 import { Region } from '@shared/models/region.model';
 
+/**
+ * En-tête principal.
+ * - Barre supérieure collante (logo, recherche desktop, actions) sur fond clair translucide.
+ * - Sous-barre non collante : navigation + région (desktop), recherche pleine largeur (mobile).
+ * La navigation mobile principale est assurée par app-bottom-nav : rien n'est dupliqué ici.
+ */
 @Component({
   selector: 'app-header',
   standalone: true,
@@ -29,500 +30,333 @@ import { Region } from '@shared/models/region.model';
     RouterLink,
     RouterLinkActive,
     FormsModule,
-    MatToolbarModule,
     MatButtonModule,
     MatIconModule,
     MatMenuModule,
-    MatBadgeModule,
-    MatInputModule,
-    MatFormFieldModule,
-    MatSelectModule,
     MatDividerModule
   ],
   template: `
-    <header class="modern-header" [class.scrolled]="isScrolled">
-      <div class="header-container">
-        <!-- Logo -->
-        <a routerLink="/" class="logo-section">
-          <div class="logo-icon">
-            <mat-icon>storefront</mat-icon>
-          </div>
-          <div class="logo-text">
-            <span class="brand-name">LocalMarket</span>
-            <span class="brand-tagline">.bf</span>
-          </div>
+    <header class="topbar" [class.is-scrolled]="isScrolled">
+      <div class="container topbar-inner">
+        <a routerLink="/" class="brand" aria-label="LocalMarket, accueil">
+          <svg class="brand-mark" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
+            <rect class="mark-bg" width="512" height="512" rx="112"/>
+            <path class="mark-bag" d="M120 214h272l-22 170a32 32 0 0 1-32 28H174a32 32 0 0 1-32-28z"/>
+            <path class="mark-handle" d="M184 214v-28a72 72 0 0 1 144 0v28"/>
+            <path class="mark-star" d="m256 262 13 27 30 4-22 21 5 30-26-14-26 14 5-30-22-21 30-4z"/>
+          </svg>
+          <span class="brand-name">Local<span>Market</span></span>
         </a>
 
-        <!-- Search Bar (Desktop) -->
-        <div class="search-section">
-          <div class="search-wrapper">
-            <mat-icon class="search-icon">search</mat-icon>
-            <input
-              type="text"
-              placeholder="Rechercher des produits locaux..."
-              aria-label="Rechercher des produits"
-              class="search-input"
-              [(ngModel)]="searchQuery"
-              (keyup.enter)="onSearch()"
-            >
-            <button mat-icon-button type="button" class="search-btn" (click)="onSearch()" aria-label="Lancer la recherche">
-              <mat-icon>arrow_forward</mat-icon>
-            </button>
-          </div>
-        </div>
+        <form class="search search-desktop" role="search" (ngSubmit)="onSearch()">
+          <label for="header-search" class="sr-only">Rechercher des produits</label>
+          <mat-icon class="search-icon" aria-hidden="true">search</mat-icon>
+          <input id="header-search" name="q" type="search" autocomplete="off"
+                 placeholder="Rechercher un produit, un producteur…"
+                 [(ngModel)]="searchQuery">
+          <button type="submit" class="btn btn-primary btn-sm search-submit">Rechercher</button>
+        </form>
 
-        <!-- Navigation Links (Desktop) -->
-        <nav class="nav-links">
-          <a routerLink="/products" routerLinkActive="active" class="nav-link">
-            <mat-icon>shopping_bag</mat-icon>
-            <span>Produits</span>
-          </a>
-          <a routerLink="/vendors" routerLinkActive="active" class="nav-link">
-            <mat-icon>store</mat-icon>
-            <span>Vendeurs</span>
-          </a>
-          <a routerLink="/regions" routerLinkActive="active" class="nav-link">
-            <mat-icon>place</mat-icon>
-            <span>Régions</span>
-          </a>
-        </nav>
-
-        <!-- Actions -->
-        <div class="header-actions">
-          <!-- Region Selector -->
-          <button mat-button type="button" [matMenuTriggerFor]="regionMenu" class="region-btn" aria-label="Choisir une région">
-            <mat-icon>place</mat-icon>
-            <span class="region-text">{{ selectedRegionName() }}</span>
-            <mat-icon class="dropdown-icon">arrow_drop_down</mat-icon>
-          </button>
-
-          <!-- Notifications -->
-          <a *ngIf="isAuthenticated()" routerLink="/profile/notifications" class="cart-btn" mat-icon-button
+        <div class="actions">
+          <a *ngIf="isAuthenticated()" routerLink="/profile/notifications" class="icon-link"
+             routerLinkActive="is-active" #rlaNotif="routerLinkActive"
+             [attr.aria-current]="rlaNotif.isActive ? 'page' : null"
              [attr.aria-label]="unreadCount() ? 'Notifications, ' + unreadCount() + ' non lue(s)' : 'Notifications'">
-            <mat-icon [matBadge]="unreadCount()" [matBadgeHidden]="unreadCount() === 0" matBadgeColor="warn" aria-hidden="false">
-              notifications
-            </mat-icon>
+            <mat-icon aria-hidden="true">notifications_none</mat-icon>
+            <span class="count" *ngIf="unreadCount() > 0" aria-hidden="true">{{ unreadCount() > 99 ? '99+' : unreadCount() }}</span>
           </a>
 
-          <!-- Wishlist -->
-          <a routerLink="/profile/wishlist" class="cart-btn wishlist-btn" mat-icon-button
+          <a routerLink="/profile/wishlist" class="icon-link desktop-only"
+             routerLinkActive="is-active" #rlaWish="routerLinkActive"
+             [attr.aria-current]="rlaWish.isActive ? 'page' : null"
              [attr.aria-label]="'Mes favoris, ' + wishlistCount() + ' article(s)'">
-            <mat-icon [matBadge]="wishlistCount()" [matBadgeHidden]="wishlistCount() === 0" matBadgeColor="warn">
-              favorite_border
-            </mat-icon>
+            <mat-icon aria-hidden="true">favorite_border</mat-icon>
+            <span class="count" *ngIf="wishlistCount() > 0" aria-hidden="true">{{ wishlistCount() > 99 ? '99+' : wishlistCount() }}</span>
           </a>
 
-          <!-- Cart -->
-          <a routerLink="/cart" class="cart-btn" mat-icon-button
+          <a routerLink="/cart" class="icon-link desktop-only"
+             routerLinkActive="is-active" #rlaCart="routerLinkActive"
+             [attr.aria-current]="rlaCart.isActive ? 'page' : null"
              [attr.aria-label]="'Mon panier, ' + cartCount() + ' article(s)'">
-            <mat-icon [matBadge]="cartCount()" [matBadgeHidden]="cartCount() === 0" matBadgeColor="warn">
-              shopping_cart
-            </mat-icon>
+            <mat-icon aria-hidden="true">shopping_bag</mat-icon>
+            <span class="count" *ngIf="cartCount() > 0" aria-hidden="true">{{ cartCount() > 99 ? '99+' : cartCount() }}</span>
           </a>
 
-          <!-- User Menu -->
-          <ng-container *ngIf="isAuthenticated(); else loginBtn">
-            <button mat-button type="button" [matMenuTriggerFor]="userMenu" class="user-btn" aria-label="Menu du compte">
-              <img *ngIf="userAvatar() as avatar; else headerInitials" [src]="avatar" class="user-avatar" [alt]="'Photo de ' + userName()">
-              <ng-template #headerInitials><span class="user-avatar avatar-initials" aria-hidden="true">{{ userInitials() }}</span></ng-template>
-              <span class="user-name">{{ userName() }}</span>
-              <mat-icon class="dropdown-icon">arrow_drop_down</mat-icon>
+          <ng-container *ngIf="isAuthenticated(); else guestActions">
+            <button type="button" class="account-btn" [matMenuTriggerFor]="accountMenu"
+                    [attr.aria-label]="'Menu du compte de ' + userName()">
+              <img *ngIf="userAvatar() as avatar; else initials" [src]="avatar" class="avatar" alt="">
+              <ng-template #initials><span class="avatar avatar-initials" aria-hidden="true">{{ userInitials() }}</span></ng-template>
+              <span class="account-name desktop-only">{{ userName() }}</span>
+              <mat-icon class="desktop-only caret" aria-hidden="true">expand_more</mat-icon>
             </button>
           </ng-container>
 
-          <ng-template #loginBtn>
-            <a routerLink="/auth/login" mat-flat-button color="primary" class="login-btn">
-              <mat-icon>login</mat-icon>
-              <span>Connexion</span>
-            </a>
+          <ng-template #guestActions>
+            <a routerLink="/auth/login" class="btn btn-ghost desktop-only">Connexion</a>
+            <a routerLink="/auth/register" class="btn btn-primary desktop-only">Créer un compte</a>
+            <button type="button" class="icon-link mobile-only" [matMenuTriggerFor]="accountMenu" aria-label="Plus d'options">
+              <mat-icon aria-hidden="true">menu</mat-icon>
+            </button>
           </ng-template>
-
-              <!-- Mobile Menu Button -->
-          <button mat-icon-button type="button" class="mobile-menu-btn" (click)="toggleMobileMenu()"
-                  [attr.aria-label]="mobileMenuOpen ? 'Fermer le menu' : 'Ouvrir le menu'" [attr.aria-expanded]="mobileMenuOpen">
-            <mat-icon>{{ mobileMenuOpen ? 'close' : 'menu' }}</mat-icon>
-          </button>
         </div>
       </div>
     </header>
 
-    <!-- Mobile Overlay -->
-    <div class="mobile-overlay" [class.active]="mobileMenuOpen" (click)="closeMobileMenu()"></div>
+    <div class="subbar">
+      <div class="container subbar-inner">
+        <form class="search search-mobile" role="search" (ngSubmit)="onSearch()">
+          <label for="header-search-mobile" class="sr-only">Rechercher des produits</label>
+          <mat-icon class="search-icon" aria-hidden="true">search</mat-icon>
+          <input id="header-search-mobile" name="q" type="search" autocomplete="off" enterkeyhint="search"
+                 placeholder="Rechercher un produit…"
+                 [(ngModel)]="searchQuery">
+        </form>
 
-    <!-- Mobile Menu Panel -->
-    <div class="mobile-menu" [class.open]="mobileMenuOpen">
-      <div class="mobile-menu-header">
-        <div class="mobile-logo">
-          <mat-icon>storefront</mat-icon>
-          <span>LocalMarket<span class="bf">.bf</span></span>
-        </div>
-        <button mat-icon-button type="button" (click)="closeMobileMenu()" style="color:white" aria-label="Fermer le menu">
-          <mat-icon>close</mat-icon>
+        <nav class="nav" aria-label="Navigation principale">
+          <a *ngFor="let link of navLinks" [routerLink]="link.path" class="nav-link"
+             routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: !!link.exact }"
+             #rla="routerLinkActive" [attr.aria-current]="rla.isActive ? 'page' : null">
+            {{ link.label }}
+          </a>
+        </nav>
+
+        <button type="button" class="region-btn" [matMenuTriggerFor]="regionMenu"
+                [attr.aria-label]="'Région : ' + selectedRegionName() + '. Changer de région'">
+          <mat-icon aria-hidden="true">place</mat-icon>
+          <span class="region-text">{{ selectedRegionName() }}</span>
+          <mat-icon class="caret" aria-hidden="true">expand_more</mat-icon>
         </button>
       </div>
-
-      <div class="mobile-search">
-        <div class="mob-search-wrap">
-          <mat-icon>search</mat-icon>
-          <input type="search" placeholder="Rechercher..." aria-label="Rechercher des produits" [(ngModel)]="searchQuery" (keyup.enter)="onSearch(); closeMobileMenu()">
-        </div>
-      </div>
-
-      <nav class="mobile-nav">
-        <a routerLink="/" class="mobile-nav-link" (click)="closeMobileMenu()">
-          <mat-icon>home</mat-icon> Accueil
-        </a>
-        <a routerLink="/products" class="mobile-nav-link" (click)="closeMobileMenu()">
-          <mat-icon>shopping_bag</mat-icon> Produits
-        </a>
-        <a routerLink="/vendors" class="mobile-nav-link" (click)="closeMobileMenu()">
-          <mat-icon>store</mat-icon> Vendeurs
-        </a>
-        <a routerLink="/regions" class="mobile-nav-link" (click)="closeMobileMenu()">
-          <mat-icon>place</mat-icon> Régions
-        </a>
-        <a routerLink="/cart" class="mobile-nav-link" (click)="closeMobileMenu()">
-          <mat-icon>shopping_cart</mat-icon> Panier
-          <span class="mob-cart-badge" *ngIf="cartCount() > 0">{{ cartCount() }}</span>
-        </a>
-        <a routerLink="/profile/wishlist" class="mobile-nav-link" (click)="closeMobileMenu()">
-          <mat-icon>favorite_border</mat-icon> Favoris
-          <span class="mob-cart-badge" *ngIf="wishlistCount() > 0">{{ wishlistCount() }}</span>
-        </a>
-      </nav>
-
-      <ng-container *ngIf="isAuthenticated(); else mobileLoginSection">
-        <div class="mobile-user-info">
-          <img *ngIf="userAvatar() as avatar; else mobileInitials" [src]="avatar" class="mob-avatar" [alt]="'Photo de ' + userName()">
-          <ng-template #mobileInitials><span class="mob-avatar avatar-initials" aria-hidden="true">{{ userInitials() }}</span></ng-template>
-          <div>
-            <div class="mob-user-name">{{ userName() }}</div>
-            <div class="mob-user-email">{{ userEmail() }}</div>
-          </div>
-        </div>
-        <div class="mobile-nav" style="border-top:1px solid #f3f4f6">
-          <a routerLink="/profile" class="mobile-nav-link" (click)="closeMobileMenu()">
-            <mat-icon>person</mat-icon> Mon Profil
-          </a>
-          <a routerLink="/orders" class="mobile-nav-link" (click)="closeMobileMenu()">
-            <mat-icon>receipt</mat-icon> Mes Commandes
-          </a>
-          <a routerLink="/profile/notifications" class="mobile-nav-link" (click)="closeMobileMenu()">
-            <mat-icon>notifications</mat-icon> Notifications
-            <span class="mob-cart-badge" *ngIf="unreadCount() > 0">{{ unreadCount() }}</span>
-          </a>
-          <a *ngIf="isVendor()" routerLink="/vendor-dashboard" class="mobile-nav-link" (click)="closeMobileMenu()">
-            <mat-icon>store</mat-icon> Espace Vendeur
-          </a>
-          <a *ngIf="isAdmin()" routerLink="/admin" class="mobile-nav-link" (click)="closeMobileMenu()">
-            <mat-icon>admin_panel_settings</mat-icon> Administration
-          </a>
-          <button class="mobile-nav-link logout-link" (click)="logout(); closeMobileMenu()">
-            <mat-icon>logout</mat-icon> Déconnexion
-          </button>
-        </div>
-      </ng-container>
-
-      <ng-template #mobileLoginSection>
-        <div class="mobile-auth">
-          <a routerLink="/auth/login" mat-flat-button color="primary" (click)="closeMobileMenu()">
-            <mat-icon>login</mat-icon> Connexion
-          </a>
-          <a routerLink="/auth/register" mat-stroked-button color="primary" (click)="closeMobileMenu()">
-            Créer un compte
-          </a>
-        </div>
-      </ng-template>
     </div>
 
-    <!-- Menus -->
-    <mat-menu #regionMenu="matMenu" class="custom-menu">
+    <mat-menu #regionMenu="matMenu" xPosition="before">
       <button mat-menu-item type="button" (click)="selectRegion(null)">
-        <mat-icon>public</mat-icon>
+        <mat-icon aria-hidden="true">public</mat-icon>
         <span>Toutes les régions</span>
       </button>
       <mat-divider></mat-divider>
       <button mat-menu-item type="button" *ngFor="let region of regions()" (click)="selectRegion(region)">
-        <mat-icon>location_city</mat-icon>
+        <mat-icon aria-hidden="true">location_city</mat-icon>
         <span>{{ region.name }}</span>
       </button>
     </mat-menu>
 
-    <mat-menu #userMenu="matMenu" class="custom-menu user-menu">
-      <div class="user-menu-header">
-        <img *ngIf="userAvatar() as avatar; else menuInitials" [src]="avatar" class="menu-avatar" [alt]="'Photo de ' + userName()">
-        <ng-template #menuInitials><span class="menu-avatar avatar-initials" aria-hidden="true">{{ userInitials() }}</span></ng-template>
-        <div class="menu-user-info">
-          <div class="menu-user-name">{{ userName() }}</div>
-          <div class="menu-user-email">{{ userEmail() }}</div>
+    <mat-menu #accountMenu="matMenu" xPosition="before" class="account-menu">
+      <ng-container *ngIf="isAuthenticated()">
+        <div class="menu-user">
+          <img *ngIf="userAvatar() as avatar; else menuInitials" [src]="avatar" class="avatar avatar-lg" alt="">
+          <ng-template #menuInitials><span class="avatar avatar-lg avatar-initials" aria-hidden="true">{{ userInitials() }}</span></ng-template>
+          <div class="menu-user-text">
+            <strong>{{ userFullName() }}</strong>
+            <span>{{ userEmail() }}</span>
+          </div>
         </div>
+        <mat-divider></mat-divider>
+        <a mat-menu-item routerLink="/profile">
+          <mat-icon aria-hidden="true">person_outline</mat-icon><span>Mon profil</span>
+        </a>
+        <a mat-menu-item routerLink="/orders">
+          <mat-icon aria-hidden="true">receipt_long</mat-icon><span>Mes commandes</span>
+        </a>
+        <a mat-menu-item routerLink="/profile/notifications">
+          <mat-icon aria-hidden="true">notifications_none</mat-icon>
+          <span>Notifications<ng-container *ngIf="unreadCount() > 0"> ({{ unreadCount() }})</ng-container></span>
+        </a>
+        <a *ngIf="isVendor()" mat-menu-item routerLink="/vendor-dashboard">
+          <mat-icon aria-hidden="true">storefront</mat-icon><span>Espace vendeur</span>
+        </a>
+        <a *ngIf="isAdmin()" mat-menu-item routerLink="/admin">
+          <mat-icon aria-hidden="true">admin_panel_settings</mat-icon><span>Administration</span>
+        </a>
+      </ng-container>
+
+      <!-- Liens secondaires, absents de la barre basse mobile -->
+      <div class="mobile-only-block">
+        <mat-divider *ngIf="isAuthenticated()"></mat-divider>
+        <a mat-menu-item routerLink="/vendors">
+          <mat-icon aria-hidden="true">store</mat-icon><span>Vendeurs</span>
+        </a>
+        <a mat-menu-item routerLink="/regions">
+          <mat-icon aria-hidden="true">map</mat-icon><span>Régions</span>
+        </a>
+        <ng-container *ngIf="!isAuthenticated()">
+          <mat-divider></mat-divider>
+          <a mat-menu-item routerLink="/auth/login">
+            <mat-icon aria-hidden="true">login</mat-icon><span>Connexion</span>
+          </a>
+          <a mat-menu-item routerLink="/auth/register">
+            <mat-icon aria-hidden="true">person_add_alt</mat-icon><span>Créer un compte</span>
+          </a>
+        </ng-container>
       </div>
-      <mat-divider></mat-divider>
-      <button mat-menu-item routerLink="/profile">
-        <mat-icon>person</mat-icon>
-        <span>Mon Profil</span>
-      </button>
-      <button mat-menu-item routerLink="/orders">
-        <mat-icon>receipt</mat-icon>
-        <span>Mes Commandes</span>
-      </button>
-      <button mat-menu-item routerLink="/profile/notifications">
-        <mat-icon>notifications</mat-icon>
-        <span>Notifications<ng-container *ngIf="unreadCount() > 0"> ({{ unreadCount() }})</ng-container></span>
-      </button>
 
-      <ng-container *ngIf="isVendor()">
+      <ng-container *ngIf="isAuthenticated()">
         <mat-divider></mat-divider>
-        <button mat-menu-item routerLink="/vendor-dashboard" class="vendor-link">
-          <mat-icon>store</mat-icon>
-          <span>Espace Vendeur</span>
+        <button mat-menu-item type="button" class="menu-danger" (click)="logout()">
+          <mat-icon aria-hidden="true">logout</mat-icon><span>Déconnexion</span>
         </button>
       </ng-container>
-
-      <ng-container *ngIf="isAdmin()">
-        <mat-divider></mat-divider>
-        <button mat-menu-item routerLink="/admin" class="admin-link">
-          <mat-icon>admin_panel_settings</mat-icon>
-          <span>Administration</span>
-        </button>
-      </ng-container>
-
-      <mat-divider></mat-divider>
-      <button mat-menu-item (click)="logout()" class="logout-btn">
-        <mat-icon>logout</mat-icon>
-        <span>Déconnexion</span>
-      </button>
     </mat-menu>
   `,
   styles: [`
-    .modern-header {
+    :host { display: contents; }
+
+    /* --- Barre supérieure (collante) --- */
+    .topbar {
       position: sticky;
       top: 0;
-      z-index: 1000;
-      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-      backdrop-filter: blur(10px);
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
-      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      z-index: var(--z-sticky);
+      background: rgb(255 255 255 / 0.9);
+      backdrop-filter: blur(12px) saturate(160%);
+      -webkit-backdrop-filter: blur(12px) saturate(160%);
+      border-bottom: 1px solid var(--border);
+      transition: box-shadow var(--dur) var(--ease);
     }
+    .topbar.is-scrolled { box-shadow: var(--shadow-sm); }
 
-    .modern-header.scrolled {
-      background: rgba(16, 185, 129, 0.95);
-      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
-    }
-
-    .header-container {
-      max-width: 1400px;
-      margin: 0 auto;
-      padding: 0.75rem 1.5rem;
+    .topbar-inner {
       display: flex;
       align-items: center;
-      gap: 2rem;
+      gap: var(--space-3);
+      min-height: var(--header-height);
     }
 
-    /* Logo */
-    .logo-section {
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      min-height: var(--tap-target);
+      flex-shrink: 0;
+      margin-right: auto;
+      color: var(--text);
+      border-radius: var(--radius-sm);
+    }
+    .brand:hover { color: var(--text); }
+    .brand-mark { width: 36px; height: 36px; flex-shrink: 0; }
+    .mark-bg { fill: var(--primary); }
+    .mark-bag { fill: var(--on-primary); }
+    .mark-handle { fill: none; stroke: var(--on-primary); stroke-width: 28; stroke-linecap: round; }
+    .mark-star { fill: var(--gold); }
+    .brand-name {
+      font-family: var(--font-heading);
+      font-weight: 700;
+      font-size: var(--text-lg);
+      letter-spacing: -0.02em;
+    }
+    .brand-name span { color: var(--primary); }
+
+    /* --- Recherche --- */
+    .search {
+      position: relative;
       display: flex;
       align-items: center;
-      gap: 0.75rem;
-      text-decoration: none;
-      color: white;
-      transition: transform 0.3s ease;
+      min-width: 0;
+      background: var(--surface-muted);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-full);
+      transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
     }
-
-    .logo-section:hover {
-      transform: scale(1.05);
+    .search:focus-within {
+      background: var(--surface);
+      border-color: var(--primary);
+      box-shadow: var(--focus-ring);
     }
+    .search-icon {
+      position: absolute;
+      left: var(--space-3);
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+    .search input {
+      flex: 1;
+      min-width: 0;
+      height: var(--tap-target);
+      padding: 0 var(--space-3) 0 calc(var(--space-3) + 28px);
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      font-size: var(--text-base);
+      outline: none;
+    }
+    .search input::placeholder { color: var(--text-muted); }
+    .search input::-webkit-search-cancel-button { cursor: pointer; }
+    .search-submit { margin-right: 4px; border-radius: var(--radius-full); }
 
-    .logo-icon {
-      background: rgba(255, 255, 255, 0.2);
-      border-radius: 12px;
-      padding: 0.5rem;
+    .search-desktop { display: none; }
+
+    /* --- Actions --- */
+    .actions {
       display: flex;
+      align-items: center;
+      gap: var(--space-1);
+      flex-shrink: 0;
+    }
+
+    .icon-link {
+      position: relative;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
-    }
-
-    .logo-icon mat-icon {
-      font-size: 28px;
-      width: 28px;
-      height: 28px;
-    }
-
-    .logo-text {
-      display: flex;
-      flex-direction: column;
-      line-height: 1.2;
-    }
-
-    .brand-name {
-      font-size: 1.25rem;
-      font-weight: 700;
-      letter-spacing: -0.5px;
-    }
-
-    .brand-tagline {
-      font-size: 0.75rem;
-      opacity: 0.9;
-      font-weight: 500;
-    }
-
-    /* Search */
-    .search-section {
-      flex: 1;
-      max-width: 600px;
-      display: none;
-    }
-
-    @media (min-width: 768px) {
-      .search-section {
-        display: block;
-      }
-    }
-
-    .search-wrapper {
-      position: relative;
-      display: flex;
-      align-items: center;
-      background: rgba(255, 255, 255, 0.15);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      border-radius: 50px;
-      padding: 0.5rem 1rem;
-      transition: all 0.3s ease;
-    }
-
-    .search-wrapper:focus-within {
-      background: rgba(255, 255, 255, 0.25);
-      border-color: rgba(255, 255, 255, 0.4);
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-    }
-
-    .search-icon {
-      color: rgba(255, 255, 255, 0.8);
-      margin-right: 0.5rem;
-    }
-
-    .search-input {
-      flex: 1;
+      width: var(--tap-target);
+      height: var(--tap-target);
+      border: 0;
+      border-radius: var(--radius-full);
       background: transparent;
-      border: none;
-      outline: none;
-      color: white;
-      font-size: 0.95rem;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease);
     }
+    .icon-link:hover { background: var(--surface-muted); color: var(--text); }
+    .icon-link.is-active { color: var(--primary); background: var(--primary-tint); }
 
-    .search-input::placeholder {
-      color: rgba(255, 255, 255, 0.6);
-    }
-
-    .search-btn {
-      color: white;
-    }
-
-    /* Navigation */
-    .nav-links {
-      display: none;
-      gap: 0.5rem;
-    }
-
-    @media (min-width: 1024px) {
-      .nav-links {
-        display: flex;
-      }
-    }
-
-    .nav-link {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      padding: 0.5rem 1rem;
-      border-radius: 12px;
-      color: white;
-      text-decoration: none;
-      font-weight: 500;
-      font-size: 0.95rem;
-      transition: all 0.3s ease;
-      position: relative;
-    }
-
-    .nav-link mat-icon {
-      font-size: 20px;
-      width: 20px;
-      height: 20px;
-    }
-
-    .nav-link:hover {
-      background: rgba(255, 255, 255, 0.15);
-      transform: translateY(-2px);
-    }
-
-    .nav-link.active {
-      background: rgba(255, 255, 255, 0.2);
-    }
-
-    .nav-link.active::after {
-      content: '';
+    .count {
       position: absolute;
-      bottom: 0;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 30px;
-      height: 3px;
-      background: white;
-      border-radius: 3px 3px 0 0;
+      top: 4px;
+      right: 2px;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 4px;
+      border-radius: var(--radius-full);
+      background: var(--accent);
+      color: var(--on-accent);
+      border: 2px solid var(--surface);
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 14px;
+      text-align: center;
     }
 
-    /* Actions */
-    .header-actions {
-      display: flex;
+    .account-btn {
+      display: inline-flex;
       align-items: center;
-      gap: 0.5rem;
+      gap: var(--space-2);
+      min-height: var(--tap-target);
+      min-width: var(--tap-target);
+      padding: 0 var(--space-1);
+      border: 0;
+      border-radius: var(--radius-full);
+      background: transparent;
+      color: var(--text);
+      font-weight: 600;
+      font-size: var(--text-sm);
+      cursor: pointer;
+      transition: background-color var(--dur) var(--ease);
     }
+    .account-btn:hover,
+    .account-btn[aria-expanded='true'] { background: var(--surface-muted); }
+    .account-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .caret { font-size: 20px; width: 20px; height: 20px; color: var(--text-muted); }
 
-    .region-btn {
-      color: white !important;
-      display: none;
-    }
-
-    @media (min-width: 640px) {
-      .region-btn {
-        display: flex;
-      }
-    }
-
-    .region-text {
-      max-width: 100px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .dropdown-icon {
-      margin-left: -4px;
-    }
-
-    .cart-btn {
-      color: white !important;
-    }
-
-    .user-btn {
-      color: white !important;
-      display: none;
-    }
-
-    @media (min-width: 768px) {
-      .user-btn {
-        display: flex;
-      }
-    }
-
-    .user-avatar {
-      width: 32px;
-      height: 32px;
+    .avatar {
+      width: 34px;
+      height: 34px;
       border-radius: 50%;
-      border: 2px solid rgba(255, 255, 255, 0.3);
       object-fit: cover;
+      flex-shrink: 0;
+      box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--border);
     }
-
+    .avatar-lg { width: 44px; height: 44px; }
     .avatar-initials {
       display: inline-flex;
       align-items: center;
@@ -530,215 +364,111 @@ import { Region } from '@shared/models/region.model';
       background: var(--primary-soft);
       color: var(--primary-strong);
       font-weight: 700;
-      font-size: 0.8rem;
-      flex-shrink: 0;
+      font-size: var(--text-xs);
+    }
+    .avatar-lg.avatar-initials { font-size: var(--text-sm); }
+
+    .desktop-only { display: none; }
+
+    /* --- Sous-barre (défile avec la page) --- */
+    .subbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+    .subbar-inner {
+      display: flex;
+      align-items: center;
+      gap: var(--space-4);
+      padding-block: var(--space-2);
+    }
+    .search-mobile { flex: 1; }
+    .nav,
+    .region-btn { display: none; }
+
+    .nav { gap: var(--space-1); margin-right: auto; }
+    .nav-link {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--tap-target);
+      padding: 0 var(--space-3);
+      border-radius: var(--radius-md);
+      color: var(--text-secondary);
+      font-weight: 500;
+      font-size: var(--text-sm);
+      transition: color var(--dur) var(--ease), background-color var(--dur) var(--ease);
+    }
+    .nav-link:hover { color: var(--text); background: var(--surface-muted); }
+    .nav-link.is-active { color: var(--primary); font-weight: 600; }
+    .nav-link.is-active::after {
+      content: '';
+      position: absolute;
+      left: var(--space-3);
+      right: var(--space-3);
+      bottom: 4px;
+      height: 2px;
+      border-radius: var(--radius-full);
+      background: var(--primary);
     }
 
-    .wishlist-btn {
-      display: none !important;
+    .region-btn {
+      align-items: center;
+      gap: var(--space-1);
+      min-height: var(--tap-target);
+      padding: 0 var(--space-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-full);
+      background: var(--surface);
+      color: var(--text-secondary);
+      font-size: var(--text-sm);
+      font-weight: 500;
+      cursor: pointer;
+      transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease);
     }
+    .region-btn:hover { border-color: var(--primary-border); color: var(--primary); }
+    .region-btn > .mat-icon:first-child { font-size: 18px; width: 18px; height: 18px; color: var(--primary); }
+    .region-text { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-    @media (min-width: 640px) {
-      .wishlist-btn {
-        display: inline-flex !important;
-      }
+    /* --- Menus --- */
+    .menu-user {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      padding: var(--space-3) var(--space-4);
+      max-width: 280px;
     }
-
-    .user-name {
-      max-width: 120px;
+    .menu-user-text { display: flex; flex-direction: column; min-width: 0; }
+    .menu-user-text strong { font-size: var(--text-sm); color: var(--text); }
+    .menu-user-text span {
+      font-size: var(--text-xs);
+      color: var(--text-muted);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .menu-danger,
+    .menu-danger .mat-icon { color: var(--danger); }
 
-    .login-btn {
-      display: none;
-    }
-
+    /* --- Desktop --- */
     @media (min-width: 768px) {
-      .login-btn {
-        display: flex;
-      }
+      .brand { margin-right: 0; }
+      .brand-mark { width: 40px; height: 40px; }
+      .brand-name { font-size: var(--text-xl); }
+      .search-desktop { display: flex; flex: 1; max-width: 640px; margin-inline: auto; }
+      .desktop-only { display: inline-flex; }
+      .mobile-only,
+      .mobile-only-block { display: none; }
+      .search-mobile { display: none; }
+      .nav { display: flex; }
+      .region-btn { display: inline-flex; }
+      .subbar-inner { padding-block: 0; }
+      .actions { gap: var(--space-2); }
+      .account-btn { padding: 0 var(--space-2) 0 var(--space-1); }
     }
 
-    .mobile-menu-btn {
-      color: white !important;
-      display: flex;
-    }
-
-    @media (min-width: 1024px) {
-      .mobile-menu-btn {
-        display: none;
-      }
-    }
-
-    /* Custom Menu Styles */
-    ::ng-deep .custom-menu {
-      margin-top: 8px;
-      border-radius: 12px;
-      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
-    }
-
-    ::ng-deep .custom-menu .mat-mdc-menu-content {
-      padding: 0.5rem 0;
-    }
-
-    ::ng-deep .custom-menu .mat-mdc-menu-item {
-      min-height: 44px;
-      padding: 0 1rem;
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-    }
-
-    .user-menu-header {
-      padding: 1rem;
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-    }
-
-    .menu-avatar {
-      width: 48px;
-      height: 48px;
-      border-radius: 50%;
-      object-fit: cover;
-    }
-
-    .menu-user-info {
-      flex: 1;
-    }
-
-    .menu-user-name {
-      font-weight: 600;
-      font-size: 0.95rem;
-      color: #1f2937;
-    }
-
-    .menu-user-email {
-      font-size: 0.8rem;
-      color: #6b7280;
-    }
-
-    .vendor-link {
-      color: #10b981 !important;
-    }
-
-    .admin-link {
-      color: #ef4444 !important;
-    }
-
-    .logout-btn {
-      color: #ef4444 !important;
-    }
-
-    /* ===== Mobile Menu ===== */
-    .mobile-overlay {
-      display: none;
-      position: fixed;
-      inset: 0;
-      background: rgba(0,0,0,0.5);
-      z-index: 998;
-    }
-    .mobile-overlay.active { display: block; }
-
-    .mobile-menu {
-      position: fixed;
-      top: 0; left: 0;
-      width: 300px;
-      max-width: 85vw;
-      height: 100vh;
-      background: white;
-      z-index: 999;
-      transform: translateX(-100%);
-      transition: transform 0.3s cubic-bezier(0.4,0,0.2,1);
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-    }
-    .mobile-menu.open { transform: translateX(0); }
-
-    .mobile-menu-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 1rem 1.25rem;
-      background: linear-gradient(135deg,#10b981,#059669);
-      color: white;
-    }
-    .mobile-logo {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      font-size: 1.1rem;
-      font-weight: 700;
-    }
-    .mobile-logo mat-icon { font-size: 22px; width: 22px; height: 22px; }
-    .bf { font-size: 0.8rem; opacity: 0.9; }
-
-    .mobile-search { padding: 0.75rem 1rem; border-bottom: 1px solid #f3f4f6; }
-    .mob-search-wrap {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      background: #f9fafb;
-      border: 1px solid #e5e7eb;
-      border-radius: 8px;
-      padding: 0.5rem 0.75rem;
-    }
-    .mob-search-wrap input {
-      flex: 1; border: none; background: transparent; outline: none; font-size: 0.9rem;
-    }
-    .mob-search-wrap mat-icon { color: #9ca3af; font-size: 20px; }
-
-    .mobile-nav { display: flex; flex-direction: column; }
-    .mobile-nav-link {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      padding: 0.875rem 1.25rem;
-      color: #374151;
-      text-decoration: none;
-      font-size: 0.95rem;
-      font-weight: 500;
-      transition: all 0.2s;
-      background: transparent;
-      border: none;
-      cursor: pointer;
-      text-align: left;
-      width: 100%;
-    }
-    .mobile-nav-link:hover { background: #f0fdf4; color: #10b981; }
-    .mobile-nav-link mat-icon { font-size: 20px; width: 20px; height: 20px; color: #6b7280; }
-    .mobile-nav-link:hover mat-icon { color: #10b981; }
-
-    .mob-cart-badge {
-      margin-left: auto;
-      background: #ef4444;
-      color: white;
-      border-radius: 50%;
-      width: 20px; height: 20px;
-      font-size: 0.7rem;
-      display: flex; align-items: center; justify-content: center;
-      font-weight: 700;
-    }
-    .mobile-user-info {
-      display: flex; align-items: center; gap: 0.75rem;
-      padding: 0.875rem 1.25rem;
-      background: #f9fafb;
-      border-top: 1px solid #e5e7eb;
-    }
-    .mob-avatar { width: 38px; height: 38px; border-radius: 50%; object-fit: cover; }
-    .mob-user-name { font-weight: 600; font-size: 0.9rem; color: #1f2937; }
-    .mob-user-email { font-size: 0.75rem; color: #6b7280; }
-    .logout-link { color: #ef4444 !important; }
-    .logout-link mat-icon { color: #ef4444 !important; }
-
-    .mobile-auth {
-      padding: 1rem 1.25rem;
-      display: flex; flex-direction: column; gap: 0.75rem;
-      border-top: 1px solid #e5e7eb;
-      margin-top: auto;
+    @media (min-width: 768px) and (max-width: 1023.98px) {
+      .search-submit { display: none; }
+      .actions .btn-ghost { display: none; }
     }
   `]
 })
@@ -753,7 +483,13 @@ export class HeaderComponent {
 
   searchQuery = '';
   isScrolled = false;
-  mobileMenuOpen = false;
+
+  readonly navLinks = [
+    { path: '/', label: 'Accueil', exact: true },
+    { path: '/products', label: 'Produits' },
+    { path: '/vendors', label: 'Vendeurs' },
+    { path: '/regions', label: 'Régions' }
+  ];
 
   // Signals
   readonly cartCount = this.cartService.itemCount;
@@ -779,6 +515,10 @@ export class HeaderComponent {
 
   // Computed helpers
   readonly userName = computed(() => this.currentUser()?.firstName || 'Utilisateur');
+  readonly userFullName = computed(() => {
+    const user = this.currentUser();
+    return [user?.firstName, user?.lastName].filter(Boolean).join(' ') || 'Utilisateur';
+  });
   readonly userEmail = computed(() => this.currentUser()?.email || '');
   readonly userAvatar = computed(() => this.currentUser()?.avatar || null);
   readonly userInitials = computed(() => {
@@ -794,7 +534,6 @@ export class HeaderComponent {
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe(() => {
-        this.mobileMenuOpen = false;
         // Région active = celle filtrée dans l'URL du catalogue.
         const regionId = Number(this.router.parseUrl(this.router.url).queryParamMap.get('regionId'));
         this.selectedRegionId.set(Number.isInteger(regionId) && regionId > 0 ? regionId : null);
@@ -803,7 +542,7 @@ export class HeaderComponent {
 
   @HostListener('window:scroll')
   onWindowScroll() {
-    this.isScrolled = window.scrollY > 20;
+    this.isScrolled = window.scrollY > 8;
   }
 
   onSearch(): void {
@@ -820,13 +559,5 @@ export class HeaderComponent {
 
   logout(): void {
     this.authService.logout();
-  }
-
-  toggleMobileMenu(): void {
-    this.mobileMenuOpen = !this.mobileMenuOpen;
-  }
-
-  closeMobileMenu(): void {
-    this.mobileMenuOpen = false;
   }
 }

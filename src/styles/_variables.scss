@@ -2,7 +2,7 @@
    Design Tokens & Variables
    ========================================================================== */
 
-/* Colors Palette (LocalMarket Theme - Senegal Inspired) */
+/* Variables SCSS historiques (mixins). Les couleurs de référence sont les tokens CSS de _tokens.scss. */
 $color-green-primary: #00853E;
 $color-green-light: #43A047;
 $color-green-dark: #00602B;
@@ -56,7 +56,7 @@ $spacing-3xl: 4rem;
 
 /* Typography */
 $font-family-primary: 'Inter', system-ui, -apple-system, sans-serif;
-$font-family-heading: 'Outfit', 'Inter', sans-serif;
+$font-family-heading: 'Poppins', 'Inter', sans-serif;
 
 $font-size-xs: 0.75rem;
 $font-size-sm: 0.875rem;
@@ -85,34 +85,3 @@ $breakpoint-sm: 640px;
 $breakpoint-md: 768px;
 $breakpoint-lg: 1024px;
 $breakpoint-xl: 1280px;
-
-/* CSS Custom Properties Export */
-:root {
-    --primary: #{$primary};
-    --primary-light: #{$color-green-light};
-    --primary-dark: #{$color-green-dark};
-
-    --secondary: #{$secondary};
-    --accent: #{$accent};
-
-    --bg-body: #{$color-gray-50};
-    --text-main: #{$color-gray-900};
-    --text-muted: #{$color-gray-600};
-
-    --font-heading: #{$font-family-heading};
-    --font-body: #{$font-family-primary};
-
-    --radius-md: #{$radius-md};
-    --radius-lg: #{$radius-lg};
-
-    --shadow-card: #{$shadow-md};
-}
-
-/* Dark Theme Variables */
-/* We can enable this by adding a class .dark-theme to body */
-.dark-theme {
-    --bg-body: #121212;
-    --text-main: #E0E0E0;
-    --text-muted: #A0A0A0;
-    // Redefine other colors for dark mode...
-}

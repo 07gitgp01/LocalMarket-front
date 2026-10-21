@@ -1,9 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatCardModule } from '@angular/material/card';
 
 import { Product } from '@shared/models/product.model';
 import { WishlistService } from '@core/services/wishlist.service';
@@ -16,68 +14,78 @@ import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.
     imports: [
         CommonModule,
         RouterLink,
-        MatButtonModule,
         MatIconModule,
-        MatCardModule,
         EmptyStateComponent
     ],
     template: `
-    <div class="flex justify-between items-center mb-6">
-      <h2 class="text-2xl font-bold text-gray-800">Ma Liste de Souhaits</h2>
-      <span class="text-sm text-gray-500">{{ wishlistService.itemCount() }} article(s)</span>
-    </div>
+    <header class="page-header">
+      <div>
+        <h1>Mes favoris</h1>
+        <p class="page-subtitle" aria-live="polite">{{ wishlistService.itemCount() }} produit{{ wishlistService.itemCount() > 1 ? 's' : '' }}</p>
+      </div>
+    </header>
 
     @if (wishlistService.itemCount() === 0) {
       <app-empty-state
         icon="favorite_border"
-        title="Votre liste de souhaits est vide"
-        description="Ajoutez des produits à vos favoris pour les retrouver ici."
+        title="Aucun favori pour l'instant"
+        description="Touchez le cœur d'un produit pour le retrouver ici."
         actionLabel="Explorer les produits"
         actionRoute="/products">
       </app-empty-state>
     } @else {
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      <ul class="wl-grid stagger" role="list">
         @for (item of wishlistService.wishlistItems(); track item.productId) {
-          <mat-card class="flex flex-col h-full hover:shadow-lg transition-shadow">
+          <li class="card card-interactive wl-card">
             @if (item.product; as product) {
-              <div class="relative aspect-video overflow-hidden bg-gray-100">
+              <div class="wl-media">
                 @if (product.images.length) {
-                  <img [src]="product.images[0]" [alt]="product.name" class="w-full h-full object-cover" loading="lazy">
+                  <img [src]="product.images[0]" alt="" loading="lazy">
+                } @else {
+                  <mat-icon aria-hidden="true">image_not_supported</mat-icon>
                 }
-                <button mat-icon-button color="warn" class="absolute top-2 right-2 bg-white"
-                        (click)="removeFromWishlist(item.productId)"
-                        [attr.aria-label]="'Retirer ' + product.name + ' de la liste de souhaits'">
-                  <mat-icon>close</mat-icon>
+                <button type="button" class="btn btn-icon wl-remove" (click)="removeFromWishlist(item.productId)"
+                        [attr.aria-label]="'Retirer ' + product.name + ' des favoris'">
+                  <mat-icon aria-hidden="true">favorite</mat-icon>
                 </button>
               </div>
-
-              <div class="p-4 flex-grow flex flex-col">
-                <a [routerLink]="['/products', product.id]" class="font-bold text-lg mb-1 truncate text-gray-800 hover:text-green-700 no-underline">
-                  {{ product.name }}
-                </a>
-                <p class="text-xs text-gray-400 mb-2">Ajouté le {{ item.addedAt | date:'dd/MM/yyyy' }}</p>
-                <div class="text-green-700 font-bold text-xl mb-4">{{ product.price | number:'1.0-0' }} FCFA</div>
-
-                <div class="mt-auto flex gap-2">
-                  <button mat-flat-button color="primary" class="flex-grow" (click)="addToCart(product)">
-                    <mat-icon>shopping_cart</mat-icon> Ajouter au panier
-                  </button>
-                </div>
+              <div class="wl-body">
+                <a [routerLink]="['/products', product.id]" class="wl-name">{{ product.name }}</a>
+                <p class="wl-date">Ajouté le {{ item.addedAt | date:'dd/MM/yyyy' }}</p>
+                <p class="price wl-price">{{ product.price | number:'1.0-0' }}<span class="currency">FCFA</span></p>
+                <button type="button" class="btn btn-primary btn-block" (click)="addToCart(product)">
+                  <mat-icon aria-hidden="true">add_shopping_cart</mat-icon> Ajouter au panier
+                </button>
               </div>
             } @else {
-              <div class="p-4 flex-grow flex flex-col gap-3">
-                <p class="text-gray-500">Ce produit n'est plus disponible.</p>
-                <p class="text-xs text-gray-400">Ajouté le {{ item.addedAt | date:'dd/MM/yyyy' }}</p>
-                <button mat-stroked-button color="warn" class="mt-auto" (click)="removeFromWishlist(item.productId)">
-                  <mat-icon>delete</mat-icon> Retirer
+              <div class="wl-body">
+                <p class="wl-gone">Ce produit n'est plus disponible.</p>
+                <p class="wl-date">Ajouté le {{ item.addedAt | date:'dd/MM/yyyy' }}</p>
+                <button type="button" class="btn btn-outline btn-block" (click)="removeFromWishlist(item.productId)">
+                  <mat-icon aria-hidden="true">delete_outline</mat-icon> Retirer
                 </button>
               </div>
             }
-          </mat-card>
+          </li>
         }
-      </div>
+      </ul>
     }
-  `
+  `,
+    styles: [`
+    .wl-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
+    .wl-card { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+    .wl-media { position: relative; aspect-ratio: 4 / 3; display: grid; place-items: center; background: var(--surface-muted); color: var(--text-muted); }
+    .wl-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .wl-remove { position: absolute; top: var(--space-2); right: var(--space-2); background: rgb(255 255 255 / 0.92); color: var(--accent); box-shadow: var(--shadow-sm); }
+    .wl-remove:hover { background: var(--surface); color: var(--accent-hover); }
+    .wl-body { flex: 1; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-4); }
+    .wl-name { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .wl-name:hover { color: var(--primary); }
+    .wl-date { margin: 0; font-size: var(--text-xs); color: var(--text-muted); }
+    .wl-price { margin: var(--space-1) 0 var(--space-3); font-size: var(--text-xl); }
+    .wl-body .btn { margin-top: auto; }
+    .wl-gone { margin: 0; color: var(--text-secondary); }
+  `]
 })
 export class WishlistComponent {
     readonly wishlistService = inject(WishlistService);

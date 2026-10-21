@@ -2,9 +2,7 @@ import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angula
 import { CommonModule } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
-import { MatButtonModule } from '@angular/material/button';
 
 import { StatisticsService } from '@core/services/statistics.service';
 import { AdminStats } from '@shared/models/stats.model';
@@ -14,7 +12,6 @@ import {
   PAYMENT_METHOD_LABELS,
   PaymentMethod
 } from '@shared/models/order.model';
-import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
 
@@ -58,556 +55,285 @@ const CHART_GAP = 16;
   imports: [
     CommonModule,
     RouterLink,
-    MatCardModule,
     MatIconModule,
-    MatButtonModule,
-    LoadingSpinnerComponent,
     ErrorStateComponent,
     EmptyStateComponent
   ],
   template: `
+    <header class="page-header animate-in">
+      <div>
+        <h1>Tableau de bord</h1>
+        <p class="page-subtitle">Vue d'ensemble de la plateforme LocalMarket.bf</p>
+      </div>
+      <div class="bo-page-actions">
+        <button type="button" class="btn btn-outline" (click)="exportData()" [disabled]="!stats()">
+          <mat-icon aria-hidden="true">file_download</mat-icon> Exporter CSV
+        </button>
+        <button type="button" class="btn btn-primary" (click)="loadAnalytics()" [disabled]="isLoading()">
+          <mat-icon aria-hidden="true">refresh</mat-icon> Actualiser
+        </button>
+      </div>
+    </header>
+
     @if (isLoading() && !stats()) {
-      <app-loading-spinner [fullscreen]="false" message="Chargement des statistiques..."></app-loading-spinner>
+      <div class="bo-stack" aria-busy="true" aria-label="Chargement des statistiques">
+        <div class="bo-kpis">@for (i of [1, 2, 3, 4]; track i) { <div class="skeleton bo-skeleton-kpi"></div> }</div>
+        <div class="bo-grid">@for (i of [1, 2]; track i) { <div class="skeleton aa-skel"></div> }</div>
+      </div>
     } @else if (hasError() && !stats()) {
       <app-error-state message="Impossible de charger les statistiques." (retry)="loadAnalytics()"></app-error-state>
     } @else if (stats(); as s) {
-      <div class="analytics-container">
-        <div class="page-header">
-          <div>
-            <h1>Tableau de bord</h1>
-            <p>Vue d'ensemble de la plateforme LocalMarket.bf</p>
-          </div>
-          <div class="header-actions">
-            <button mat-stroked-button (click)="exportData()">
-              <mat-icon>file_download</mat-icon>
-              Exporter (CSV)
-            </button>
-            <button mat-flat-button color="primary" (click)="loadAnalytics()" [disabled]="isLoading()">
-              <mat-icon>refresh</mat-icon>
-              Actualiser
-            </button>
-          </div>
-        </div>
+      <div class="bo-stack">
+        <ul class="bo-kpis stagger" aria-label="Indicateurs clés">
+          <li class="bo-kpi">
+            <span class="bo-kpi-icon" data-tone="info" aria-hidden="true"><mat-icon>group</mat-icon></span>
+            <div class="bo-kpi-body">
+              <span class="bo-kpi-label">Utilisateurs</span>
+              <span class="bo-kpi-value">{{ s.totals.users | number }}</span>
+              <span class="bo-kpi-meta">{{ s.totals.customers | number }} clients</span>
+            </div>
+          </li>
+          <li class="bo-kpi">
+            <span class="bo-kpi-icon" aria-hidden="true"><mat-icon>payments</mat-icon></span>
+            <div class="bo-kpi-body">
+              <span class="bo-kpi-label">Chiffre d'affaires</span>
+              <span class="bo-kpi-value">{{ s.totals.revenue | number:'1.0-0' }} <small>FCFA</small></span>
+              <span class="bo-kpi-meta">Panier moyen : {{ s.totals.averageOrderValue | number:'1.0-0' }} FCFA</span>
+            </div>
+          </li>
+          <li class="bo-kpi">
+            <span class="bo-kpi-icon" data-tone="accent" aria-hidden="true"><mat-icon>store</mat-icon></span>
+            <div class="bo-kpi-body">
+              <span class="bo-kpi-label">Boutiques</span>
+              <span class="bo-kpi-value">{{ s.totals.vendors | number }}</span>
+              @if (pendingVendors() > 0) {
+                <a class="bo-kpi-meta is-warn" routerLink="/admin/vendors" [queryParams]="{ status: 'pending' }">
+                  <mat-icon aria-hidden="true">schedule</mat-icon> {{ pendingVendors() }} en attente de validation
+                </a>
+              } @else {
+                <span class="bo-kpi-meta">{{ s.vendorsByStatus['active'] || 0 }} actives</span>
+              }
+            </div>
+          </li>
+          <li class="bo-kpi">
+            <span class="bo-kpi-icon" data-tone="gold" aria-hidden="true"><mat-icon>receipt_long</mat-icon></span>
+            <div class="bo-kpi-body">
+              <span class="bo-kpi-label">Commandes</span>
+              <span class="bo-kpi-value">{{ s.totals.orders | number }}</span>
+              <a class="bo-kpi-meta" [class.is-warn]="(s.ordersByStatus['pending'] || 0) > 0" routerLink="/admin/orders" [queryParams]="{ status: 'pending' }">
+                {{ s.ordersByStatus['pending'] || 0 }} en attente
+              </a>
+            </div>
+          </li>
+        </ul>
 
-        <!-- KPI Cards -->
-        <div class="kpi-grid">
-          <div class="kpi-card blue">
-            <div class="kpi-content">
-              <div class="kpi-info">
-                <span class="kpi-label">Utilisateurs</span>
-                <h2 class="kpi-value">{{ s.totals.users | number }}</h2>
-                <div class="kpi-change neutral">
-                  <mat-icon>person</mat-icon>
-                  <span>{{ s.totals.customers | number }} clients</span>
-                </div>
-              </div>
-              <div class="kpi-icon blue">
-                <mat-icon>people</mat-icon>
+        <div class="bo-grid aa-main">
+          <section class="bo-panel" aria-labelledby="aa-month">
+            <div class="bo-panel-head">
+              <div>
+                <h2 id="aa-month">Ventes des 12 derniers mois</h2>
+                <p class="bo-panel-sub">Chiffre d'affaires mensuel (commandes payées ou en cours)</p>
               </div>
             </div>
-          </div>
-
-          <div class="kpi-card green">
-            <div class="kpi-content">
-              <div class="kpi-info">
-                <span class="kpi-label">Chiffre d'affaires</span>
-                <h2 class="kpi-value">{{ s.totals.revenue | number:'1.0-0' }} FCFA</h2>
-                <div class="kpi-change neutral">
-                  <mat-icon>receipt_long</mat-icon>
-                  <span>Panier moyen : {{ s.totals.averageOrderValue | number:'1.0-0' }} FCFA</span>
-                </div>
-              </div>
-              <div class="kpi-icon green">
-                <mat-icon>payments</mat-icon>
-              </div>
-            </div>
-            @if (sparkRevenue().length) {
-              <div class="kpi-chart" aria-hidden="true">
-                <div class="mini-chart">
-                  @for (h of sparkRevenue(); track $index) {
-                    <div class="bar" [style.height.%]="h"></div>
-                  }
-                </div>
-              </div>
-            }
-          </div>
-
-          <div class="kpi-card purple">
-            <div class="kpi-content">
-              <div class="kpi-info">
-                <span class="kpi-label">Boutiques</span>
-                <h2 class="kpi-value">{{ s.totals.vendors | number }}</h2>
-                @if (pendingVendors() > 0) {
-                  <a class="kpi-change warning kpi-link" routerLink="/admin/vendors" [queryParams]="{ status: 'pending' }">
-                    <mat-icon>schedule</mat-icon>
-                    <span>{{ pendingVendors() }} en attente de validation</span>
-                  </a>
-                } @else {
-                  <div class="kpi-change positive">
-                    <mat-icon>check_circle</mat-icon>
-                    <span>{{ s.vendorsByStatus['active'] || 0 }} actives</span>
+            <div class="bo-panel-body">
+              @if (monthBars().length) {
+                <figure class="bo-chart">
+                  <div class="bo-bars" aria-hidden="true">
+                    @for (bar of monthBars(); track bar.month; let last = $last) {
+                      <div class="bo-bar" [title]="bar.label + ' : ' + (bar.revenue | number:'1.0-0') + ' FCFA'">
+                        <span class="bo-bar-value aa-bar-value">{{ bar.revenue > 0 ? (bar.revenue / 1000 | number:'1.0-0') + 'k' : '' }}</span>
+                        <span class="bo-bar-track"><span class="bo-bar-fill" [class.is-current]="last" [style.height.%]="(bar.height / (chartHeight - 10)) * 100"></span></span>
+                        <span class="bo-bar-label" [class.is-current]="last">{{ bar.label }}</span>
+                      </div>
+                    }
                   </div>
+                  <figcaption class="sr-only">Histogramme du chiffre d'affaires mensuel, détaillé dans le tableau suivant.</figcaption>
+                  <table class="sr-only">
+                    <caption>Ventes mensuelles</caption>
+                    <thead><tr><th scope="col">Mois</th><th scope="col">Chiffre d'affaires (FCFA)</th><th scope="col">Commandes</th></tr></thead>
+                    <tbody>
+                      @for (bar of monthBars(); track bar.month) {
+                        <tr><th scope="row">{{ bar.month }}</th><td>{{ bar.revenue | number:'1.0-0' }}</td><td>{{ bar.orders }}</td></tr>
+                      }
+                    </tbody>
+                  </table>
+                </figure>
+              } @else {
+                <app-empty-state [compact]="true" icon="bar_chart" title="Aucune vente sur la période"
+                  iconColor="var(--primary)" iconBackground="var(--primary-tint)"></app-empty-state>
+              }
+            </div>
+          </section>
+
+          <section class="bo-panel" aria-labelledby="aa-vendors">
+            <div class="bo-panel-head">
+              <div>
+                <h2 id="aa-vendors">Boutiques</h2>
+                <p class="bo-panel-sub">{{ pendingVendors() }} en attente de validation</p>
+              </div>
+              <a class="btn btn-secondary btn-sm" routerLink="/admin/vendors" [queryParams]="{ status: 'pending' }">Examiner</a>
+            </div>
+            <div class="bo-panel-body">
+              <ul class="bo-hbars">
+                @for (row of vendorRows(); track row.key) {
+                  <li>
+                    <a class="bo-hbar" routerLink="/admin/vendors" [queryParams]="{ status: row.key }">
+                      <span class="bo-hbar-label">{{ row.label }}</span>
+                      <span class="bo-hbar-value">{{ row.value | number }}</span>
+                      <span class="bo-hbar-track" aria-hidden="true"><span class="bo-hbar-fill" [style.width.%]="row.percent"></span></span>
+                    </a>
+                  </li>
+                } @empty {
+                  <li><app-empty-state [compact]="true" icon="store" title="Aucune boutique"
+                    iconColor="var(--primary)" iconBackground="var(--primary-tint)"></app-empty-state></li>
                 }
-              </div>
-              <div class="kpi-icon purple">
-                <mat-icon>store</mat-icon>
-              </div>
+              </ul>
             </div>
-          </div>
-
-          <div class="kpi-card orange">
-            <div class="kpi-content">
-              <div class="kpi-info">
-                <span class="kpi-label">Commandes</span>
-                <h2 class="kpi-value">{{ s.totals.orders | number }}</h2>
-                <a class="kpi-change warning kpi-link" routerLink="/admin/orders" [queryParams]="{ status: 'pending' }">
-                  <mat-icon>schedule</mat-icon>
-                  <span>{{ s.ordersByStatus['pending'] || 0 }} en attente</span>
-                </a>
-              </div>
-              <div class="kpi-icon orange">
-                <mat-icon>shopping_bag</mat-icon>
-              </div>
-            </div>
-            @if (sparkOrders().length) {
-              <div class="kpi-chart" aria-hidden="true">
-                <div class="mini-chart">
-                  @for (h of sparkOrders(); track $index) {
-                    <div class="bar" [style.height.%]="h"></div>
-                  }
-                </div>
-              </div>
-            }
-          </div>
+          </section>
         </div>
 
-        <!-- Ventes mensuelles + boutiques -->
-        <div class="charts-grid">
-          <mat-card class="chart-card large">
-            <div class="card-header">
-              <div>
-                <h3>Ventes des 12 derniers mois</h3>
-                <p>Chiffre d'affaires mensuel (commandes payées ou en cours)</p>
-              </div>
+        <div class="bo-grid stagger">
+          <section class="bo-panel" aria-labelledby="aa-orders">
+            <div class="bo-panel-head"><h2 id="aa-orders">Commandes par statut</h2></div>
+            <div class="bo-panel-body">
+              <ul class="bo-hbars">
+                @for (row of orderRows(); track row.key) {
+                  <li>
+                    <a class="bo-hbar" routerLink="/admin/orders" [queryParams]="{ status: row.key }">
+                      <span class="bo-hbar-label"><span class="status-pill" [attr.data-status]="row.key">{{ row.label }}</span></span>
+                      <span class="bo-hbar-value">{{ row.value | number }}</span>
+                      <span class="bo-hbar-track" aria-hidden="true"><span class="bo-hbar-fill" [style.width.%]="row.percent" [style.background]="'var(--status-' + row.key + ')'"></span></span>
+                    </a>
+                  </li>
+                } @empty {
+                  <li><app-empty-state [compact]="true" icon="shopping_bag" title="Aucune commande"
+                    iconColor="var(--primary)" iconBackground="var(--primary-tint)"></app-empty-state></li>
+                }
+              </ul>
             </div>
-            @if (monthBars().length) {
-              <div class="month-chart">
-                <svg [attr.viewBox]="'0 0 ' + chartWidth() + ' ' + (chartHeight + 40)" preserveAspectRatio="xMidYMid meet"
-                     role="img" aria-label="Histogramme du chiffre d'affaires mensuel">
-                  <line x1="0" [attr.x2]="chartWidth()" [attr.y1]="chartHeight" [attr.y2]="chartHeight" class="axis"></line>
-                  @for (bar of monthBars(); track bar.month) {
-                    <g>
-                      <rect [attr.x]="bar.x" [attr.y]="bar.y" [attr.width]="barWidth" [attr.height]="bar.height" rx="4" class="month-bar">
-                        <title>{{ bar.label }} : {{ bar.revenue | number:'1.0-0' }} FCFA — {{ bar.orders }} commande(s)</title>
-                      </rect>
-                      <text [attr.x]="bar.x + barWidth / 2" [attr.y]="chartHeight + 18" text-anchor="middle" class="month-label">{{ bar.label }}</text>
-                    </g>
-                  }
-                </svg>
-              </div>
-            } @else {
-              <app-empty-state [compact]="true" icon="bar_chart" title="Aucune vente sur la période"></app-empty-state>
-            }
-          </mat-card>
+          </section>
 
-          <mat-card class="chart-card">
-            <div class="card-header">
+          <section class="bo-panel" aria-labelledby="aa-users">
+            <div class="bo-panel-head"><h2 id="aa-users">Utilisateurs par rôle</h2></div>
+            <div class="bo-panel-body">
+              <ul class="bo-hbars">
+                @for (row of userRows(); track row.key) {
+                  <li class="bo-hbar">
+                    <span class="bo-hbar-label">{{ row.label }}</span>
+                    <span class="bo-hbar-value">{{ row.value | number }}</span>
+                    <span class="bo-hbar-track" aria-hidden="true"><span class="bo-hbar-fill aa-info" [style.width.%]="row.percent"></span></span>
+                  </li>
+                } @empty {
+                  <li><app-empty-state [compact]="true" icon="people" title="Aucun utilisateur"
+                    iconColor="var(--primary)" iconBackground="var(--primary-tint)"></app-empty-state></li>
+                }
+              </ul>
+            </div>
+          </section>
+
+          <section class="bo-panel" aria-labelledby="aa-pay">
+            <div class="bo-panel-head"><h2 id="aa-pay">Moyens de paiement</h2></div>
+            <div class="bo-panel-body">
+              <ul class="bo-hbars">
+                @for (row of paymentRows(); track row.key) {
+                  <li class="bo-hbar">
+                    <span class="bo-hbar-label">{{ row.label }}</span>
+                    <span class="bo-hbar-value">{{ row.value | number }}</span>
+                    <span class="bo-hbar-track" aria-hidden="true"><span class="bo-hbar-fill aa-accent" [style.width.%]="row.percent"></span></span>
+                  </li>
+                } @empty {
+                  <li><app-empty-state [compact]="true" icon="payments" title="Aucun paiement"
+                    iconColor="var(--primary)" iconBackground="var(--primary-tint)"></app-empty-state></li>
+                }
+              </ul>
+            </div>
+          </section>
+
+          <section class="bo-panel" aria-labelledby="aa-cat">
+            <div class="bo-panel-head">
               <div>
-                <h3>Boutiques</h3>
-                <p>{{ pendingVendors() }} en attente de validation</p>
+                <h2 id="aa-cat">Catalogue</h2>
+                <p class="bo-panel-sub">{{ s.products.total | number }} produits · {{ s.products.active | number }} actifs · {{ s.products.featured | number }} mis en avant</p>
               </div>
-              <a routerLink="/admin/vendors" [queryParams]="{ status: 'pending' }" class="view-all">Examiner</a>
+              <a class="btn btn-ghost btn-sm" routerLink="/admin/products">Gérer</a>
             </div>
-            <div class="breakdown-list">
-              @for (row of vendorRows(); track row.key) {
-                <a class="breakdown-item breakdown-link" routerLink="/admin/vendors" [queryParams]="{ status: row.key }">
-                  <div class="breakdown-head">
-                    <span>{{ row.label }}</span>
-                    <strong>{{ row.value | number }}</strong>
-                  </div>
-                  <div class="progress"><div class="progress-fill purple" [style.width.%]="row.percent"></div></div>
-                </a>
-              } @empty {
-                <app-empty-state [compact]="true" icon="store" title="Aucune boutique"></app-empty-state>
-              }
+            <div class="bo-panel-body bo-stack">
+              <p class="aa-alerts">
+                <span class="badge badge-warning">{{ s.products.lowStock | number }} stock faible</span>
+                <span class="badge badge-danger">{{ s.products.outOfStock | number }} en rupture</span>
+              </p>
+              <ul class="bo-hbars">
+                @for (row of categoryRows(); track row.key) {
+                  <li class="bo-hbar">
+                    <span class="bo-hbar-label">{{ row.label }}</span>
+                    <span class="bo-hbar-value">{{ row.value | number }}</span>
+                    <span class="bo-hbar-track" aria-hidden="true"><span class="bo-hbar-fill" [style.width.%]="row.percent"></span></span>
+                  </li>
+                } @empty {
+                  <li><app-empty-state [compact]="true" icon="inventory_2" title="Aucun produit"
+                    iconColor="var(--primary)" iconBackground="var(--primary-tint)"></app-empty-state></li>
+                }
+              </ul>
             </div>
-          </mat-card>
+          </section>
         </div>
 
-        <!-- Répartitions -->
-        <div class="breakdown-grid">
-          <mat-card class="chart-card">
-            <div class="card-header"><div><h3>Commandes par statut</h3></div></div>
-            <div class="breakdown-list">
-              @for (row of orderRows(); track row.key) {
-                <a class="breakdown-item breakdown-link" routerLink="/admin/orders" [queryParams]="{ status: row.key }">
-                  <div class="breakdown-head">
-                    <span class="status-chip" [attr.data-status]="row.key">{{ row.label }}</span>
-                    <strong>{{ row.value | number }}</strong>
-                  </div>
-                  <div class="progress"><div class="progress-fill orange" [style.width.%]="row.percent"></div></div>
-                </a>
-              } @empty {
-                <app-empty-state [compact]="true" icon="shopping_bag" title="Aucune commande"></app-empty-state>
-              }
-            </div>
-          </mat-card>
-
-          <mat-card class="chart-card">
-            <div class="card-header"><div><h3>Utilisateurs par rôle</h3></div></div>
-            <div class="breakdown-list">
-              @for (row of userRows(); track row.key) {
-                <div class="breakdown-item">
-                  <div class="breakdown-head">
-                    <span>{{ row.label }}</span>
-                    <strong>{{ row.value | number }}</strong>
-                  </div>
-                  <div class="progress"><div class="progress-fill blue" [style.width.%]="row.percent"></div></div>
-                </div>
-              } @empty {
-                <app-empty-state [compact]="true" icon="people" title="Aucun utilisateur"></app-empty-state>
-              }
-            </div>
-          </mat-card>
-
-          <mat-card class="chart-card">
-            <div class="card-header"><div><h3>Moyens de paiement</h3></div></div>
-            <div class="breakdown-list">
-              @for (row of paymentRows(); track row.key) {
-                <div class="breakdown-item">
-                  <div class="breakdown-head">
-                    <span>{{ row.label }}</span>
-                    <strong>{{ row.value | number }}</strong>
-                  </div>
-                  <div class="progress"><div class="progress-fill green" [style.width.%]="row.percent"></div></div>
-                </div>
-              } @empty {
-                <app-empty-state [compact]="true" icon="payments" title="Aucun paiement"></app-empty-state>
-              }
-            </div>
-          </mat-card>
-
-          <mat-card class="chart-card">
-            <div class="card-header">
-              <div>
-                <h3>Catalogue</h3>
-                <p>{{ s.products.total | number }} produits · {{ s.products.active | number }} actifs · {{ s.products.featured | number }} mis en avant</p>
-              </div>
-              <a routerLink="/admin/products" class="view-all">Gérer</a>
-            </div>
-            <div class="stock-alerts">
-              <span class="stock-pill warning">{{ s.products.lowStock | number }} stock faible</span>
-              <span class="stock-pill danger">{{ s.products.outOfStock | number }} en rupture</span>
-            </div>
-            <div class="breakdown-list">
-              @for (row of categoryRows(); track row.key) {
-                <div class="breakdown-item">
-                  <div class="breakdown-head">
-                    <span>{{ row.label }}</span>
-                    <strong>{{ row.value | number }}</strong>
-                  </div>
-                  <div class="progress"><div class="progress-fill green" [style.width.%]="row.percent"></div></div>
-                </div>
-              } @empty {
-                <app-empty-state [compact]="true" icon="inventory_2" title="Aucun produit"></app-empty-state>
-              }
-            </div>
-          </mat-card>
-        </div>
-
-        <!-- Classements -->
-        <div class="charts-grid even">
-          <mat-card class="activity-card">
-            <div class="card-header"><div><h3>Produits les plus vendus</h3></div></div>
-            @if (s.topProducts.length) {
-              <table class="rank-table">
-                <thead>
-                  <tr><th scope="col">#</th><th scope="col">Produit</th><th scope="col">Quantité</th><th scope="col">CA</th></tr>
-                </thead>
-                <tbody>
-                  @for (p of s.topProducts; track p.productId; let i = $index) {
-                    <tr>
-                      <td>{{ i + 1 }}</td>
-                      <td><a [routerLink]="['/products', p.productId]">{{ p.name }}</a></td>
-                      <td>{{ p.quantity | number }}</td>
-                      <td>{{ p.revenue | number:'1.0-0' }} FCFA</td>
-                    </tr>
+        <div class="bo-grid">
+          <section class="bo-panel" aria-labelledby="aa-topp">
+            <div class="bo-panel-head"><h2 id="aa-topp">Produits les plus vendus</h2></div>
+            <div class="bo-panel-body">
+              @if (s.topProducts.length) {
+                <ol class="bo-rank">
+                  @for (p of s.topProducts; track p.productId) {
+                    <li class="bo-rank-item">
+                      <span class="bo-cell-text">
+                        <a class="bo-cell-title" [routerLink]="['/products', p.productId]">{{ p.name }}</a>
+                        <span class="bo-cell-sub">{{ p.quantity | number }} vendu(s)</span>
+                      </span>
+                      <span class="price">{{ p.revenue | number:'1.0-0' }}<span class="currency">FCFA</span></span>
+                    </li>
                   }
-                </tbody>
-              </table>
-            } @else {
-              <app-empty-state [compact]="true" icon="inventory" title="Aucune vente"></app-empty-state>
-            }
-          </mat-card>
+                </ol>
+              } @else {
+                <app-empty-state [compact]="true" icon="inventory" title="Aucune vente"
+                  iconColor="var(--primary)" iconBackground="var(--primary-tint)"></app-empty-state>
+              }
+            </div>
+          </section>
 
-          <mat-card class="activity-card">
-            <div class="card-header"><div><h3>Meilleures boutiques</h3></div></div>
-            @if (s.topVendors.length) {
-              <table class="rank-table">
-                <thead>
-                  <tr><th scope="col">#</th><th scope="col">Boutique</th><th scope="col">Commandes</th><th scope="col">CA</th></tr>
-                </thead>
-                <tbody>
-                  @for (v of s.topVendors; track v.vendorId; let i = $index) {
-                    <tr>
-                      <td>{{ i + 1 }}</td>
-                      <td><a [routerLink]="['/vendors', v.vendorId]">{{ v.shopName }}</a></td>
-                      <td>{{ v.orders | number }}</td>
-                      <td>{{ v.revenue | number:'1.0-0' }} FCFA</td>
-                    </tr>
+          <section class="bo-panel" aria-labelledby="aa-topv">
+            <div class="bo-panel-head"><h2 id="aa-topv">Meilleures boutiques</h2></div>
+            <div class="bo-panel-body">
+              @if (s.topVendors.length) {
+                <ol class="bo-rank">
+                  @for (v of s.topVendors; track v.vendorId) {
+                    <li class="bo-rank-item">
+                      <span class="bo-cell-text">
+                        <a class="bo-cell-title" [routerLink]="['/vendors', v.vendorId]">{{ v.shopName }}</a>
+                        <span class="bo-cell-sub">{{ v.orders | number }} commande(s)</span>
+                      </span>
+                      <span class="price">{{ v.revenue | number:'1.0-0' }}<span class="currency">FCFA</span></span>
+                    </li>
                   }
-                </tbody>
-              </table>
-            } @else {
-              <app-empty-state [compact]="true" icon="store" title="Aucune vente"></app-empty-state>
-            }
-          </mat-card>
+                </ol>
+              } @else {
+                <app-empty-state [compact]="true" icon="store" title="Aucune vente"
+                  iconColor="var(--primary)" iconBackground="var(--primary-tint)"></app-empty-state>
+              }
+            </div>
+          </section>
         </div>
       </div>
     }
   `,
   styles: [`
-    .analytics-container { padding: 0; }
-
-    .page-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      flex-wrap: wrap;
-      gap: 1rem;
-      margin-bottom: 2rem;
-    }
-
-    .page-header h1 {
-      font-size: 2rem;
-      font-weight: 800;
-      color: #1f2937;
-      margin: 0 0 0.5rem 0;
-    }
-
-    .page-header p { color: #6b7280; margin: 0; }
-
-    .header-actions { display: flex; gap: 1rem; flex-wrap: wrap; }
-
-    /* KPI Cards */
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 1.5rem;
-      margin-bottom: 2rem;
-    }
-
-    .kpi-card {
-      background: white;
-      border-radius: 16px;
-      padding: 1.5rem;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-      border-left: 4px solid;
-      transition: all 0.3s ease;
-    }
-
-    .kpi-card:hover {
-      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
-      transform: translateY(-4px);
-    }
-
-    .kpi-card.blue { border-left-color: #3b82f6; }
-    .kpi-card.green { border-left-color: #10b981; }
-    .kpi-card.purple { border-left-color: #8b5cf6; }
-    .kpi-card.orange { border-left-color: #f59e0b; }
-
-    .kpi-content {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-    }
-
-    .kpi-label {
-      font-size: 0.85rem;
-      color: #6b7280;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-
-    .kpi-value {
-      font-size: 1.75rem;
-      font-weight: 800;
-      color: #1f2937;
-      margin: 0.5rem 0;
-    }
-
-    .kpi-change {
-      display: flex;
-      align-items: center;
-      gap: 0.25rem;
-      font-size: 0.85rem;
-      font-weight: 600;
-    }
-
-    .kpi-change.positive { color: #10b981; }
-    .kpi-change.warning { color: var(--warning); }
-    .kpi-change.neutral { color: #6b7280; }
-    .kpi-link { text-decoration: none; }
-    .kpi-link:hover { text-decoration: underline; }
-
-    .kpi-change mat-icon { font-size: 18px; width: 18px; height: 18px; }
-
-    .kpi-icon {
-      width: 56px;
-      height: 56px;
-      border-radius: 12px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-
-    .kpi-icon.blue { background: #dbeafe; color: #3b82f6; }
-    .kpi-icon.green { background: #d1fae5; color: #10b981; }
-    .kpi-icon.purple { background: #ede9fe; color: #8b5cf6; }
-    .kpi-icon.orange { background: #fed7aa; color: #f59e0b; }
-
-    .kpi-icon mat-icon { font-size: 28px; width: 28px; height: 28px; }
-
-    .kpi-chart { margin-top: 1rem; }
-
-    .mini-chart {
-      display: flex;
-      align-items: flex-end;
-      gap: 4px;
-      height: 40px;
-    }
-
-    .mini-chart .bar {
-      flex: 1;
-      min-height: 2px;
-      background: linear-gradient(to top, #10b981, #34d399);
-      border-radius: 2px;
-      opacity: 0.6;
-      transition: opacity 0.3s ease;
-    }
-
-    .kpi-card:hover .mini-chart .bar { opacity: 1; }
-
-    /* Charts Grid */
-    .charts-grid {
-      display: grid;
-      grid-template-columns: 2fr 1fr;
-      gap: 1.5rem;
-      margin-bottom: 2rem;
-    }
-
-    .charts-grid.even { grid-template-columns: 1fr 1fr; }
-
-    .breakdown-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-      gap: 1.5rem;
-      margin-bottom: 2rem;
-    }
-
-    @media (max-width: 1024px) {
-      .charts-grid, .charts-grid.even { grid-template-columns: 1fr; }
-    }
-
-    .chart-card, .activity-card { padding: 0 !important; }
-
-    .card-header {
-      padding: 1.5rem;
-      border-bottom: 1px solid #e5e7eb;
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 1rem;
-    }
-
-    .card-header h3 {
-      font-size: 1.1rem;
-      font-weight: 700;
-      color: #1f2937;
-      margin: 0 0 0.25rem 0;
-    }
-
-    .card-header p { font-size: 0.85rem; color: #6b7280; margin: 0; }
-
-    .view-all {
-      color: #10b981;
-      text-decoration: none;
-      font-size: 0.9rem;
-      font-weight: 600;
-      white-space: nowrap;
-    }
-
-    .view-all:hover { text-decoration: underline; }
-
-    /* Histogramme mensuel */
-    .month-chart { padding: 1.5rem; }
-    .month-chart svg { width: 100%; height: auto; max-height: 280px; display: block; }
-    .month-bar { fill: #10b981; opacity: 0.85; }
-    .month-bar:hover { opacity: 1; }
-    .axis { stroke: #e5e7eb; stroke-width: 1; }
-    .month-label { font-size: 11px; fill: #6b7280; }
-
-    /* Répartitions */
-    .breakdown-list {
-      padding: 1rem 1.5rem 1.5rem;
-      display: flex;
-      flex-direction: column;
-      gap: 0.875rem;
-    }
-
-    .breakdown-item { display: flex; flex-direction: column; gap: 0.375rem; color: inherit; }
-    .breakdown-link { text-decoration: none; border-radius: 8px; }
-    .breakdown-link:hover .breakdown-head span { text-decoration: underline; }
-
-    .breakdown-head {
-      display: flex;
-      justify-content: space-between;
-      font-size: 0.9rem;
-      color: #374151;
-    }
-
-    .progress { height: 8px; background: #f3f4f6; border-radius: 4px; overflow: hidden; }
-    .progress-fill { height: 100%; border-radius: 4px; }
-    .progress-fill.blue { background: #3b82f6; }
-    .progress-fill.green { background: #10b981; }
-    .progress-fill.purple { background: #8b5cf6; }
-    .progress-fill.orange { background: #f59e0b; }
-
-    .status-chip {
-      padding: 0.125rem 0.5rem;
-      border-radius: 999px;
-      font-size: 0.8rem;
-      font-weight: 600;
-    }
-    .status-chip[data-status='pending'] { color: var(--status-pending); background: var(--status-pending-bg); }
-    .status-chip[data-status='confirmed'] { color: var(--status-confirmed); background: var(--status-confirmed-bg); }
-    .status-chip[data-status='processing'] { color: var(--status-processing); background: var(--status-processing-bg); }
-    .status-chip[data-status='shipped'] { color: var(--status-shipped); background: var(--status-shipped-bg); }
-    .status-chip[data-status='delivered'] { color: var(--status-delivered); background: var(--status-delivered-bg); }
-    .status-chip[data-status='cancelled'] { color: var(--status-cancelled); background: var(--status-cancelled-bg); }
-    .status-chip[data-status='refunded'] { color: var(--status-refunded); background: var(--status-refunded-bg); }
-
-    .stock-alerts { display: flex; gap: 0.5rem; padding: 1rem 1.5rem 0; flex-wrap: wrap; }
-    .stock-pill { padding: 0.25rem 0.625rem; border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
-    .stock-pill.warning { color: var(--warning); background: var(--warning-soft); }
-    .stock-pill.danger { color: var(--danger); background: var(--danger-soft); }
-
-    /* Classements */
-    .rank-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-    .rank-table th {
-      text-align: left;
-      padding: 0.75rem 1.5rem;
-      color: #6b7280;
-      font-weight: 600;
-      font-size: 0.8rem;
-      text-transform: uppercase;
-      border-bottom: 1px solid #e5e7eb;
-    }
-    .rank-table td { padding: 0.75rem 1.5rem; border-bottom: 1px solid #f3f4f6; color: #374151; }
-    .rank-table a { color: #1f2937; font-weight: 600; text-decoration: none; }
-    .rank-table a:hover { text-decoration: underline; }
+    .aa-skel { height: 280px; border-radius: var(--radius-lg); }
+    .aa-alerts { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
+    .aa-info { background: var(--info); }
+    .aa-accent { background: var(--accent); }
+    .aa-bar-value { font-size: 10px; }
+    .bo-hbars > li:has(> .bo-hbar) { display: grid; }
+    @media (min-width: 1280px) { .aa-main { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
   `]
 })
 export class AdminAnalyticsComponent implements OnInit {

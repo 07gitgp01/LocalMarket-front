@@ -4,11 +4,9 @@ import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { catchError, filter, forkJoin, map, of, switchMap } from 'rxjs';
-import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 
 import { OrderService } from '@core/services/order.service';
@@ -29,7 +27,6 @@ import {
     PaymentState
 } from '@shared/models/order.model';
 import { Product } from '@shared/models/product.model';
-import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 import { ConfirmDialogComponent, ConfirmDialogData } from '@shared/components/confirm-dialog/confirm-dialog.component';
 import { PaymentFlowComponent } from '@shared/components/payment-flow/payment-flow.component';
@@ -76,347 +73,280 @@ interface TrackingStep {
   selector: 'app-order-detail',
   standalone: true,
   imports: [
-    CommonModule, RouterLink, ReactiveFormsModule, MatButtonModule, MatIconModule, MatFormFieldModule,
-    MatInputModule, MatProgressSpinnerModule, MatDialogModule,
-    LoadingSpinnerComponent, ErrorStateComponent, PaymentFlowComponent
+    CommonModule, RouterLink, ReactiveFormsModule, MatIconModule, MatFormFieldModule,
+    MatInputModule, MatDialogModule,
+    ErrorStateComponent, PaymentFlowComponent
   ],
   template: `
-<div class="od-page">
-  <app-loading-spinner *ngIf="loading()" message="Chargement de la commande..."></app-loading-spinner>
-  <app-error-state *ngIf="!loading() && error()" [message]="error()!" [showHome]="true" (retry)="reload()" (goHome)="goBack()"></app-error-state>
+<div class="container page-content">
+  <a routerLink="/orders" class="od-back no-print"><mat-icon aria-hidden="true">arrow_back</mat-icon> Mes commandes</a>
 
-  <div *ngIf="!loading() && order() as order" class="od-wrap">
-
-    <!-- HERO HEADER -->
-    <div class="od-hero">
-      <div class="od-hero-inner">
-        <div class="od-hero-left">
-          <button type="button" class="od-back-btn" (click)="goBack()" aria-label="Retour à mes commandes"><mat-icon>west</mat-icon></button>
-          <div>
-            <h1 class="od-hero-num">{{ order.orderNumber }}</h1>
-            <div class="od-hero-date">Passée le {{ order.createdAt | date:'dd MMMM yyyy à HH:mm' }}</div>
-          </div>
-          <span class="od-status-pill" [ngClass]="'st-' + order.status">{{ statusLabels[order.status] }}</span>
-        </div>
-        <div class="od-hero-actions">
-          <button type="button" class="od-act-btn" (click)="print()"><mat-icon>print</mat-icon> Imprimer</button>
-          <button type="button" class="od-act-btn od-act-btn--grn" (click)="reorder()" [disabled]="reordering()">
-            <mat-icon>repeat</mat-icon> {{ reordering() ? 'Ajout...' : 'Recommander' }}
-          </button>
-          <button type="button" class="od-act-btn od-act-btn--red" (click)="cancelPanelOpen.set(true)" *ngIf="canCancel() && !cancelPanelOpen()">
-            <mat-icon>cancel</mat-icon> Annuler
-          </button>
-        </div>
-      </div>
+  @if (loading() && !order()) {
+    <div aria-busy="true" aria-label="Chargement de la commande">
+      <span class="skeleton od-sk-title"></span>
+      <div class="card"><span class="skeleton od-sk"></span><span class="skeleton od-sk"></span><span class="skeleton od-sk short"></span></div>
     </div>
+  }
+  @if (!loading() && error()) {
+    <app-error-state [message]="error()!" [showHome]="true" (retry)="reload()" (goHome)="goBack()"></app-error-state>
+  }
 
-    <!-- BODY -->
-    <div class="od-body">
-
-      <!-- LEFT COLUMN -->
-      <div class="od-left">
-
-        <!-- TRACKING TIMELINE -->
-        <div class="od-card">
-          <div class="od-card-hdr">
-            <div class="od-card-ic od-ic-blue"><mat-icon>local_shipping</mat-icon></div>
-            <h2 class="od-card-title">Suivi de commande</h2>
-          </div>
-
-          <ol class="od-timeline">
-            <li *ngFor="let step of trackingSteps(); let last = last" class="od-step" [class.od-step--last]="last && !isTerminated()"
-                [class.od-step--past]="step.past" [class.od-step--now]="step.now">
-              <div class="od-step-node" [ngClass]="step.nodeClass">
-                <mat-icon aria-hidden="true">{{ step.past ? 'check' : (step.now ? 'radio_button_checked' : 'radio_button_unchecked') }}</mat-icon>
-              </div>
-              <div class="od-step-body">
-                <div class="od-step-name">{{ step.label }}</div>
-                <div class="od-step-date" *ngIf="step.date">{{ step.date | date:'dd/MM/yyyy à HH:mm' }}</div>
-                <div class="od-step-desc">{{ step.note || step.description }}</div>
-                <div class="od-step-alert od-alert-pur" *ngIf="step.now && step.status === 'shipped'">
-                  <mat-icon>local_shipping</mat-icon> Votre colis est en chemin !
-                </div>
-                <div class="od-step-alert od-alert-grn" *ngIf="step.status === 'delivered' && order.status === 'delivered'">
-                  <mat-icon>check_circle</mat-icon> Commande livrée ! Merci pour votre confiance.
-                </div>
-              </div>
-            </li>
-
-            <li class="od-step od-step--last od-step--cancel" *ngIf="isTerminated()">
-              <div class="od-step-node od-sn-red"><mat-icon aria-hidden="true">close</mat-icon></div>
-              <div class="od-step-body">
-                <div class="od-step-name">{{ statusLabels[order.status] }}</div>
-                <div class="od-step-date" *ngIf="order.cancelledAt || terminationDate()">{{ (order.cancelledAt || terminationDate()) | date:'dd/MM/yyyy à HH:mm' }}</div>
-                <div class="od-step-desc">{{ order.cancelReason || 'Cette commande a été ' + statusLabels[order.status].toLowerCase() }}</div>
-              </div>
-            </li>
-          </ol>
-
-          <p class="od-eta" *ngIf="order.estimatedDeliveryDate && !isTerminated() && order.status !== 'delivered'">
-            <mat-icon aria-hidden="true">event</mat-icon>
-            Livraison estimée le {{ order.estimatedDeliveryDate | date:'dd MMMM yyyy' }}
-          </p>
-        </div>
-
-        <!-- ITEMS LIST -->
-        <div class="od-card">
-          <div class="od-card-hdr">
-            <div class="od-card-ic od-ic-grn"><mat-icon>inventory_2</mat-icon></div>
-            <h2 class="od-card-title">Articles commandés ({{ order.items.length }})</h2>
-          </div>
-          <div class="od-items">
-            <div *ngFor="let item of order.items" class="od-item">
-              <div class="od-item-img">
-                <img *ngIf="item.image" [src]="item.image" [alt]="item.name" class="od-item-pic">
-                <div *ngIf="!item.image" class="od-item-no-img"><mat-icon aria-hidden="true">image_not_supported</mat-icon></div>
-              </div>
-              <div class="od-item-info">
-                <div class="od-item-name">{{ item.name }}</div>
-                <div class="od-item-meta">
-                  <span class="od-meta-chip">Qté : <strong>{{ item.quantity }}</strong> {{ item.unit }}</span>
-                  <span class="od-meta-chip">{{ item.price | number:'1.0-0' }} FCFA/u</span>
-                </div>
-              </div>
-              <div class="od-item-right">
-                <div class="od-item-total">{{ item.total | number:'1.0-0' }} FCFA</div>
-                <a class="od-item-link" [routerLink]="['/products', item.productId]" [attr.aria-label]="'Voir le produit ' + item.name">
-                  <mat-icon aria-hidden="true">visibility</mat-icon> Voir
-                </a>
-              </div>
-            </div>
-          </div>
-        </div>
-
+  @if (order(); as order) {
+    <header class="page-header od-head animate-in">
+      <div>
+        <p class="eyebrow">Commande</p>
+        <h1>{{ order.orderNumber }}</h1>
+        <p class="page-subtitle">
+          Passée le {{ order.createdAt | date:'d MMMM yyyy à HH:mm' }}
+          <span class="status-pill" [attr.data-status]="order.status">{{ statusLabels[order.status] }}</span>
+        </p>
       </div>
+      <div class="od-actions no-print">
+        <button type="button" class="btn btn-outline btn-sm" (click)="print()"><mat-icon aria-hidden="true">print</mat-icon> Imprimer</button>
+        <button type="button" class="btn btn-secondary btn-sm" (click)="reorder()" [disabled]="reordering()">
+          <mat-icon aria-hidden="true">replay</mat-icon> {{ reordering() ? 'Ajout…' : 'Recommander' }}
+        </button>
+        @if (canCancel() && !cancelPanelOpen()) {
+          <button type="button" class="btn btn-ghost btn-sm od-danger" (click)="cancelPanelOpen.set(true)">
+            <mat-icon aria-hidden="true">cancel</mat-icon> Annuler
+          </button>
+        }
+      </div>
+    </header>
 
-      <!-- RIGHT COLUMN -->
-      <div class="od-right">
-
-        <!-- ANNULATION -->
-        <div class="od-card od-cancel" *ngIf="cancelPanelOpen() && canCancel()">
-          <div class="od-card-hdr">
-            <div class="od-card-ic od-ic-red"><mat-icon>cancel</mat-icon></div>
-            <h2 class="od-card-title">Annuler la commande</h2>
-          </div>
-          <mat-form-field appearance="outline" class="od-fw">
-            <mat-label>Motif (facultatif)</mat-label>
-            <textarea matInput [formControl]="cancelReason" rows="2" maxlength="500"></textarea>
-          </mat-form-field>
-          <div class="od-cancel-actions">
-            <button type="button" mat-stroked-button (click)="cancelPanelOpen.set(false)">Fermer</button>
-            <button type="button" mat-flat-button color="warn" (click)="cancelOrder()" [disabled]="cancelling()">
-              {{ cancelling() ? 'Annulation...' : 'Annuler la commande' }}
-            </button>
-          </div>
-        </div>
-
-        <div class="od-card">
-          <div class="od-card-hdr">
-            <div class="od-card-ic od-ic-grn"><mat-icon>location_on</mat-icon></div>
-            <h2 class="od-card-title">Adresse de livraison</h2>
-          </div>
-          <div class="od-addr">
-            <div class="od-addr-name">{{ order.shippingAddress.fullName }}</div>
-            <div class="od-addr-line">{{ order.shippingAddress.street }}</div>
-            <div class="od-addr-line">{{ order.shippingAddress.city }}, {{ order.shippingAddress.region }}</div>
-            <div class="od-addr-line" *ngIf="order.shippingAddress.country">{{ order.shippingAddress.country }}</div>
-            <div class="od-addr-phone" *ngIf="order.shippingAddress.phone"><mat-icon>phone</mat-icon> {{ order.shippingAddress.phone }}</div>
-            <div class="od-addr-line" *ngIf="order.notes"><em>{{ order.notes }}</em></div>
-          </div>
-        </div>
-
-        <div class="od-card">
-          <div class="od-card-hdr">
-            <div class="od-card-ic od-ic-pur"><mat-icon>credit_card</mat-icon></div>
-            <h2 class="od-card-title">Paiement</h2>
-          </div>
-          <div class="od-pay-rows">
-            <div class="od-pay-row"><span class="od-pay-lbl">Mode</span><span class="od-pay-val">{{ paymentMethodLabels[order.paymentMethod] }}</span></div>
-            <div class="od-pay-row"><span class="od-pay-lbl">Statut</span><span class="od-pay-pill" [ngClass]="'pay-' + order.paymentStatus">{{ paymentStatusLabels[order.paymentStatus] }}</span></div>
-          </div>
-
-          <ng-container *ngIf="canPay()">
-            <button type="button" mat-flat-button color="primary" class="od-pay-now" *ngIf="!payPanelOpen()" (click)="payPanelOpen.set(true)">
-              <mat-icon>smartphone</mat-icon> Payer maintenant
-            </button>
-            <app-payment-flow
-              *ngIf="payPanelOpen()"
-              class="od-pay-flow"
-              [orderId]="order.id"
-              [method]="order.paymentMethod"
-              [methodInfo]="methodInfo()"
-              [amount]="order.total"
-              [initialPhone]="order.shippingAddress.phone"
-              (succeeded)="onPaid()">
-            </app-payment-flow>
-          </ng-container>
-
-          <div class="od-totals">
-            <div class="od-tot-row"><span>Sous-total</span><span>{{ order.subtotal | number:'1.0-0' }} FCFA</span></div>
-            <div class="od-tot-row"><span>Livraison</span><span>{{ order.shippingCost | number:'1.0-0' }} FCFA</span></div>
-            <div class="od-tot-row od-tot-disc" *ngIf="order.discount"><span>Réduction</span><span>-{{ order.discount | number:'1.0-0' }} FCFA</span></div>
-            <div class="od-tot-row" *ngIf="order.tax"><span>Taxes</span><span>{{ order.tax | number:'1.0-0' }} FCFA</span></div>
-            <div class="od-tot-final"><span>Total</span><span>{{ order.total | number:'1.0-0' }} FCFA</span></div>
-          </div>
-
-          <div class="od-payments" *ngIf="payments().length">
-            <h3 class="od-sub-title">Historique des paiements</h3>
-            <ul>
-              <li *ngFor="let payment of payments()" class="od-payment">
-                <div>
-                  <div class="od-payment-ref">{{ payment.reference }}</div>
-                  <div class="od-payment-date">{{ payment.createdAt | date:'dd/MM/yyyy HH:mm' }} · {{ paymentMethodLabels[payment.method] }}</div>
-                  <div class="od-payment-err" *ngIf="payment.failureReason">{{ payment.failureReason }}</div>
-                </div>
-                <div class="od-payment-right">
-                  <div class="od-payment-amt">{{ payment.amount | number:'1.0-0' }} FCFA</div>
-                  <span class="od-pay-pill" [ngClass]="'pst-' + payment.status">{{ paymentStateLabels[payment.status] }}</span>
+    <div class="od-body">
+      <div class="od-col">
+        <!-- Suivi -->
+        <section class="card" aria-labelledby="od-track">
+          <h2 id="od-track" class="od-h2">Suivi de commande</h2>
+          <ol class="od-tl" role="list">
+            @for (step of trackingSteps(); track step.status) {
+              <li [class.is-past]="step.past" [class.is-now]="step.now" [attr.aria-current]="step.now ? 'step' : null">
+                <span class="od-node" aria-hidden="true">
+                  <mat-icon>{{ step.past ? 'check' : (step.now ? 'radio_button_checked' : 'radio_button_unchecked') }}</mat-icon>
+                </span>
+                <div class="od-step">
+                  <p class="od-step-name">{{ step.label }}@if (step.past) {<span class="sr-only"> (terminé)</span>}@if (step.now) {<span class="sr-only"> (en cours)</span>}</p>
+                  @if (step.date) { <p class="od-step-date">{{ step.date | date:'dd/MM/yyyy HH:mm' }}</p> }
+                  <p class="od-step-desc">{{ step.note || step.description }}</p>
                 </div>
               </li>
-            </ul>
-          </div>
-        </div>
+            }
+            @if (isTerminated()) {
+              <li class="is-stop">
+                <span class="od-node" aria-hidden="true"><mat-icon>close</mat-icon></span>
+                <div class="od-step">
+                  <p class="od-step-name">{{ statusLabels[order.status] }}</p>
+                  @if (order.cancelledAt || terminationDate()) { <p class="od-step-date">{{ (order.cancelledAt || terminationDate()) | date:'dd/MM/yyyy HH:mm' }}</p> }
+                  <p class="od-step-desc">{{ order.cancelReason || 'Cette commande a été ' + statusLabels[order.status].toLowerCase() }}</p>
+                </div>
+              </li>
+            }
+          </ol>
+          @if (order.status === 'shipped') {
+            <p class="od-note"><mat-icon aria-hidden="true">local_shipping</mat-icon> Votre colis est en chemin !</p>
+          }
+          @if (order.status === 'delivered') {
+            <p class="od-note"><mat-icon aria-hidden="true">check_circle</mat-icon> Commande livrée. Merci pour votre confiance !</p>
+          }
+          @if (order.estimatedDeliveryDate && !isTerminated() && order.status !== 'delivered') {
+            <p class="od-note"><mat-icon aria-hidden="true">event</mat-icon> Livraison estimée le {{ order.estimatedDeliveryDate | date:'d MMMM yyyy' }}</p>
+          }
+        </section>
 
+        <!-- Articles -->
+        <section class="card" aria-labelledby="od-items">
+          <h2 id="od-items" class="od-h2">Articles ({{ order.items.length }})</h2>
+          <ul class="od-items" role="list">
+            @for (item of order.items; track $index) {
+              <li>
+                <a class="od-thumb" [routerLink]="['/products', item.productId]" tabindex="-1" aria-hidden="true">
+                  @if (item.image) { <img [src]="item.image" alt="" loading="lazy" width="64" height="64"> }
+                  @else { <mat-icon>image_not_supported</mat-icon> }
+                </a>
+                <div class="od-item-body">
+                  <a class="od-item-name" [routerLink]="['/products', item.productId]">{{ item.name }}</a>
+                  <p class="od-item-meta">{{ item.quantity }} {{ item.unit }} × {{ item.price | number:'1.0-0' }} FCFA</p>
+                </div>
+                <span class="od-item-total">{{ item.total | number:'1.0-0' }} FCFA</span>
+              </li>
+            }
+          </ul>
+        </section>
+      </div>
+
+      <div class="od-col">
+        @if (cancelPanelOpen() && canCancel()) {
+          <section class="card od-cancel no-print animate-in" aria-labelledby="od-cancel">
+            <h2 id="od-cancel" class="od-h2">Annuler la commande</h2>
+            <mat-form-field appearance="outline" class="od-fw">
+              <mat-label>Motif (facultatif)</mat-label>
+              <textarea matInput [formControl]="cancelReason" rows="2" maxlength="500"></textarea>
+            </mat-form-field>
+            <div class="od-row-actions">
+              <button type="button" class="btn btn-outline" (click)="cancelPanelOpen.set(false)">Fermer</button>
+              <button type="button" class="btn btn-danger" (click)="cancelOrder()" [disabled]="cancelling()">
+                {{ cancelling() ? 'Annulation…' : 'Annuler la commande' }}
+              </button>
+            </div>
+          </section>
+        }
+
+        <!-- Paiement -->
+        <section class="card" aria-labelledby="od-pay">
+          <h2 id="od-pay" class="od-h2">Paiement</h2>
+          <dl class="od-dl">
+            <div><dt>Mode</dt><dd>{{ paymentMethodLabels[order.paymentMethod] }}</dd></div>
+            <div><dt>Statut</dt><dd><span class="badge" [attr.data-tone]="order.paymentStatus">{{ paymentStatusLabels[order.paymentStatus] }}</span></dd></div>
+            <div><dt>Sous-total</dt><dd>{{ order.subtotal | number:'1.0-0' }} FCFA</dd></div>
+            <div><dt>Livraison</dt><dd>{{ order.shippingCost === 0 ? 'Offerte' : (order.shippingCost | number:'1.0-0') + ' FCFA' }}</dd></div>
+            @if (order.discount) { <div><dt>Réduction</dt><dd class="od-ok">-{{ order.discount | number:'1.0-0' }} FCFA</dd></div> }
+            @if (order.tax) { <div><dt>Taxes</dt><dd>{{ order.tax | number:'1.0-0' }} FCFA</dd></div> }
+            <div class="od-total"><dt>Total</dt><dd class="price">{{ order.total | number:'1.0-0' }}<span class="currency">FCFA</span></dd></div>
+          </dl>
+
+          @if (canPay()) {
+            <div class="no-print od-pay">
+              @if (!payPanelOpen()) {
+                <button type="button" class="btn btn-primary btn-lg btn-block" (click)="payPanelOpen.set(true)">
+                  <mat-icon aria-hidden="true">smartphone</mat-icon> Payer maintenant
+                </button>
+              } @else {
+                <app-payment-flow
+                  [orderId]="order.id"
+                  [method]="order.paymentMethod"
+                  [methodInfo]="methodInfo()"
+                  [amount]="order.total"
+                  [initialPhone]="order.shippingAddress.phone"
+                  (succeeded)="onPaid()">
+                </app-payment-flow>
+              }
+            </div>
+          }
+
+          @if (payments().length) {
+            <h3 class="od-h3">Historique des paiements</h3>
+            <ul class="od-payments" role="list">
+              @for (payment of payments(); track payment.id) {
+                <li>
+                  <div>
+                    <p class="od-ref">{{ payment.reference }}</p>
+                    <p class="od-muted">{{ payment.createdAt | date:'dd/MM/yyyy HH:mm' }} · {{ paymentMethodLabels[payment.method] }}</p>
+                    @if (payment.failureReason) { <p class="od-err">{{ payment.failureReason }}</p> }
+                  </div>
+                  <div class="od-pay-right">
+                    <strong>{{ payment.amount | number:'1.0-0' }} FCFA</strong>
+                    <span class="badge" [attr.data-tone]="payment.status">{{ paymentStateLabels[payment.status] }}</span>
+                  </div>
+                </li>
+              }
+            </ul>
+          }
+        </section>
+
+        <!-- Adresse -->
+        <section class="card" aria-labelledby="od-addr">
+          <h2 id="od-addr" class="od-h2">Livraison</h2>
+          <address class="od-addr">
+            <strong>{{ order.shippingAddress.fullName }}</strong>
+            <span>{{ order.shippingAddress.street }}</span>
+            <span>{{ order.shippingAddress.city }}, {{ order.shippingAddress.region }}</span>
+            @if (order.shippingAddress.country) { <span>{{ order.shippingAddress.country }}</span> }
+            @if (order.shippingAddress.phone) {
+              <a [href]="'tel:' + order.shippingAddress.phone"><mat-icon aria-hidden="true">phone</mat-icon> {{ order.shippingAddress.phone }}</a>
+            }
+          </address>
+          @if (order.notes) { <p class="od-muted od-notes">« {{ order.notes }} »</p> }
+        </section>
       </div>
     </div>
-  </div>
+  }
 </div>
   `,
   styles: [`
-:host { display: block; background: #f8fafc; min-height: 100vh; }
+.od-back { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--tap-target); margin-bottom: var(--space-2); font-size: var(--text-sm); font-weight: 500; color: var(--text-secondary); }
+.od-back mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.od-head h1 { overflow-wrap: anywhere; }
+.od-head .eyebrow { margin: 0; }
+.od-head .page-subtitle { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.od-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.od-danger { color: var(--danger); }
+.od-sk-title { display: block; width: 50%; height: 32px; margin-bottom: var(--space-5); }
+.od-sk { display: block; height: 16px; margin-bottom: var(--space-3); }
+.od-sk.short { width: 40%; }
 
-.od-hero { background: linear-gradient(135deg, #065f46, #047857); color: white; padding: 20px 0; }
-.od-hero-inner { max-width: 1200px; margin: 0 auto; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.od-hero-left { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.od-back-btn { background: rgba(255,255,255,.15); border: none; color: white; width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: background .2s; flex-shrink: 0; }
-.od-back-btn:hover { background: rgba(255,255,255,.25); }
-.od-hero-num { font-size: 1.2rem; font-weight: 800; font-family: monospace; }
-.od-hero-date { font-size: 0.78rem; opacity: 0.8; margin-top: 2px; }
-.od-status-pill { padding: 4px 14px; border-radius: 20px; font-size: 0.72rem; font-weight: 700; background: rgba(255,255,255,.2); }
-.od-hero-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.od-act-btn { display: flex; align-items: center; gap: 6px; padding: 8px 14px; background: rgba(255,255,255,.15); border: 1px solid rgba(255,255,255,.3); color: white; border-radius: 8px; font-size: 0.8rem; font-weight: 500; cursor: pointer; transition: all .2s; }
-.od-act-btn:hover { background: rgba(255,255,255,.25); }
-.od-act-btn--grn { background: rgba(167,243,208,.2); border-color: #a7f3d0; }
-.od-act-btn--red { background: rgba(254,202,202,.2); border-color: #fca5a5; }
-.od-act-btn mat-icon { font-size: 16px; width: 16px; height: 16px; }
+.od-body, .od-col { display: grid; gap: var(--space-5); align-content: start; }
+.od-h2 { font-size: var(--text-lg); margin-bottom: var(--space-4); }
+.od-h3 { font-size: var(--text-base); margin: var(--space-5) 0 var(--space-2); }
+p { margin: 0; }
 
-.od-body { max-width: 1200px; margin: 28px auto; padding: 0 24px; display: grid; grid-template-columns: 1fr 340px; gap: 24px; align-items: start; }
-@media (max-width: 900px) { .od-body { grid-template-columns: 1fr; } }
+/* Frise : verticale (mobile) */
+.od-tl { --node: 32px; list-style: none; margin: 0; padding: 0; display: grid; }
+.od-tl li { position: relative; display: grid; grid-template-columns: var(--node) 1fr; gap: var(--space-3); padding-bottom: var(--space-5); }
+.od-tl li:last-child { padding-bottom: 0; }
+.od-tl li:not(:last-child)::after { content: ''; position: absolute; left: calc(var(--node) / 2 - 1px); top: var(--node); bottom: 0; width: 2px; background: var(--border); }
+.od-tl li.is-past:not(:last-child)::after { background: var(--primary); }
+.od-node { display: grid; place-items: center; width: var(--node); height: var(--node); border-radius: 50%; background: var(--surface-muted); color: var(--text-muted); position: relative; z-index: 1; }
+.od-node mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.is-past .od-node { background: var(--primary-soft); color: var(--primary-strong); }
+.is-now .od-node { background: var(--primary); color: var(--on-primary); box-shadow: var(--focus-ring); }
+.is-stop .od-node { background: var(--danger-soft); color: var(--danger); }
+.od-step-name { font-weight: 600; color: var(--text-secondary); }
+.is-past .od-step-name, .is-now .od-step-name, .is-stop .od-step-name { color: var(--text); }
+.od-step-date { font-size: var(--text-xs); color: var(--text-muted); }
+.od-step-desc { font-size: var(--text-sm); color: var(--text-secondary); }
+.od-note { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-4); padding: var(--space-3); border-radius: var(--radius-md); background: var(--primary-tint); color: var(--primary-strong); font-size: var(--text-sm); font-weight: 600; }
+.od-note mat-icon { font-size: 20px; width: 20px; height: 20px; flex-shrink: 0; }
 
-.od-left { display: flex; flex-direction: column; gap: 20px; }
-.od-right { display: flex; flex-direction: column; gap: 16px; }
+.od-items { list-style: none; margin: 0; padding: 0; }
+.od-items li { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; padding: var(--space-3) 0; }
+.od-items li + li { border-top: 1px solid var(--border); }
+.od-thumb { display: grid; place-items: center; width: 56px; height: 56px; border-radius: var(--radius-md); overflow: hidden; background: var(--surface-muted); color: var(--text-muted); }
+.od-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.od-item-name { font-weight: 600; color: var(--text); }
+.od-item-name:hover { color: var(--primary); }
+.od-item-meta, .od-muted { font-size: var(--text-sm); color: var(--text-muted); }
+.od-item-total { font-weight: 700; white-space: nowrap; }
 
-.od-card { background: white; border-radius: 14px; padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,.08), 0 4px 12px rgba(0,0,0,.06); }
-.od-card-hdr { display: flex; align-items: center; gap: 14px; margin-bottom: 24px; }
-.od-card-ic { width: 44px; height: 44px; border-radius: 11px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.od-card-ic mat-icon { font-size: 22px; width: 22px; height: 22px; }
-.od-ic-grn { background: #dcfce7; color: #059669; }
-.od-ic-blue { background: #dbeafe; color: #2563eb; }
-.od-ic-pur { background: #ede9fe; color: #7c3aed; }
-.od-card-title { font-size: 1.1rem; font-weight: 700; color: #111827; margin: 0; }
+.od-dl { margin: 0; display: grid; gap: var(--space-2); }
+.od-dl div { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); font-size: var(--text-sm); }
+.od-dl dt { color: var(--text-secondary); }
+.od-dl dd { margin: 0; font-weight: 600; text-align: right; }
+.od-ok { color: var(--success); }
+.od-total { margin-top: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.od-total dt { color: var(--text); font-weight: 700; font-size: var(--text-base); }
+.od-total dd { font-size: var(--text-2xl); }
+.badge[data-tone='paid'], .badge[data-tone='succeeded'] { background: var(--success-soft); color: var(--success); }
+.badge[data-tone='pending'], .badge[data-tone='awaiting_confirmation'] { background: var(--warning-soft); color: var(--warning); }
+.badge[data-tone='failed'] { background: var(--danger-soft); color: var(--danger); }
+.od-pay { margin-top: var(--space-4); }
+.od-payments { list-style: none; margin: 0; padding: 0; }
+.od-payments li { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; font-size: var(--text-sm); }
+.od-payments li + li { border-top: 1px solid var(--border); }
+.od-ref { font-weight: 600; overflow-wrap: anywhere; }
+.od-err { color: var(--danger); font-size: var(--text-sm); }
+.od-pay-right { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); flex-shrink: 0; }
 
-.od-timeline { position: relative; padding-left: 52px; }
-.od-timeline::before { content: ''; position: absolute; left: 17px; top: 8px; bottom: 8px; width: 2px; background: #e5e7eb; border-radius: 2px; }
-.od-step { position: relative; margin-bottom: 28px; }
-.od-step--last { margin-bottom: 0; }
-.od-step-node { position: absolute; left: -52px; top: 0; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #f1f5f9; border: 2px solid #e5e7eb; z-index: 1; }
-.od-step-node mat-icon { font-size: 18px; width: 18px; height: 18px; color: #9ca3af; }
-.od-step--past .od-sn-grn { background: #dcfce7; border-color: #059669; }
-.od-step--past .od-sn-grn mat-icon { color: #059669; }
-.od-step--past .od-sn-blue { background: #dbeafe; border-color: #2563eb; }
-.od-step--past .od-sn-blue mat-icon { color: #2563eb; }
-.od-step--past .od-sn-pur { background: #ede9fe; border-color: #7c3aed; }
-.od-step--past .od-sn-pur mat-icon { color: #7c3aed; }
-.od-step--now .od-sn-grn { background: #059669; border-color: #059669; box-shadow: 0 0 0 4px rgba(5,150,105,.2); }
-.od-step--now .od-sn-grn mat-icon { color: white; }
-.od-step--now .od-sn-blue { background: #2563eb; border-color: #2563eb; box-shadow: 0 0 0 4px rgba(37,99,235,.2); }
-.od-step--now .od-sn-blue mat-icon { color: white; }
-.od-step--now .od-sn-pur { background: #7c3aed; border-color: #7c3aed; box-shadow: 0 0 0 4px rgba(124,58,237,.2); }
-.od-step--now .od-sn-pur mat-icon { color: white; }
-.od-sn-red { background: #fee2e2 !important; border-color: #ef4444 !important; }
-.od-sn-red mat-icon { color: #ef4444 !important; }
-.od-step-name { font-weight: 700; font-size: 0.9rem; color: #111827; }
-.od-step-date { font-size: 0.78rem; color: #6b7280; margin-top: 2px; }
-.od-step-desc { font-size: 0.82rem; color: #6b7280; margin-top: 4px; }
-.od-step-alert { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 10px 14px; border-radius: 8px; font-size: 0.82rem; font-weight: 600; }
-.od-step-alert mat-icon { font-size: 18px; width: 18px; height: 18px; }
-.od-alert-grn { background: #f0fdf4; color: #059669; }
-.od-alert-pur { background: #f5f3ff; color: #7c3aed; }
-
-.od-items { display: flex; flex-direction: column; }
-.od-item { display: flex; gap: 16px; align-items: center; padding: 16px 0; border-bottom: 1px solid #f1f5f9; }
-.od-item:last-child { border-bottom: none; }
-.od-item-pic { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; border: 1px solid #f1f5f9; flex-shrink: 0; }
-.od-item-no-img { width: 72px; height: 72px; background: #f1f5f9; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: #9ca3af; flex-shrink: 0; }
-.od-item-info { flex: 1; min-width: 0; }
-.od-item-name { font-weight: 700; font-size: 0.9rem; color: #111827; margin-bottom: 8px; }
-.od-item-meta { display: flex; flex-wrap: wrap; gap: 8px; }
-.od-meta-chip { display: flex; align-items: center; gap: 4px; font-size: 0.75rem; color: #6b7280; background: #f8fafc; padding: 3px 10px; border-radius: 20px; border: 1px solid #e5e7eb; }
-.od-meta-chip mat-icon { font-size: 14px; width: 14px; height: 14px; }
-.od-item-right { text-align: right; flex-shrink: 0; }
-.od-item-total { font-weight: 800; font-size: 1rem; color: #059669; }
-.od-item-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 8px; font-size: 0.78rem; color: #059669; text-decoration: none; padding: 4px 10px; border: 1px solid #a7f3d0; border-radius: 6px; transition: all .2s; }
-.od-item-link:hover { background: #f0fdf4; }
-.od-item-link mat-icon { font-size: 14px; width: 14px; height: 14px; }
-
-.od-addr { background: #f8fafc; border-radius: 10px; padding: 16px; }
-.od-addr-name { font-weight: 700; color: #111827; margin-bottom: 6px; }
-.od-addr-line { font-size: 0.875rem; color: #6b7280; line-height: 1.7; }
-.od-addr-phone { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 0.875rem; color: #374151; font-weight: 500; }
-.od-addr-phone mat-icon { font-size: 16px; width: 16px; height: 16px; color: #059669; }
-
-.od-pay-rows { background: #f8fafc; border-radius: 10px; padding: 14px; margin-bottom: 16px; }
-.od-pay-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; }
-.od-pay-lbl { font-size: 0.8rem; color: #6b7280; }
-.od-pay-val { font-weight: 600; color: #111827; font-size: 0.875rem; }
-.od-pay-pill { font-size: 0.72rem; font-weight: 700; padding: 3px 10px; border-radius: 20px; }
-.od-totals { display: flex; flex-direction: column; }
-.od-tot-row { display: flex; justify-content: space-between; font-size: 0.875rem; color: #6b7280; padding: 8px 0; border-bottom: 1px solid #f1f5f9; }
-.od-tot-disc span:last-child { color: #059669; }
-.od-tot-final { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; margin-top: 8px; background: linear-gradient(135deg, #f0fdf4, #ecfdf5); border: 1px solid #bbf7d0; border-radius: 10px; font-weight: 700; color: #065f46; }
-.od-tot-final span:last-child { font-size: 1.2rem; font-weight: 800; }
-
-@media (max-width: 600px) {
-  .od-hero-inner { flex-direction: column; align-items: flex-start; }
-  .od-body { padding: 0 16px; margin: 16px auto; }
-  .od-card { padding: 18px 14px; }
-}
-.od-hero-num { margin: 0; }
-.od-act-btn[disabled] { opacity: 0.6; cursor: not-allowed; }
-.od-timeline { list-style: none; margin: 0; }
-.od-ic-red { background: var(--danger-soft); color: var(--danger); }
-.od-eta { display: flex; align-items: center; gap: 8px; margin: 20px 0 0; padding: 10px 14px; border-radius: 8px; background: var(--primary-tint); color: var(--primary); font-size: 0.85rem; font-weight: 600; }
-.od-eta mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.od-addr { display: flex; flex-direction: column; gap: 2px; font-style: normal; font-size: var(--text-sm); color: var(--text-secondary); }
+.od-addr strong { color: var(--text); font-size: var(--text-base); }
+.od-addr a { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--tap-target); font-weight: 600; }
+.od-addr a mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.od-notes { margin-top: var(--space-2); font-style: italic; }
 .od-fw { width: 100%; }
-.od-cancel-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-.od-pay-now { width: 100%; margin-bottom: 16px; }
-.od-pay-flow { display: block; margin-bottom: 16px; }
-.od-sub-title { font-size: 0.9rem; font-weight: 700; color: var(--text); margin: 20px 0 8px; }
-.od-payments ul { list-style: none; margin: 0; padding: 0; }
-.od-payment { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 0.8rem; }
-.od-payment:last-child { border-bottom: none; }
-.od-payment-ref { font-family: monospace; font-weight: 700; color: var(--text); }
-.od-payment-date { color: var(--text-muted); margin-top: 2px; }
-.od-payment-err { color: var(--danger); margin-top: 2px; }
-.od-payment-right { text-align: right; flex-shrink: 0; }
-.od-payment-amt { font-weight: 700; color: var(--text); margin-bottom: 4px; }
-.st-pending { background: var(--status-pending-bg); color: var(--status-pending); }
-.st-confirmed { background: var(--status-confirmed-bg); color: var(--status-confirmed); }
-.st-processing { background: var(--status-processing-bg); color: var(--status-processing); }
-.st-shipped { background: var(--status-shipped-bg); color: var(--status-shipped); }
-.st-delivered { background: var(--status-delivered-bg); color: var(--status-delivered); }
-.st-cancelled { background: var(--status-cancelled-bg); color: var(--status-cancelled); }
-.st-refunded { background: var(--status-refunded-bg); color: var(--status-refunded); }
-.pay-paid, .pst-succeeded { background: var(--success-soft); color: var(--success); }
-.pay-pending, .pst-pending, .pst-awaiting_confirmation { background: var(--warning-soft); color: var(--warning); }
-.pay-failed, .pst-failed { background: var(--danger-soft); color: var(--danger); }
-.pay-refunded, .pst-refunded, .pst-cancelled { background: var(--status-refunded-bg); color: var(--status-refunded); }
+.od-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 
+/* Frise horizontale (desktop) */
+@media (min-width: 768px) {
+  .od-tl { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .od-tl li { grid-template-columns: 1fr; justify-items: center; align-content: start; text-align: center; gap: var(--space-2); padding: 0 var(--space-1); }
+  .od-tl li:not(:last-child)::after { left: calc(50% + var(--node) / 2 + 4px); right: calc(-50% + var(--node) / 2 + 4px); top: calc(var(--node) / 2 - 1px); bottom: auto; width: auto; height: 2px; }
+}
+@media (min-width: 1024px) {
+  .od-body { grid-template-columns: minmax(0, 1fr) 360px; gap: var(--space-6); }
+}
 @media print {
-  .od-back-btn, .od-hero-actions, .od-item-link, .od-pay-now, .od-pay-flow, .od-cancel { display: none !important; }
-  .od-hero { background: none; color: var(--text); }
   .od-body { grid-template-columns: 1fr; }
-  .od-card { box-shadow: none; border: 1px solid var(--border); break-inside: avoid; }
+  .card { box-shadow: none; break-inside: avoid; }
 }
   `]
 })

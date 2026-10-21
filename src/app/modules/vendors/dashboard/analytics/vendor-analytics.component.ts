@@ -3,12 +3,10 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { MatIconModule } from '@angular/material/icon';
-import { MatButtonModule } from '@angular/material/button';
 
 import { StatisticsService } from '@core/services/statistics.service';
 import { VendorStats } from '@shared/models/stats.model';
 import { ORDER_STATUS_LABELS, OrderStatus } from '@shared/models/order.model';
-import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
 
@@ -33,210 +31,164 @@ interface ShareRow {
   selector: 'app-vendor-analytics',
   standalone: true,
   imports: [
-    CommonModule, RouterLink, MatIconModule, MatButtonModule,
-    LoadingSpinnerComponent, ErrorStateComponent, EmptyStateComponent
+    CommonModule, RouterLink, MatIconModule,
+ErrorStateComponent, EmptyStateComponent
   ],
   template: `
+    <header class="page-header animate-in">
+      <div>
+        <h1>Statistiques</h1>
+        <p class="page-subtitle">Ventes des 6 derniers mois (commandes confirmées, hors annulations).</p>
+      </div>
+      <div class="bo-page-actions">
+        <a class="btn btn-primary" routerLink="/vendor-dashboard/products/new">
+          <mat-icon aria-hidden="true">add</mat-icon> Nouveau produit
+        </a>
+      </div>
+    </header>
+
     @if (isLoading()) {
-      <app-loading-spinner message="Chargement des statistiques…"></app-loading-spinner>
+      <div class="bo-grid" aria-busy="true" aria-label="Chargement des statistiques">
+        @for (i of [1, 2, 3, 4]; track i) { <div class="skeleton va-skel"></div> }
+      </div>
     } @else if (hasError()) {
       <app-error-state message="Impossible de charger les statistiques." (retry)="load()"></app-error-state>
     } @else if (stats(); as s) {
-
-      <div class="welcome">
-        <div class="welcome-left">
-          <h1 class="welcome-title">Statistiques</h1>
-          <p class="welcome-sub">Ventes des 6 derniers mois (commandes confirmées, hors annulations)</p>
-        </div>
-        <div class="welcome-right">
-          <a mat-flat-button color="primary" routerLink="/vendor-dashboard/products/new" class="add-btn">
-            <mat-icon>add</mat-icon> Nouveau produit
-          </a>
-        </div>
-      </div>
-
-      <!-- ── Charts row ───────────────────────────────────── -->
-      <div class="charts-row">
-
-        <!-- Monthly bar chart -->
-        <div class="chart-card">
-          <div class="card-head">
+      <div class="bo-grid stagger">
+        <!-- Revenus mensuels -->
+        <section class="bo-panel va-wide" aria-labelledby="va-monthly">
+          <div class="bo-panel-head">
             <div>
-              <h2 class="card-title">Revenus mensuels</h2>
-              <p class="card-sub">Total : {{ s.orders.revenue | number:'1.0-0' }} FCFA · {{ s.orders.unitsSold | number:'1.0-0' }} unité(s)</p>
+              <h2 id="va-monthly">Revenus mensuels</h2>
+              <p class="bo-panel-sub">Total : {{ s.orders.revenue | number:'1.0-0' }} FCFA · {{ s.orders.unitsSold | number:'1.0-0' }} unité(s)</p>
             </div>
-            <div class="chart-legend" aria-hidden="true">
-              <span class="legend-dot current"></span><span>Mois actuel</span>
-              <span class="legend-dot past"></span><span>Passé</span>
-            </div>
+            <p class="bo-legend" aria-hidden="true">
+              <span class="is-current"><i></i>Mois en cours</span>
+              <span><i></i>Mois passés</span>
+            </p>
           </div>
-
-          @if (hasSales()) {
-            <div class="bar-chart" role="img" [attr.aria-label]="chartLabel()">
-              @for (m of monthlyData(); track m.key) {
-                <div class="bar-col">
-                  <span class="bar-val" [class.bar-val-visible]="m.revenue > 0">
-                    {{ m.revenue > 0 ? (m.revenue | number:'1.0-0') : '' }}
-                  </span>
-                  <div class="bar-track">
-                    <div class="bar-fill" [class.current]="m.isCurrent" [style.height.%]="m.height || 2"></div>
-                  </div>
-                  <span class="bar-label" [class.bar-label-current]="m.isCurrent">{{ m.label }}</span>
-                  @if (m.lines > 0) { <span class="bar-orders">{{ m.lines }} vente(s)</span> }
-                </div>
-              }
-            </div>
-          } @else {
-            <app-empty-state icon="bar_chart" title="Aucune vente sur la période" [compact]="true"></app-empty-state>
-          }
-        </div>
-
-        <!-- Top products -->
-        <div class="top-card">
-          <div class="card-head">
-            <div>
-              <h2 class="card-title">Meilleures ventes</h2>
-              <p class="card-sub">Par quantité vendue</p>
-            </div>
-            <a routerLink="/vendor-dashboard/products" mat-button color="primary" class="see-all">Tout voir</a>
-          </div>
-
-          @if (topProducts().length > 0) {
-            <ol class="top-list">
-              @for (p of topProducts(); track p.productId; let i = $index) {
-                <li class="top-item">
-                  <span class="top-rank" [class.gold]="i===0" [class.silver]="i===1" [class.bronze]="i===2">#{{ i + 1 }}</span>
-                  <div class="top-info">
-                    <span class="top-name">{{ p.name }}</span>
-                    <div class="top-bar-wrap">
-                      <div class="top-bar"><div class="top-bar-fill" [style.width.%]="p.pct"></div></div>
-                      <span class="top-sold">{{ p.quantity | number:'1.0-0' }} vendu(s)</span>
+          <div class="bo-panel-body">
+            @if (hasSales()) {
+              <figure class="bo-chart">
+                <div class="bo-bars" aria-hidden="true">
+                  @for (m of monthlyData(); track m.key) {
+                    <div class="bo-bar">
+                      <span class="bo-bar-value">{{ m.revenue > 0 ? (m.revenue | number:'1.0-0') : '' }}</span>
+                      <span class="bo-bar-track"><span class="bo-bar-fill" [class.is-current]="m.isCurrent" [style.height.%]="m.height || 2"></span></span>
+                      <span class="bo-bar-label" [class.is-current]="m.isCurrent">{{ m.label }}</span>
                     </div>
-                    <span class="top-rev">{{ p.revenue | number:'1.0-0' }} FCFA</span>
-                  </div>
-                </li>
-              }
-            </ol>
-          } @else {
-            <app-empty-state icon="inventory_2" title="Aucune vente enregistrée" [compact]="true"></app-empty-state>
-          }
-        </div>
-      </div>
+                  }
+                </div>
+                <figcaption class="sr-only">{{ chartLabel() }}</figcaption>
+                <table class="sr-only">
+                  <caption>Revenus et ventes par mois</caption>
+                  <thead><tr><th scope="col">Mois</th><th scope="col">Revenus (FCFA)</th><th scope="col">Ventes</th></tr></thead>
+                  <tbody>
+                    @for (m of monthlyData(); track m.key) {
+                      <tr><th scope="row">{{ m.label }}</th><td>{{ m.revenue | number:'1.0-0' }}</td><td>{{ m.lines }}</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </figure>
+            } @else {
+              <app-empty-state icon="bar_chart" title="Aucune vente sur la période" [compact]="true"
+                iconColor="var(--primary)" iconBackground="var(--primary-tint)"></app-empty-state>
+            }
+          </div>
+        </section>
 
-      <!-- ── Repartitions ─────────────────────────────────── -->
-      <div class="charts-row two">
-        <div class="chart-card">
-          <div class="card-head">
+        <!-- Meilleures ventes -->
+        <section class="bo-panel" aria-labelledby="va-top">
+          <div class="bo-panel-head">
             <div>
-              <h2 class="card-title">Commandes par statut</h2>
-              <p class="card-sub">{{ s.orders.count | number:'1.0-0' }} commande(s) au total</p>
+              <h2 id="va-top">Meilleures ventes</h2>
+              <p class="bo-panel-sub">Par quantité vendue</p>
+            </div>
+            <a class="btn btn-ghost btn-sm" routerLink="/vendor-dashboard/products">Tout voir</a>
+          </div>
+          <div class="bo-panel-body">
+            @if (topProducts().length > 0) {
+              <ol class="bo-rank">
+                @for (p of topProducts(); track p.productId) {
+                  <li class="bo-rank-item">
+                    <div class="bo-hbar">
+                      <span class="bo-hbar-label bo-cell-title">{{ p.name }}</span>
+                      <span class="bo-cell-sub">{{ p.quantity | number:'1.0-0' }} vendu(s)</span>
+                      <span class="bo-hbar-track" aria-hidden="true"><span class="bo-hbar-fill" [style.width.%]="p.pct"></span></span>
+                    </div>
+                    <span class="price">{{ p.revenue | number:'1.0-0' }}<span class="currency">FCFA</span></span>
+                  </li>
+                }
+              </ol>
+            } @else {
+              <app-empty-state icon="inventory_2" title="Aucune vente enregistrée" [compact]="true"
+                iconColor="var(--primary)" iconBackground="var(--primary-tint)"></app-empty-state>
+            }
+          </div>
+        </section>
+
+        <!-- Commandes par statut -->
+        <section class="bo-panel" aria-labelledby="va-status">
+          <div class="bo-panel-head">
+            <div>
+              <h2 id="va-status">Commandes par statut</h2>
+              <p class="bo-panel-sub">{{ s.orders.count | number:'1.0-0' }} commande(s) au total</p>
             </div>
           </div>
-          @if (ordersByStatus().length > 0) {
-            <ul class="share-list">
-              @for (r of ordersByStatus(); track r.key) {
-                <li class="share-row">
-                  <span class="share-label">
-                    <span class="share-dot" [style.background]="'var(--status-' + r.key + ')'"></span>{{ r.label }}
-                  </span>
-                  <div class="share-bar"><div class="share-fill" [style.width.%]="r.pct" [style.background]="'var(--status-' + r.key + ')'"></div></div>
-                  <span class="share-val">{{ r.value }}</span>
-                </li>
-              }
-            </ul>
-          } @else {
-            <app-empty-state icon="receipt_long" title="Aucune commande" [compact]="true"></app-empty-state>
-          }
-        </div>
+          <div class="bo-panel-body">
+            @if (ordersByStatus().length > 0) {
+              <ul class="bo-hbars">
+                @for (r of ordersByStatus(); track r.key) {
+                  <li class="bo-hbar">
+                    <span class="bo-hbar-label"><span class="status-pill" [attr.data-status]="r.key">{{ r.label }}</span></span>
+                    <span class="bo-hbar-value">{{ r.value }}</span>
+                    <span class="bo-hbar-track" aria-hidden="true">
+                      <span class="bo-hbar-fill" [style.width.%]="r.pct" [style.background]="'var(--status-' + r.key + ')'"></span>
+                    </span>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <app-empty-state icon="receipt_long" title="Aucune commande" [compact]="true"
+                iconColor="var(--primary)" iconBackground="var(--primary-tint)"></app-empty-state>
+            }
+          </div>
+        </section>
 
-        <div class="chart-card">
-          <div class="card-head">
+        <!-- Produits par catégorie -->
+        <section class="bo-panel" aria-labelledby="va-cat">
+          <div class="bo-panel-head">
             <div>
-              <h2 class="card-title">Produits par catégorie</h2>
-              <p class="card-sub">{{ s.products.total }} produit(s) · {{ s.products.lowStock }} stock faible · {{ s.products.outOfStock }} en rupture</p>
+              <h2 id="va-cat">Produits par catégorie</h2>
+              <p class="bo-panel-sub">{{ s.products.total }} produit(s) · {{ s.products.lowStock }} stock faible · {{ s.products.outOfStock }} en rupture</p>
             </div>
           </div>
-          @if (productsByCategory().length > 0) {
-            <ul class="share-list">
-              @for (r of productsByCategory(); track r.key) {
-                <li class="share-row">
-                  <span class="share-label">{{ r.label }}</span>
-                  <div class="share-bar"><div class="share-fill cat" [style.width.%]="r.pct"></div></div>
-                  <span class="share-val">{{ r.value }}</span>
-                </li>
-              }
-            </ul>
-          } @else {
-            <app-empty-state icon="category" title="Aucun produit" actionLabel="Ajouter un produit"
-              actionRoute="/vendor-dashboard/products/new" [compact]="true"></app-empty-state>
-          }
-        </div>
+          <div class="bo-panel-body">
+            @if (productsByCategory().length > 0) {
+              <ul class="bo-hbars">
+                @for (r of productsByCategory(); track r.key) {
+                  <li class="bo-hbar">
+                    <span class="bo-hbar-label">{{ r.label }}</span>
+                    <span class="bo-hbar-value">{{ r.value }}</span>
+                    <span class="bo-hbar-track" aria-hidden="true"><span class="bo-hbar-fill" [style.width.%]="r.pct"></span></span>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <app-empty-state icon="category" title="Aucun produit" actionLabel="Ajouter un produit"
+                actionRoute="/vendor-dashboard/products/new" [compact]="true"
+                iconColor="var(--primary)" iconBackground="var(--primary-tint)"></app-empty-state>
+            }
+          </div>
+        </section>
       </div>
     }
   `,
   styles: [`
-    .welcome { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
-    .welcome-title { font-size: 1.6rem; font-weight: 800; color: #0f172a; margin: 0; }
-    .welcome-sub { font-size: 0.8rem; color: #94a3b8; margin: 4px 0 0; }
-    .welcome-right { display: flex; align-items: center; gap: 10px; }
-    .add-btn { border-radius: 10px !important; font-weight: 600 !important; }
-
-    .charts-row { display: grid; grid-template-columns: 1fr 320px; gap: 16px; margin-bottom: 20px; }
-    .charts-row.two { grid-template-columns: 1fr 1fr; }
-
-    .chart-card, .top-card {
-      background: white; border-radius: 14px; padding: 20px;
-      border: 1px solid #f1f5f9; box-shadow: 0 1px 3px rgba(0,0,0,0.04);
-    }
-    .card-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 20px; gap: 8px; }
-    .card-title { font-size: 0.95rem; font-weight: 700; color: #0f172a; margin: 0; }
-    .card-sub   { font-size: 0.72rem; color: #94a3b8; margin: 2px 0 0; }
-    .see-all { font-size: 0.8rem !important; }
-
-    .chart-legend { display: flex; align-items: center; gap: 12px; font-size: 0.72rem; color: #94a3b8; }
-    .legend-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 3px; }
-    .legend-dot.current { background: #22c55e; }
-    .legend-dot.past    { background: #bfdbfe; }
-
-    .bar-chart { display: flex; align-items: flex-end; gap: 8px; height: 180px; padding-top: 24px; }
-    .bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; }
-    .bar-val { font-size: 0.58rem; color: #94a3b8; height: 14px; text-align: center; white-space: nowrap; overflow: hidden; }
-    .bar-val-visible { color: #475569; font-weight: 600; }
-    .bar-track { flex: 1; width: 100%; max-width: 36px; background: #f1f5f9; border-radius: 6px 6px 4px 4px; display: flex; align-items: flex-end; overflow: hidden; }
-    .bar-fill { width: 100%; background: linear-gradient(to top, #93c5fd, #bfdbfe); border-radius: 4px 4px 0 0; transition: height 0.8s cubic-bezier(0.4, 0, 0.2, 1); min-height: 2px; }
-    .bar-fill.current { background: linear-gradient(to top, #16a34a, #4ade80); box-shadow: 0 0 12px rgba(34,197,94,0.25); }
-    .bar-label { font-size: 0.68rem; color: #94a3b8; font-weight: 500; text-transform: capitalize; }
-    .bar-label-current { color: #16a34a; font-weight: 700; }
-    .bar-orders { font-size: 0.58rem; color: #cbd5e1; }
-
-    .top-list { display: flex; flex-direction: column; gap: 14px; list-style: none; margin: 0; padding: 0; }
-    .top-item { display: flex; align-items: center; gap: 10px; }
-    .top-rank { width: 24px; font-size: 0.7rem; font-weight: 800; color: #cbd5e1; text-align: center; flex-shrink: 0; }
-    .top-rank.gold   { color: #f59e0b; }
-    .top-rank.silver { color: #94a3b8; }
-    .top-rank.bronze { color: #b45309; }
-    .top-info { flex: 1; min-width: 0; }
-    .top-name { font-size: 0.8rem; font-weight: 600; color: #334155; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 4px; }
-    .top-bar-wrap { display: flex; align-items: center; gap: 8px; }
-    .top-bar { flex: 1; height: 5px; background: #f1f5f9; border-radius: 3px; overflow: hidden; }
-    .top-bar-fill { height: 100%; background: linear-gradient(90deg, #22c55e, #86efac); border-radius: 3px; }
-    .top-sold { font-size: 0.65rem; color: #94a3b8; font-weight: 600; white-space: nowrap; flex-shrink: 0; }
-    .top-rev { font-size: 0.65rem; color: #64748b; }
-
-    .share-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
-    .share-row { display: grid; grid-template-columns: 140px 1fr 40px; align-items: center; gap: 10px; }
-    .share-label { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; font-weight: 600; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .share-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-    .share-bar { height: 8px; background: #f1f5f9; border-radius: 4px; overflow: hidden; }
-    .share-fill { height: 100%; border-radius: 4px; }
-    .share-fill.cat { background: var(--primary); }
-    .share-val { font-size: 0.78rem; font-weight: 700; color: #0f172a; text-align: right; }
-
-    @media (max-width: 1100px) { .charts-row, .charts-row.two { grid-template-columns: 1fr; } }
-    @media (max-width: 600px) {
-      .welcome { flex-direction: column; align-items: flex-start; }
-      .share-row { grid-template-columns: 100px 1fr 32px; }
-    }
+    .va-skel { height: 260px; border-radius: var(--radius-lg); }
+    .bo-rank-item .bo-hbar { gap: 4px var(--space-3); }
+    .bo-rank-item .bo-hbar-label { grid-column: 1 / -1; }
+    @media (min-width: 1280px) { .va-wide { grid-column: span 2; } }
   `]
 })
 export class VendorAnalyticsComponent implements OnInit {

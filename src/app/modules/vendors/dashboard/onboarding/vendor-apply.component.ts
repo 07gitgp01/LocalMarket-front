@@ -2,7 +2,6 @@ import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -24,80 +23,107 @@ import { VendorShopStore } from '../vendor-shop.store';
   standalone: true,
   imports: [
     CommonModule, ReactiveFormsModule,
-    MatButtonModule, MatIconModule, MatFormFieldModule, MatInputModule, MatSelectModule
+    MatIconModule, MatFormFieldModule, MatInputModule, MatSelectModule
   ],
   template: `
     <div class="ap-wrap">
-      <div class="ap-hero">
-        <div class="ap-hero-icon"><mat-icon>add_business</mat-icon></div>
+      <header class="page-header animate-in">
         <div>
-          <h2 class="ap-title">Créer ma boutique</h2>
-          <p class="ap-sub">Votre compte vendeur n'a pas encore de boutique. Renseignez les informations ci-dessous :
+          <p class="eyebrow">Bienvenue sur LocalMarket</p>
+          <h1>Créer ma boutique</h1>
+          <p class="page-subtitle">Votre compte vendeur n'a pas encore de boutique. Renseignez les informations ci-dessous :
             l'équipe LocalMarket validera votre demande avant la mise en ligne.</p>
         </div>
-      </div>
+      </header>
 
-      <form class="ap-card" [formGroup]="form" (ngSubmit)="submit()">
-        <div class="ap-section-title">Boutique</div>
-        <mat-form-field appearance="outline" class="ap-field">
-          <mat-label>Nom de la boutique</mat-label>
-          <input matInput formControlName="shopName" maxlength="150" required>
-          @if (form.controls.shopName.hasError('required')) { <mat-error>Le nom est obligatoire</mat-error> }
-          @if (form.controls.shopName.hasError('minlength')) { <mat-error>2 caractères minimum</mat-error> }
-        </mat-form-field>
-        <mat-form-field appearance="outline" class="ap-field">
-          <mat-label>Description</mat-label>
-          <textarea matInput formControlName="description" rows="3" maxlength="5000"
-            placeholder="Décrivez votre activité, vos produits…"></textarea>
-        </mat-form-field>
-        <mat-form-field appearance="outline" class="ap-field">
-          <mat-label>Catégorie principale</mat-label>
-          <mat-select formControlName="category">
-            @for (c of categories(); track c.id) { <mat-option [value]="c.name">{{ c.name }}</mat-option> }
-          </mat-select>
-        </mat-form-field>
+      <form class="bo-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+        <section class="bo-section" aria-labelledby="ap-shop">
+          <div class="bo-section-head">
+            <span class="bo-section-icon" aria-hidden="true"><mat-icon>add_business</mat-icon></span>
+            <div>
+              <h2 id="ap-shop">Boutique</h2>
+              <p class="bo-help">Le nom et la description seront visibles par vos clients une fois la boutique validée.</p>
+            </div>
+          </div>
+          <div class="bo-fields">
+            <mat-form-field appearance="outline" class="bo-span-all">
+              <mat-label>Nom de la boutique</mat-label>
+              <input matInput formControlName="shopName" maxlength="150" required>
+              @if (form.controls.shopName.hasError('required')) { <mat-error>Le nom est obligatoire</mat-error> }
+              @if (form.controls.shopName.hasError('minlength')) { <mat-error>2 caractères minimum</mat-error> }
+            </mat-form-field>
+            <mat-form-field appearance="outline" class="bo-span-all">
+              <mat-label>Description</mat-label>
+              <textarea matInput formControlName="description" rows="3" maxlength="5000"
+                placeholder="Décrivez votre activité, vos produits…"></textarea>
+            </mat-form-field>
+            <mat-form-field appearance="outline" class="bo-span-all">
+              <mat-label>Catégorie principale</mat-label>
+              <mat-select formControlName="category">
+                @for (c of categories(); track c.id) { <mat-option [value]="c.name">{{ c.name }}</mat-option> }
+              </mat-select>
+            </mat-form-field>
+          </div>
+        </section>
 
-        <div class="ap-section-title">Localisation</div>
-        <div class="ap-row2">
-          <mat-form-field appearance="outline" class="ap-field">
-            <mat-label>Région</mat-label>
-            <mat-select formControlName="regionId" required>
-              @for (r of regions(); track r.id) { <mat-option [value]="r.id">{{ r.name }}</mat-option> }
-            </mat-select>
-            @if (form.controls.regionId.hasError('required')) { <mat-error>Choisissez une région</mat-error> }
-          </mat-form-field>
-          <mat-form-field appearance="outline" class="ap-field">
-            <mat-label>Ville</mat-label>
-            <input matInput formControlName="city" required>
-            @if (form.controls.city.hasError('required')) { <mat-error>La ville est obligatoire</mat-error> }
-          </mat-form-field>
-        </div>
-        <mat-form-field appearance="outline" class="ap-field">
-          <mat-label>Adresse (rue, quartier)</mat-label>
-          <input matInput formControlName="street">
-        </mat-form-field>
+        <section class="bo-section" aria-labelledby="ap-loc">
+          <div class="bo-section-head">
+            <span class="bo-section-icon" data-tone="accent" aria-hidden="true"><mat-icon>location_on</mat-icon></span>
+            <div>
+              <h2 id="ap-loc">Localisation</h2>
+              <p class="bo-help">La région sert au calcul des frais de livraison.</p>
+            </div>
+          </div>
+          <div class="bo-fields">
+            <mat-form-field appearance="outline">
+              <mat-label>Région</mat-label>
+              <mat-select formControlName="regionId" required>
+                @for (r of regions(); track r.id) { <mat-option [value]="r.id">{{ r.name }}</mat-option> }
+              </mat-select>
+              @if (form.controls.regionId.hasError('required')) { <mat-error>Choisissez une région</mat-error> }
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Ville</mat-label>
+              <input matInput formControlName="city" required>
+              @if (form.controls.city.hasError('required')) { <mat-error>La ville est obligatoire</mat-error> }
+            </mat-form-field>
+            <mat-form-field appearance="outline" class="bo-span-all">
+              <mat-label>Adresse (rue, quartier)</mat-label>
+              <input matInput formControlName="street">
+            </mat-form-field>
+          </div>
+        </section>
 
-        <div class="ap-section-title">Contact</div>
-        <div class="ap-row2">
-          <mat-form-field appearance="outline" class="ap-field">
-            <mat-label>Téléphone</mat-label>
-            <input matInput formControlName="phone" type="tel" required placeholder="+226 XX XX XX XX">
-            @if (form.controls.phone.hasError('required')) { <mat-error>Le téléphone est obligatoire</mat-error> }
-          </mat-form-field>
-          <mat-form-field appearance="outline" class="ap-field">
-            <mat-label>E-mail</mat-label>
-            <input matInput formControlName="email" type="email" required>
-            @if (form.controls.email.hasError('email')) { <mat-error>E-mail invalide</mat-error> }
-          </mat-form-field>
-        </div>
-        <mat-form-field appearance="outline" class="ap-field">
-          <mat-label>WhatsApp (optionnel)</mat-label>
-          <input matInput formControlName="whatsapp" type="tel">
-        </mat-form-field>
+        <section class="bo-section" aria-labelledby="ap-contact">
+          <div class="bo-section-head">
+            <span class="bo-section-icon" data-tone="info" aria-hidden="true"><mat-icon>contacts</mat-icon></span>
+            <div>
+              <h2 id="ap-contact">Contact</h2>
+              <p class="bo-help">Utilisé par l'équipe LocalMarket et vos clients pour vous joindre.</p>
+            </div>
+          </div>
+          <div class="bo-fields">
+            <mat-form-field appearance="outline">
+              <mat-label>Téléphone</mat-label>
+              <input matInput formControlName="phone" type="tel" inputmode="tel" required placeholder="+226 XX XX XX XX">
+              @if (form.controls.phone.hasError('required')) { <mat-error>Le téléphone est obligatoire</mat-error> }
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>E-mail</mat-label>
+              <input matInput formControlName="email" type="email" inputmode="email" required>
+              @if (form.controls.email.hasError('email')) { <mat-error>E-mail invalide</mat-error> }
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>WhatsApp (optionnel)</mat-label>
+              <input matInput formControlName="whatsapp" type="tel" inputmode="tel">
+            </mat-form-field>
+          </div>
+        </section>
 
-        <div class="ap-footer">
-          <button type="submit" mat-flat-button color="primary" [disabled]="saving()">
-            <mat-icon>{{ saving() ? 'hourglass_empty' : 'send' }}</mat-icon>
+        <div class="bo-savebar">
+          <p class="bo-savebar-info">Votre demande sera examinée sous peu.</p>
+          <button type="submit" class="btn btn-primary" [disabled]="saving()">
+            <mat-icon aria-hidden="true">{{ saving() ? 'hourglass_empty' : 'send' }}</mat-icon>
             {{ saving() ? 'Envoi…' : 'Envoyer ma demande' }}
           </button>
         </div>
@@ -105,24 +131,7 @@ import { VendorShopStore } from '../vendor-shop.store';
     </div>
   `,
   styles: [`
-    .ap-wrap { max-width: 760px; margin: 0 auto; }
-    .ap-hero { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 20px; }
-    .ap-hero-icon {
-      width: 48px; height: 48px; border-radius: 14px; flex-shrink: 0;
-      background: var(--primary); display: flex; align-items: center; justify-content: center;
-    }
-    .ap-hero-icon mat-icon { color: var(--on-primary); }
-    .ap-title { font-size: 1.4rem; font-weight: 800; color: var(--text); margin: 0; }
-    .ap-sub { font-size: 0.82rem; color: var(--text-muted); margin: 4px 0 0; }
-    .ap-card {
-      background: var(--bg-card); border-radius: 16px; padding: 24px;
-      border: 1px solid var(--border); box-shadow: var(--shadow-sm);
-    }
-    .ap-section-title { font-size: 0.85rem; font-weight: 700; color: var(--text); margin: 8px 0 12px; }
-    .ap-field { width: 100%; display: block; margin-bottom: 4px; }
-    .ap-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .ap-footer { display: flex; justify-content: flex-end; padding-top: 8px; }
-    @media (max-width: 600px) { .ap-row2 { grid-template-columns: 1fr; } }
+    .ap-wrap { max-width: 880px; }
   `]
 })
 export class VendorApplyComponent {

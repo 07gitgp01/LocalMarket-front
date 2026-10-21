@@ -3,10 +3,8 @@ import { CommonModule } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { catchError, filter, forkJoin, of, switchMap, tap } from 'rxjs';
-import { MatCardModule } from '@angular/material/card';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatDialog } from '@angular/material/dialog';
@@ -14,7 +12,6 @@ import { MatDialog } from '@angular/material/dialog';
 import { RegionService } from '@core/services/region.service';
 import { NotificationService } from '@core/services/notification.service';
 import { Region, RegionStats } from '@shared/models/region.model';
-import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
 import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 import { ConfirmDialogComponent, ConfirmDialogData } from '@shared/components/confirm-dialog/confirm-dialog.component';
@@ -30,381 +27,141 @@ interface RegionRow extends Region {
   imports: [
     CommonModule,
     RouterLink,
-    MatCardModule,
     MatButtonModule,
     MatIconModule,
-    MatTooltipModule,
     MatMenuModule,
     MatDividerModule,
-    LoadingSpinnerComponent,
     EmptyStateComponent,
     ErrorStateComponent
   ],
   template: `
-    <div class="region-list-page">
-      <!-- Header -->
-      <div class="page-header">
-        <div>
-          <h1>Gestion des Régions</h1>
-          <p class="text-gray-600">Régions de livraison et de rattachement des boutiques</p>
-        </div>
-        <div class="header-actions">
-          <a mat-stroked-button routerLink="/regions">
-            <mat-icon>map</mat-icon>
-            Voir la carte publique
-          </a>
-          <button mat-raised-button color="primary" (click)="openForm(null)">
-            <mat-icon>add</mat-icon>
-            Ajouter une région
-          </button>
-        </div>
+    <header class="page-header animate-in">
+      <div>
+        <h1>Régions</h1>
+        <p class="page-subtitle">Régions de livraison et de rattachement des boutiques.</p>
       </div>
+      <div class="bo-page-actions">
+        <a class="btn btn-outline" routerLink="/regions">
+          <mat-icon aria-hidden="true">map</mat-icon> Carte publique
+        </a>
+        <button type="button" class="btn btn-primary" (click)="openForm(null)">
+          <mat-icon aria-hidden="true">add</mat-icon> Ajouter une région
+        </button>
+      </div>
+    </header>
 
-      @if (isLoading()) {
-        <app-loading-spinner message="Chargement des régions..."></app-loading-spinner>
-      } @else if (hasError()) {
-        <app-error-state message="Impossible de charger les régions." (retry)="loadRegions()"></app-error-state>
-      } @else {
-        <!-- Stats Cards -->
-        <div class="stats-grid">
-          <mat-card class="stat-card">
-            <div class="stat-icon blue"><mat-icon>map</mat-icon></div>
-            <div class="stat-content">
-              <p class="stat-label">Total Régions</p>
-              <h3 class="stat-value">{{ summary().total }}</h3>
-              <p class="stat-change">{{ summary().active }} actives</p>
-            </div>
-          </mat-card>
-
-          <mat-card class="stat-card">
-            <div class="stat-icon green"><mat-icon>store</mat-icon></div>
-            <div class="stat-content">
-              <p class="stat-label">Boutiques</p>
-              <h3 class="stat-value">{{ summary().vendors | number }}</h3>
-              <p class="stat-change">Toutes régions</p>
-            </div>
-          </mat-card>
-
-          <mat-card class="stat-card">
-            <div class="stat-icon purple"><mat-icon>inventory_2</mat-icon></div>
-            <div class="stat-content">
-              <p class="stat-label">Produits</p>
-              <h3 class="stat-value">{{ summary().products | number }}</h3>
-              <p class="stat-change">{{ summary().revenue | number:'1.0-0' }} FCFA de ventes</p>
-            </div>
-          </mat-card>
-
-          <mat-card class="stat-card">
-            <div class="stat-icon orange"><mat-icon>trending_up</mat-icon></div>
-            <div class="stat-content">
-              <p class="stat-label">Région la plus active</p>
-              <h3 class="stat-value">{{ summary().top?.name ?? '—' }}</h3>
-              <p class="stat-change">{{ summary().top?.vendorCount ?? 0 }} boutiques</p>
-            </div>
-          </mat-card>
-        </div>
+    @if (isLoading()) {
+      <div class="bo-stack" aria-busy="true" aria-label="Chargement des régions">
+        <div class="bo-kpis">@for (i of [1, 2, 3, 4]; track i) { <div class="skeleton bo-skeleton-kpi"></div> }</div>
+        <div class="rl-grid">@for (i of [1, 2, 3]; track i) { <div class="skeleton rl-skel"></div> }</div>
+      </div>
+    } @else if (hasError()) {
+      <app-error-state message="Impossible de charger les régions." (retry)="loadRegions()"></app-error-state>
+    } @else {
+      <div class="bo-stack">
+        <ul class="bo-kpis stagger" aria-label="Synthèse des régions">
+          <li class="bo-kpi">
+            <span class="bo-kpi-icon" data-tone="info" aria-hidden="true"><mat-icon>map</mat-icon></span>
+            <div class="bo-kpi-body"><span class="bo-kpi-label">Régions</span><span class="bo-kpi-value">{{ summary().total }}</span>
+              <span class="bo-kpi-meta">{{ summary().active }} actives</span></div>
+          </li>
+          <li class="bo-kpi">
+            <span class="bo-kpi-icon" data-tone="accent" aria-hidden="true"><mat-icon>store</mat-icon></span>
+            <div class="bo-kpi-body"><span class="bo-kpi-label">Boutiques</span><span class="bo-kpi-value">{{ summary().vendors | number }}</span>
+              <span class="bo-kpi-meta">Toutes régions</span></div>
+          </li>
+          <li class="bo-kpi">
+            <span class="bo-kpi-icon" aria-hidden="true"><mat-icon>inventory_2</mat-icon></span>
+            <div class="bo-kpi-body"><span class="bo-kpi-label">Produits</span><span class="bo-kpi-value">{{ summary().products | number }}</span>
+              <span class="bo-kpi-meta">{{ summary().revenue | number:'1.0-0' }} FCFA de ventes</span></div>
+          </li>
+          <li class="bo-kpi">
+            <span class="bo-kpi-icon" data-tone="gold" aria-hidden="true"><mat-icon>trending_up</mat-icon></span>
+            <div class="bo-kpi-body"><span class="bo-kpi-label">Région la plus active</span><span class="bo-kpi-value rl-top">{{ summary().top?.name ?? '—' }}</span>
+              <span class="bo-kpi-meta">{{ summary().top?.vendorCount ?? 0 }} boutiques</span></div>
+          </li>
+        </ul>
 
         @if (regions().length === 0) {
           <app-empty-state icon="map" title="Aucune région trouvée"
             description="Commencez par ajouter les régions du Burkina Faso"
-            actionLabel="Ajouter une région" actionIcon="add" [actionClick]="openCreate"></app-empty-state>
+            actionLabel="Ajouter une région" actionIcon="add" [actionClick]="openCreate"
+            iconColor="var(--primary)" iconBackground="var(--primary-tint)"></app-empty-state>
         } @else {
-          <!-- Regions Grid -->
-          <div class="regions-grid">
+          <ul class="rl-grid stagger">
             @for (region of regions(); track region.id) {
-              <mat-card class="region-card" [class.inactive]="!region.isActive">
-                <div class="region-header">
-                  <div class="region-title">
-                    <h3>{{ region.name }}</h3>
-                    <span class="status-pill" [class.active]="region.isActive">{{ region.isActive ? 'Active' : 'Inactive' }}</span>
+              <li class="rl-card card-interactive" [class.is-inactive]="!region.isActive">
+                <div class="rl-head">
+                  <div>
+                    <h2 class="rl-name">{{ region.name }}</h2>
+                    <span class="badge" [class.badge-success]="region.isActive">{{ region.isActive ? 'Active' : 'Inactive' }}</span>
                   </div>
-                  <button mat-icon-button [matMenuTriggerFor]="menu" [disabled]="busyId() === region.id"
+                  <button mat-icon-button type="button" [matMenuTriggerFor]="menu" [disabled]="busyId() === region.id"
                     [attr.aria-label]="'Actions pour la région ' + region.name">
                     <mat-icon>more_vert</mat-icon>
                   </button>
                   <mat-menu #menu="matMenu">
-                    <button mat-menu-item (click)="openForm(region)">
-                      <mat-icon>edit</mat-icon>
-                      <span>Modifier</span>
-                    </button>
+                    <button mat-menu-item (click)="openForm(region)"><mat-icon>edit</mat-icon><span>Modifier</span></button>
                     <button mat-menu-item (click)="toggleRegionStatus(region)">
-                      <mat-icon>{{ region.isActive ? 'block' : 'check_circle' }}</mat-icon>
-                      <span>{{ region.isActive ? 'Désactiver' : 'Activer' }}</span>
+                      <mat-icon>{{ region.isActive ? 'block' : 'check_circle' }}</mat-icon><span>{{ region.isActive ? 'Désactiver' : 'Activer' }}</span>
                     </button>
-                    <a mat-menu-item routerLink="/admin/vendors" [queryParams]="{ regionId: region.id }">
-                      <mat-icon>store</mat-icon>
-                      <span>Voir les boutiques</span>
-                    </a>
+                    <a mat-menu-item routerLink="/admin/vendors" [queryParams]="{ regionId: region.id }"><mat-icon>store</mat-icon><span>Voir les boutiques</span></a>
                     <mat-divider></mat-divider>
-                    <button mat-menu-item (click)="deleteRegion(region)" class="danger">
-                      <mat-icon>delete</mat-icon>
-                      <span>Supprimer</span>
-                    </button>
+                    <button mat-menu-item class="bo-danger-item" (click)="deleteRegion(region)"><mat-icon>delete</mat-icon><span>Supprimer…</span></button>
                   </mat-menu>
                 </div>
 
-                <div class="region-info">
-                  <div class="info-item">
-                    <mat-icon aria-hidden="true">location_city</mat-icon>
-                    <span>Chef-lieu : <strong>{{ region.capital }}</strong></span>
-                  </div>
-                  <div class="info-item">
-                    <mat-icon aria-hidden="true">code</mat-icon>
-                    <span>Code : <strong>{{ region.code }}</strong></span>
-                  </div>
-                  <div class="info-item">
-                    <mat-icon aria-hidden="true">local_shipping</mat-icon>
-                    <span>Livraison : <strong>{{ region.deliveryFee | number:'1.0-0' }} FCFA</strong></span>
-                  </div>
-                  @if (region.population) {
-                    <div class="info-item">
-                      <mat-icon aria-hidden="true">groups</mat-icon>
-                      <span>Population : <strong>{{ region.population | number }}</strong></span>
-                    </div>
-                  }
-                  @if (region.provinces.length) {
-                    <div class="info-item">
-                      <mat-icon aria-hidden="true">account_tree</mat-icon>
-                      <span>{{ region.provinces.length }} province(s) : {{ region.provinces.join(', ') }}</span>
-                    </div>
-                  }
-                </div>
+                <dl class="rl-info">
+                  <div><dt>Chef-lieu</dt><dd>{{ region.capital }}</dd></div>
+                  <div><dt>Code</dt><dd class="bo-mono">{{ region.code }}</dd></div>
+                  <div><dt>Livraison</dt><dd>{{ region.deliveryFee | number:'1.0-0' }} FCFA</dd></div>
+                  @if (region.population) { <div><dt>Population</dt><dd>{{ region.population | number }}</dd></div> }
+                </dl>
+                @if (region.provinces.length) {
+                  <p class="bo-cell-sub">{{ region.provinces.length }} province(s) : {{ region.provinces.join(', ') }}</p>
+                }
 
-                <div class="region-stats">
-                  <div class="stat-item">
-                    <div class="stat-number">{{ region.stats?.vendorCount ?? 0 }}</div>
-                    <div class="stat-label">Boutiques</div>
-                  </div>
-                  <div class="stat-item">
-                    <div class="stat-number">{{ region.stats?.productCount ?? 0 }}</div>
-                    <div class="stat-label">Produits</div>
-                  </div>
-                  <div class="stat-item">
-                    <div class="stat-number">{{ region.stats?.orderCount ?? 0 }}</div>
-                    <div class="stat-label">Commandes</div>
-                  </div>
-                </div>
+                <dl class="rl-stats">
+                  <div><dt>Boutiques</dt><dd>{{ region.stats?.vendorCount ?? 0 }}</dd></div>
+                  <div><dt>Produits</dt><dd>{{ region.stats?.productCount ?? 0 }}</dd></div>
+                  <div><dt>Commandes</dt><dd>{{ region.stats?.orderCount ?? 0 }}</dd></div>
+                </dl>
 
-                <div class="region-revenue">
-                  <mat-icon aria-hidden="true">payments</mat-icon>
-                  <span>{{ region.stats?.revenue ?? 0 | number:'1.0-0' }} FCFA</span>
-                </div>
-
-                <div class="region-actions">
-                  <a mat-button color="primary" routerLink="/admin/vendors" [queryParams]="{ regionId: region.id }">
-                    Boutiques de la région
-                    <mat-icon>arrow_forward</mat-icon>
+                <div class="rl-foot">
+                  <span class="price">{{ region.stats?.revenue ?? 0 | number:'1.0-0' }}<span class="currency">FCFA</span></span>
+                  <a class="btn btn-ghost btn-sm" routerLink="/admin/vendors" [queryParams]="{ regionId: region.id }">
+                    Boutiques <mat-icon aria-hidden="true">arrow_forward</mat-icon>
                   </a>
                 </div>
-              </mat-card>
+              </li>
             }
-          </div>
+          </ul>
         }
-      }
-    </div>
+      </div>
+    }
   `,
   styles: [`
-    .region-list-page {
-      padding: 2rem;
-      max-width: 1400px;
-      margin: 0 auto;
+    .rl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+    .rl-skel { height: 300px; border-radius: var(--radius-lg); }
+    .rl-top { font-size: var(--text-lg); }
+    .rl-card {
+      display: grid; gap: var(--space-3); align-content: start; padding: var(--space-4) var(--space-5);
+      border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-xs);
     }
-
-    .page-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 2rem;
-    }
-
-    .page-header h1 {
-      font-size: 2rem;
-      font-weight: 700;
-      margin: 0 0 0.5rem 0;
-      color: #1f2937;
-    }
-
-    /* Stats Grid */
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-      gap: 1.5rem;
-      margin-bottom: 2rem;
-    }
-
-    .stat-card {
-      display: flex;
-      gap: 1rem;
-      padding: 1.5rem !important;
-    }
-
-    .stat-icon {
-      width: 56px;
-      height: 56px;
-      border-radius: 12px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-
-    .stat-icon mat-icon {
-      font-size: 28px;
-      width: 28px;
-      height: 28px;
-    }
-
-    .stat-icon.blue { background: #dbeafe; color: #3b82f6; }
-    .stat-icon.green { background: #d1fae5; color: #10b981; }
-    .stat-icon.purple { background: #e9d5ff; color: #a855f7; }
-    .stat-icon.orange { background: #fed7aa; color: #f97316; }
-
-    .stat-content {
-      flex: 1;
-    }
-
-    .stat-label {
-      font-size: 0.875rem;
-      color: #6b7280;
-      margin: 0 0 0.5rem 0;
-    }
-
-    .stat-value {
-      font-size: 1.875rem;
-      font-weight: 700;
-      margin: 0 0 0.25rem 0;
-      color: #1f2937;
-    }
-
-    .stat-change {
-      font-size: 0.875rem;
-      color: #6b7280;
-      margin: 0;
-    }
-
-    /* Regions Grid */
-    .regions-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-      gap: 1.5rem;
-    }
-
-    .region-card {
-      padding: 1.5rem !important;
-      transition: all 0.3s ease;
-    }
-
-    .region-card:hover {
-      transform: translateY(-4px);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
-    }
-
-    .region-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      margin-bottom: 1rem;
-    }
-
-    .region-title {
-      flex: 1;
-    }
-
-    .region-title h3 {
-      margin: 0 0 0.5rem 0;
-      font-size: 1.25rem;
-      font-weight: 600;
-      color: #1f2937;
-    }
-
-    .region-info {
-      display: flex;
-      flex-direction: column;
-      gap: 0.5rem;
-      margin-bottom: 1rem;
-      padding-bottom: 1rem;
-      border-bottom: 1px solid #e5e7eb;
-    }
-
-    .info-item {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      font-size: 0.875rem;
-      color: #6b7280;
-    }
-
-    .info-item mat-icon {
-      font-size: 18px;
-      width: 18px;
-      height: 18px;
-    }
-
-    .region-stats {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 1rem;
-      margin-bottom: 1rem;
-      padding-bottom: 1rem;
-      border-bottom: 1px solid #e5e7eb;
-    }
-
-    .stat-item {
-      text-align: center;
-    }
-
-    .stat-number {
-      font-size: 1.5rem;
-      font-weight: 700;
-      color: #1f2937;
-    }
-
-    .stat-label {
-      font-size: 0.75rem;
-      color: #6b7280;
-      margin-top: 0.25rem;
-    }
-
-    .region-revenue {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      padding: 0.75rem;
-      background: #f0fdf4;
-      border-radius: 8px;
-      margin-bottom: 1rem;
-      color: #065f46;
-      font-weight: 600;
-    }
-
-    .region-revenue mat-icon {
-      font-size: 20px;
-      width: 20px;
-      height: 20px;
-    }
-
-    .region-actions {
-      display: flex;
-      justify-content: flex-end;
-    }
-
-    .header-actions { display: flex; gap: 0.75rem; flex-wrap: wrap; }
-
-    .region-card.inactive { opacity: 0.75; }
-
-    .status-pill {
-      display: inline-block;
-      padding: 0.25rem 0.625rem;
-      border-radius: 999px;
-      font-size: 0.75rem;
-      font-weight: 600;
-      background: #f3f4f6;
-      color: #4b5563;
-    }
-    .status-pill.active { background: #d1fae5; color: #065f46; }
-
-    .danger { color: var(--danger); }
-`]
+    .rl-card.is-inactive { background: var(--surface-muted); }
+    .rl-card p { margin: 0; }
+    .rl-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
+    .rl-name { margin: 0 0 var(--space-1); font-size: var(--text-lg); }
+    .rl-info { display: grid; gap: var(--space-1); margin: 0; font-size: var(--text-sm); }
+    .rl-info div { display: flex; justify-content: space-between; gap: var(--space-3); }
+    .rl-info dt { color: var(--text-muted); }
+    .rl-info dd { margin: 0; color: var(--text); font-weight: 600; }
+    .rl-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); margin: 0; padding: var(--space-3) 0; border-block: 1px solid var(--border); text-align: center; }
+    .rl-stats dd { order: -1; margin: 0; font-family: var(--font-heading); font-size: var(--text-xl); font-weight: 700; color: var(--text); }
+    .rl-stats div { display: flex; flex-direction: column; }
+    .rl-stats dt { color: var(--text-muted); font-size: var(--text-xs); }
+    .rl-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+  `]
 })
 export class RegionListComponent implements OnInit {
   private readonly regionService = inject(RegionService);

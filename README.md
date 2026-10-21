@@ -108,6 +108,22 @@ src/app/
 - **Session :** le JWT est rafraîchi automatiquement. Le profil est revalidé par `/auth/me` au démarrage, et le rôle n'est jamais lu depuis le stockage local.
 - **Pagination côté serveur** partout (`Page<T>`).
 
+## Design system
+
+- **Tokens** : `src/styles/_tokens.scss` est la seule source des couleurs, de la typographie, des espacements, des rayons, des ombres et des durées d'animation.
+  - Le vert vient du drapeau, la terre cuite du Faso Dan Fani et l'or de l'étoile.
+  - Tous les textes respectent un contraste WCAG AA.
+- **Composants globaux** : `src/styles.scss`. On y trouve notamment `.btn-*`, `.card`, `.badge-*`, `.status-pill`, `.chip`, `.price`, `.skeleton` et les animations `.animate-in`, `.stagger`, `.pop`.
+- **Angular Material** est thémé sur les tokens.
+- **Tailwind** sert pour la mise en page (preflight désactivé). Ses couleurs `primary`, `accent`, `ink`… sont reliées aux tokens.
+- **Back-offices vendeur et admin** : ils partagent la même coque, `shared/components/back-office`.
+- **Mobile d'abord** :
+  - barre de navigation basse sous 768 px ;
+  - cibles tactiles d'au moins 44 px ;
+  - aucun débordement horizontal, de 360 px à 1366 px.
+- **Accessibilité** : focus clavier visible, lien d'évitement, `aria-*` sur les boutons-icônes et les zones dynamiques. Les animations sont désactivées si le système le demande (`prefers-reduced-motion`).
+- **Règle** : pas de couleur codée en dur dans les composants, tout passe par `var(--…)`.
+
 ## Déploiement
 
 L'image `web` (nginx) et l'image `api` sont autonomes et configurées par variables d'environnement (voir `.env.example` dans chaque dépôt). En production :

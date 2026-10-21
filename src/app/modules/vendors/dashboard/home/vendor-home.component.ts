@@ -3,7 +3,6 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { MatIconModule } from '@angular/material/icon';
-import { MatButtonModule } from '@angular/material/button';
 import { forkJoin } from 'rxjs';
 
 import { StatisticsService } from '@core/services/statistics.service';
@@ -11,7 +10,6 @@ import { OrderService } from '@core/services/order.service';
 import { AuthService } from '@core/services/auth.service';
 import { VendorStats } from '@shared/models/stats.model';
 import { ORDER_STATUS_LABELS, Order } from '@shared/models/order.model';
-import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
 import { VendorShopStore } from '../vendor-shop.store';
@@ -21,180 +19,135 @@ import { VendorShopStore } from '../vendor-shop.store';
   selector: 'app-vendor-home',
   standalone: true,
   imports: [
-    CommonModule, RouterLink, MatIconModule, MatButtonModule,
-    LoadingSpinnerComponent, ErrorStateComponent, EmptyStateComponent
+    CommonModule, RouterLink, MatIconModule,
+    ErrorStateComponent, EmptyStateComponent
   ],
   template: `
+    <header class="page-header animate-in">
+      <div>
+        <p class="eyebrow">{{ currentDate }}</p>
+        <h1>Bonjour, {{ firstName }}</h1>
+        <p class="page-subtitle">Voici l'activité de {{ shop.vendor()?.shopName || 'votre boutique' }}.</p>
+      </div>
+      <div class="bo-page-actions">
+        <a class="btn btn-outline" routerLink="/vendor-dashboard/analytics">
+          <mat-icon aria-hidden="true">insights</mat-icon> Statistiques
+        </a>
+        <a class="btn btn-primary" routerLink="/vendor-dashboard/products/new">
+          <mat-icon aria-hidden="true">add</mat-icon> Nouveau produit
+        </a>
+      </div>
+    </header>
+
     @if (isLoading()) {
-      <app-loading-spinner message="Chargement du tableau de bord…"></app-loading-spinner>
+      <div class="bo-stack" aria-busy="true" aria-label="Chargement du tableau de bord">
+        <div class="bo-kpis">
+          @for (i of [1, 2, 3, 4]; track i) { <div class="skeleton bo-skeleton-kpi"></div> }
+        </div>
+        <div class="bo-skeleton-list">
+          @for (i of [1, 2, 3]; track i) { <div class="skeleton"></div> }
+        </div>
+      </div>
     } @else if (hasError()) {
       <app-error-state message="Impossible de charger vos indicateurs." (retry)="load()"></app-error-state>
     } @else if (stats(); as s) {
+      <div class="bo-stack">
+        <ul class="bo-kpis stagger" aria-label="Indicateurs clés">
+          <li class="bo-kpi">
+            <span class="bo-kpi-icon" aria-hidden="true"><mat-icon>payments</mat-icon></span>
+            <div class="bo-kpi-body">
+              <span class="bo-kpi-label">Chiffre d'affaires</span>
+              <span class="bo-kpi-value">{{ s.orders.revenue | number:'1.0-0' }} <small>FCFA</small></span>
+              <span class="bo-kpi-meta">{{ s.orders.unitsSold | number:'1.0-0' }} unité(s) vendue(s)</span>
+            </div>
+          </li>
+          <li class="bo-kpi">
+            <span class="bo-kpi-icon" data-tone="accent" aria-hidden="true"><mat-icon>receipt_long</mat-icon></span>
+            <div class="bo-kpi-body">
+              <span class="bo-kpi-label">Commandes</span>
+              <span class="bo-kpi-value">{{ s.orders.count | number:'1.0-0' }}</span>
+              <span class="bo-kpi-meta">{{ s.orders.customers | number:'1.0-0' }} client(s)</span>
+            </div>
+          </li>
+          <li class="bo-kpi">
+            <span class="bo-kpi-icon" data-tone="info" aria-hidden="true"><mat-icon>inventory_2</mat-icon></span>
+            <div class="bo-kpi-body">
+              <span class="bo-kpi-label">Produits actifs</span>
+              <span class="bo-kpi-value">{{ s.products.active }} <small>/ {{ s.products.total }}</small></span>
+              <a class="bo-kpi-meta" routerLink="/vendor-dashboard/products"
+                 [class.is-warn]="s.products.lowStock + s.products.outOfStock > 0">
+                @if (s.products.lowStock + s.products.outOfStock > 0) { <mat-icon aria-hidden="true">warning</mat-icon> }
+                {{ s.products.lowStock }} stock faible · {{ s.products.outOfStock }} en rupture
+              </a>
+            </div>
+          </li>
+          <li class="bo-kpi">
+            <span class="bo-kpi-icon" data-tone="gold" aria-hidden="true"><mat-icon>star</mat-icon></span>
+            <div class="bo-kpi-body">
+              <span class="bo-kpi-label">Note moyenne</span>
+              <span class="bo-kpi-value">{{ s.rating | number:'1.1-1' }} <small>/ 5</small></span>
+              <span class="bo-kpi-meta">{{ shop.vendor()?.reviewCount ?? 0 }} avis clients</span>
+            </div>
+          </li>
+        </ul>
 
-      <!-- ── Welcome banner ──────────────────────────────── -->
-      <div class="welcome">
-        <div class="welcome-left">
-          <h1 class="welcome-title">Bonjour, {{ firstName }}</h1>
-          <p class="welcome-sub">{{ currentDate }} · Voici le résumé de {{ shop.vendor()?.shopName }}</p>
-        </div>
-        <div class="welcome-right">
-          <a mat-stroked-button routerLink="/vendor-dashboard/analytics" class="add-btn">
-            <mat-icon>insights</mat-icon> Statistiques
-          </a>
-          <a mat-flat-button color="primary" routerLink="/vendor-dashboard/products/new" class="add-btn">
-            <mat-icon>add</mat-icon> Nouveau produit
-          </a>
-        </div>
-      </div>
-
-      <!-- ── KPI Cards ────────────────────────────────────── -->
-      <div class="kpi-grid">
-        <div class="kpi-card">
-          <div class="kpi-icon kpi-blue"><mat-icon>payments</mat-icon></div>
-          <div class="kpi-body">
-            <span class="kpi-label">Chiffre d'affaires</span>
-            <span class="kpi-value">{{ s.orders.revenue | number:'1.0-0' }}<small> FCFA</small></span>
-            <span class="kpi-info"><mat-icon>scale</mat-icon>{{ s.orders.unitsSold | number:'1.0-0' }} unité(s) vendue(s)</span>
+        <section class="bo-panel animate-in" aria-labelledby="vh-recent">
+          <div class="bo-panel-head">
+            <div>
+              <h2 id="vh-recent">Commandes récentes</h2>
+              <p class="bo-panel-sub">{{ recentOrders().length }} dernière(s) commande(s)</p>
+            </div>
+            <a class="btn btn-secondary btn-sm" routerLink="/vendor-dashboard/orders">Voir tout</a>
           </div>
-        </div>
-
-        <div class="kpi-card">
-          <div class="kpi-icon kpi-violet"><mat-icon>shopping_bag</mat-icon></div>
-          <div class="kpi-body">
-            <span class="kpi-label">Commandes</span>
-            <span class="kpi-value">{{ s.orders.count | number:'1.0-0' }}</span>
-            <span class="kpi-info"><mat-icon>group</mat-icon>{{ s.orders.customers | number:'1.0-0' }} client(s)</span>
-          </div>
-        </div>
-
-        <div class="kpi-card">
-          <div class="kpi-icon kpi-amber"><mat-icon>inventory_2</mat-icon></div>
-          <div class="kpi-body">
-            <span class="kpi-label">Produits actifs</span>
-            <span class="kpi-value">{{ s.products.active }}<small> / {{ s.products.total }}</small></span>
-            <a class="kpi-info kpi-link" routerLink="/vendor-dashboard/products" [class.kpi-warn]="s.products.lowStock + s.products.outOfStock > 0">
-              <mat-icon>warning</mat-icon>
-              {{ s.products.lowStock }} stock faible · {{ s.products.outOfStock }} en rupture
-            </a>
-          </div>
-        </div>
-
-        <div class="kpi-card">
-          <div class="kpi-icon kpi-green"><mat-icon>star</mat-icon></div>
-          <div class="kpi-body">
-            <span class="kpi-label">Note moyenne</span>
-            <span class="kpi-value">{{ s.rating | number:'1.1-1' }}<small> /5</small></span>
-            <span class="kpi-info"><mat-icon>reviews</mat-icon>{{ shop.vendor()?.reviewCount ?? 0 }} avis clients</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- ── Recent orders ────────────────────────────────── -->
-      <div class="orders-card">
-        <div class="card-head">
-          <div>
-            <h2 class="card-title">Commandes récentes</h2>
-            <p class="card-sub">{{ recentOrders().length }} dernière(s) commande(s)</p>
-          </div>
-          <a routerLink="/vendor-dashboard/orders" mat-stroked-button color="primary">Voir tout</a>
-        </div>
-
-        @if (recentOrders().length > 0) {
-          <div class="orders-list">
-            @for (o of recentOrders(); track o.id) {
-              <div class="order-row">
-                <div class="order-num">
-                  <span class="order-hash">{{ o.orderNumber }}</span>
-                  <span class="order-items">
-                    {{ o.items.length }} article(s)
-                    @if (o.customer) { · {{ o.customer.firstName }} {{ o.customer.lastName }} }
-                  </span>
-                </div>
-                <div class="order-date">{{ o.createdAt | date:'dd MMM yyyy' }}</div>
-                <div class="order-amount">{{ (o.vendorSubtotal ?? o.subtotal) | number:'1.0-0' }} <span class="fcfa">FCFA</span></div>
-                <span class="order-chip"
-                  [style.background]="'var(--status-' + o.status + '-bg)'"
-                  [style.color]="'var(--status-' + o.status + ')'">{{ statusLabels[o.status] }}</span>
-                <a mat-icon-button routerLink="/vendor-dashboard/orders" [queryParams]="{ q: o.orderNumber }" class="order-view"
-                  [attr.aria-label]="'Voir la commande ' + o.orderNumber">
-                  <mat-icon>arrow_forward</mat-icon>
-                </a>
-              </div>
+          <div class="bo-panel-body">
+            @if (recentOrders().length > 0) {
+              <ul class="vh-orders">
+                @for (o of recentOrders(); track o.id) {
+                  <li>
+                    <a class="vh-order" routerLink="/vendor-dashboard/orders" [queryParams]="{ q: o.orderNumber }"
+                       [attr.aria-label]="'Commande ' + o.orderNumber + ', ' + statusLabels[o.status]">
+                      <span class="bo-cell-text">
+                        <span class="bo-mono">{{ o.orderNumber }}</span>
+                        <span class="bo-cell-sub">
+                          {{ o.createdAt | date:'d MMM yyyy' }} · {{ o.items.length }} article(s)
+                          @if (o.customer) { · {{ o.customer.firstName }} {{ o.customer.lastName }} }
+                        </span>
+                      </span>
+                      <span class="price">{{ (o.vendorSubtotal ?? o.subtotal) | number:'1.0-0' }}<span class="currency">FCFA</span></span>
+                      <span class="status-pill" [attr.data-status]="o.status">{{ statusLabels[o.status] }}</span>
+                      <mat-icon class="vh-chevron" aria-hidden="true">chevron_right</mat-icon>
+                    </a>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <app-empty-state icon="receipt_long" title="Aucune commande pour le moment"
+                description="Les commandes de vos clients apparaîtront ici." [compact]="true"
+                iconColor="var(--primary)" iconBackground="var(--primary-tint)"></app-empty-state>
             }
           </div>
-        } @else {
-          <app-empty-state icon="receipt_long" title="Aucune commande pour le moment"
-            description="Les commandes de vos clients apparaîtront ici." [compact]="true"></app-empty-state>
-        }
+        </section>
       </div>
     }
   `,
   styles: [`
-    .welcome {
-      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
-      margin-bottom: 24px;
+    .vh-orders { display: grid; margin: 0; padding: 0; list-style: none; }
+    .vh-orders li + li { border-top: 1px solid var(--border); }
+    .vh-order {
+      display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+      gap: var(--space-1) var(--space-3); min-height: var(--tap-target);
+      padding: var(--space-3) var(--space-2); margin: 0 calc(var(--space-2) * -1);
+      border-radius: var(--radius-md); color: var(--text);
+      transition: background-color var(--dur) var(--ease);
     }
-    .welcome-title { font-size: 1.6rem; font-weight: 800; color: #0f172a; margin: 0; }
-    .welcome-sub { font-size: 0.8rem; color: #94a3b8; margin: 4px 0 0; }
-    .welcome-right { display: flex; align-items: center; gap: 10px; }
-    .add-btn { border-radius: 10px !important; font-weight: 600 !important; }
-
-    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px; }
-    .kpi-card {
-      background: white; border-radius: 14px;
-      padding: 20px; display: flex; gap: 14px; align-items: flex-start;
-      border: 1px solid #f1f5f9;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.04), 0 1px 2px rgba(0,0,0,0.03);
-      transition: box-shadow 0.2s, transform 0.2s;
+    .vh-order:hover { background: var(--primary-tint); color: var(--text); }
+    .vh-order .status-pill { justify-self: start; }
+    .vh-chevron { display: none; color: var(--text-muted); }
+    @media (min-width: 640px) {
+      .vh-order { grid-template-columns: minmax(0, 1fr) auto 120px 24px; }
+      .vh-order .status-pill { justify-self: end; }
+      .vh-chevron { display: block; }
     }
-    .kpi-card:hover { box-shadow: 0 8px 24px rgba(0,0,0,0.07); transform: translateY(-1px); }
-    .kpi-icon { width: 44px; height: 44px; border-radius: 12px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
-    .kpi-icon mat-icon { font-size: 22px; color: white; }
-    .kpi-blue  { background: linear-gradient(135deg, #3b82f6, #1d4ed8); box-shadow: 0 4px 14px rgba(59,130,246,0.3); }
-    .kpi-violet{ background: linear-gradient(135deg, #8b5cf6, #6d28d9); box-shadow: 0 4px 14px rgba(139,92,246,0.3); }
-    .kpi-amber { background: linear-gradient(135deg, #f59e0b, #d97706); box-shadow: 0 4px 14px rgba(245,158,11,0.3); }
-    .kpi-green { background: linear-gradient(135deg, #22c55e, #15803d); box-shadow: 0 4px 14px rgba(34,197,94,0.3); }
-    .kpi-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-    .kpi-label { font-size: 0.72rem; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.04em; }
-    .kpi-value { font-size: 1.6rem; font-weight: 800; color: #0f172a; line-height: 1.1; }
-    .kpi-value small { font-size: 0.75rem; font-weight: 600; color: #94a3b8; }
-    .kpi-info { display: flex; align-items: center; gap: 3px; font-size: 0.72rem; color: #94a3b8; margin-top: 4px; }
-    .kpi-info mat-icon { font-size: 13px; width: 13px; height: 13px; }
-    .kpi-link { text-decoration: none; }
-    .kpi-link:hover { text-decoration: underline; }
-    .kpi-warn { color: var(--warning); font-weight: 600; }
-
-    .orders-card {
-      background: white; border-radius: 14px; padding: 20px;
-      border: 1px solid #f1f5f9; box-shadow: 0 1px 3px rgba(0,0,0,0.04);
-    }
-    .card-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 20px; }
-    .card-title { font-size: 0.95rem; font-weight: 700; color: #0f172a; margin: 0; }
-    .card-sub   { font-size: 0.72rem; color: #94a3b8; margin: 2px 0 0; }
-    .orders-list { display: flex; flex-direction: column; gap: 2px; }
-    .order-row {
-      display: grid; grid-template-columns: 1fr auto auto auto 40px;
-      align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid #f8fafc;
-    }
-    .order-row:last-child { border-bottom: none; }
-    .order-num { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-    .order-hash { font-size: 0.82rem; font-weight: 700; color: #1e293b; font-family: monospace; }
-    .order-items { font-size: 0.7rem; color: #94a3b8; }
-    .order-date { font-size: 0.78rem; color: #64748b; }
-    .order-amount { font-size: 0.88rem; font-weight: 700; color: #0f172a; }
-    .fcfa { font-size: 0.68rem; font-weight: 500; color: #94a3b8; }
-    .order-chip { font-size: 0.68rem; font-weight: 700; padding: 3px 9px; border-radius: 20px; white-space: nowrap; }
-    .order-view { color: #94a3b8 !important; }
-    .order-view:hover { color: #16a34a !important; }
-
-    @media (max-width: 1100px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
-    @media (max-width: 600px) {
-      .welcome { flex-direction: column; align-items: flex-start; }
-      .welcome-right { width: 100%; flex-wrap: wrap; }
-      .order-row { grid-template-columns: 1fr auto auto; }
-      .order-date, .order-view { display: none; }
-    }
-    @media (max-width: 420px) { .kpi-grid { grid-template-columns: 1fr; } }
   `]
 })
 export class VendorHomeComponent implements OnInit {

@@ -6,9 +6,6 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { catchError, debounceTime, distinctUntilChanged, filter, map, of, switchMap, tap } from 'rxjs';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatInputModule } from '@angular/material/input';
-import { MatSelectModule } from '@angular/material/select';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatDialog } from '@angular/material/dialog';
@@ -23,7 +20,6 @@ import {
     PAYMENT_STATUS_LABELS
 } from '@shared/models/order.model';
 import { Page } from '@shared/models/common.model';
-import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
 import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 import { ReasonDialogComponent, ReasonDialogData } from '../shared/reason-dialog.component';
@@ -58,300 +54,219 @@ type LoadState = { kind: 'loading' } | { kind: 'error' } | { kind: 'loaded'; pag
         ReactiveFormsModule,
         MatIconModule,
         MatButtonModule,
-        MatFormFieldModule,
-        MatInputModule,
-        MatSelectModule,
         MatMenuModule,
         MatPaginatorModule,
-        LoadingSpinnerComponent,
         EmptyStateComponent,
         ErrorStateComponent
     ],
     template: `
-        <div class="orders-page">
-            <div class="page-header">
-                <div>
-                    <h1>Commandes</h1>
-                    <p>{{ total() | number }} commande(s)</p>
-                </div>
-                <button mat-stroked-button (click)="refresh()">
-                    <mat-icon>refresh</mat-icon>
-                    Actualiser
+        <header class="page-header animate-in">
+            <div>
+                <h1>Commandes</h1>
+                <p class="page-subtitle">{{ total() | number }} commande(s){{ query().status ? ' · ' + $any(statusLabels)[query().status] : '' }}</p>
+            </div>
+            <div class="bo-page-actions">
+                <button type="button" class="btn btn-outline" (click)="refresh()">
+                    <mat-icon aria-hidden="true">refresh</mat-icon> Actualiser
                 </button>
             </div>
+        </header>
 
-            <div class="filters">
-                <mat-form-field appearance="outline" class="search-field">
-                    <mat-label>Rechercher un numéro de commande</mat-label>
-                    <mat-icon matPrefix>search</mat-icon>
-                    <input matInput [formControl]="searchControl" placeholder="LM-...">
-                </mat-form-field>
-                <mat-form-field appearance="outline">
-                    <mat-label>Statut</mat-label>
-                    <mat-select [value]="query().status" (selectionChange)="setStatus($event.value)">
-                        <mat-option value="">Tous les statuts</mat-option>
-                        @for (s of statuses; track s) {
-                            <mat-option [value]="s">{{ statusLabels[s] }}</mat-option>
-                        }
-                    </mat-select>
-                </mat-form-field>
+        <div class="bo-stack">
+            <div class="bo-toolbar" role="search">
+                <label class="bo-search">
+                    <span class="sr-only">Rechercher un numéro de commande</span>
+                    <mat-icon aria-hidden="true">search</mat-icon>
+                    <input type="search" [formControl]="searchControl" placeholder="N° de commande (LM-…)">
+                </label>
             </div>
 
-            @switch (state().kind) {
-                @case ('loading') {
-                    <app-loading-spinner message="Chargement des commandes..."></app-loading-spinner>
+            <div class="bo-chips" role="group" aria-label="Filtrer par statut">
+                <button type="button" class="chip" [attr.aria-pressed]="query().status === ''" (click)="setStatus('')">Toutes</button>
+                @for (s of statuses; track s) {
+                    <button type="button" class="chip" [attr.aria-pressed]="query().status === s" (click)="setStatus(s)">{{ statusLabels[s] }}</button>
                 }
-                @case ('error') {
-                    <app-error-state message="Impossible de charger les commandes." (retry)="refresh()"></app-error-state>
-                }
-                @default {
-                    @if (orders().length === 0) {
-                        <app-empty-state icon="receipt_long" title="Aucune commande"
-                            description="Aucune commande ne correspond à ces critères."></app-empty-state>
-                    } @else {
-                        <div class="table-wrapper">
-                            <table class="orders-table">
-                                <thead>
-                                    <tr>
-                                        <th scope="col"><span class="sr-only">Détail</span></th>
-                                        <th scope="col">N°</th>
-                                        <th scope="col">Date</th>
-                                        <th scope="col">Client</th>
-                                        <th scope="col">Articles</th>
-                                        <th scope="col">Total</th>
-                                        <th scope="col">Paiement</th>
-                                        <th scope="col">Statut</th>
-                                        <th scope="col">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @for (order of orders(); track order.id) {
-                                        <tr [class.expanded]="expandedId() === order.id">
-                                            <td>
-                                                <button mat-icon-button (click)="toggle(order.id)"
-                                                    [attr.aria-expanded]="expandedId() === order.id"
-                                                    [attr.aria-label]="'Détail de la commande ' + order.orderNumber">
-                                                    <mat-icon>{{ expandedId() === order.id ? 'expand_less' : 'expand_more' }}</mat-icon>
-                                                </button>
-                                            </td>
-                                            <td class="order-number">{{ order.orderNumber }}</td>
-                                            <td>{{ order.createdAt | date:'dd/MM/yyyy HH:mm' }}</td>
-                                            <td>
-                                                @if (order.customer; as c) {
-                                                    <div class="customer">
-                                                        <strong>{{ c.firstName }} {{ c.lastName }}</strong>
-                                                        <span>{{ c.email }}</span>
-                                                    </div>
-                                                } @else {
-                                                    <span class="muted">—</span>
-                                                }
-                                            </td>
-                                            <td>{{ itemCount(order) }}</td>
-                                            <td class="amount">{{ order.total | number:'1.0-0' }} FCFA</td>
-                                            <td>
-                                                <div class="payment">
-                                                    <span>{{ paymentLabels[order.paymentMethod] }}</span>
-                                                    <span class="pay-status" [attr.data-status]="order.paymentStatus">{{ paymentStatusLabels[order.paymentStatus] }}</span>
-                                                </div>
-                                            </td>
-                                            <td><span class="status-chip" [attr.data-status]="order.status">{{ statusLabels[order.status] }}</span></td>
-                                            <td>
-                                                @if (nextStatuses(order).length) {
-                                                    <button mat-stroked-button [matMenuTriggerFor]="statusMenu" [disabled]="busyId() === order.id">
-                                                        Changer le statut
-                                                        <mat-icon iconPositionEnd>arrow_drop_down</mat-icon>
-                                                    </button>
-                                                    <mat-menu #statusMenu="matMenu">
-                                                        @for (next of nextStatuses(order); track next) {
-                                                            @if (next === cancelledStatus) {
-                                                                <button mat-menu-item class="danger" (click)="cancel(order)">
-                                                                    <mat-icon>cancel</mat-icon>
-                                                                    <span>Annuler la commande…</span>
-                                                                </button>
-                                                            } @else {
-                                                                <button mat-menu-item (click)="changeStatus(order, next)">
-                                                                    <mat-icon>arrow_forward</mat-icon>
-                                                                    <span>{{ statusLabels[next] }}</span>
-                                                                </button>
-                                                            }
-                                                        }
-                                                    </mat-menu>
-                                                } @else {
-                                                    <span class="muted">—</span>
-                                                }
-                                            </td>
-                                        </tr>
-                                        @if (expandedId() === order.id) {
-                                            <tr class="detail-row">
-                                                <td colspan="9">
-                                                    <div class="detail">
-                                                        <section>
-                                                            <h3>Articles</h3>
-                                                            <ul class="items">
-                                                                @for (item of order.items; track item.id) {
-                                                                    <li>
-                                                                        @if (item.image) {
-                                                                            <img [src]="item.image" [alt]="item.productName || item.name" width="40" height="40">
-                                                                        }
-                                                                        <a [routerLink]="['/products', item.productId]">{{ item.productName || item.name }}</a>
-                                                                        <span class="muted">{{ item.quantity }} × {{ item.price | number:'1.0-0' }} FCFA</span>
-                                                                        <strong>{{ item.total | number:'1.0-0' }} FCFA</strong>
-                                                                    </li>
-                                                                }
-                                                            </ul>
-                                                            <dl class="totals">
-                                                                <dt>Sous-total</dt><dd>{{ order.subtotal | number:'1.0-0' }} FCFA</dd>
-                                                                <dt>Livraison</dt><dd>{{ order.shippingCost | number:'1.0-0' }} FCFA</dd>
-                                                                @if (order.discount) {
-                                                                    <dt>Remise</dt><dd>-{{ order.discount | number:'1.0-0' }} FCFA</dd>
-                                                                }
-                                                                <dt>Total</dt><dd><strong>{{ order.total | number:'1.0-0' }} FCFA</strong></dd>
-                                                            </dl>
-                                                        </section>
-                                                        <section>
-                                                            <h3>Livraison</h3>
-                                                            <address>
-                                                                <strong>{{ order.shippingAddress.fullName }}</strong><br>
-                                                                {{ order.shippingAddress.street }}<br>
-                                                                {{ order.shippingAddress.city }}, {{ order.shippingAddress.region }}<br>
-                                                                {{ order.shippingAddress.phone }}
-                                                                @if (order.shippingAddress.instructions) {
-                                                                    <br><em>{{ order.shippingAddress.instructions }}</em>
-                                                                }
-                                                            </address>
-                                                            @if (order.notes) {
-                                                                <p><strong>Note du client :</strong> {{ order.notes }}</p>
-                                                            }
-                                                            @if (order.cancelReason) {
-                                                                <p class="danger"><strong>Motif d'annulation :</strong> {{ order.cancelReason }}</p>
-                                                            }
-                                                            @if (order.transactionId) {
-                                                                <p class="muted">Transaction : {{ order.transactionId }}</p>
-                                                            }
-                                                        </section>
-                                                        <section>
-                                                            <h3>Historique</h3>
-                                                            <ol class="history">
-                                                                @for (event of order.history; track $index) {
-                                                                    <li>
-                                                                        <span class="status-chip" [attr.data-status]="event.status">{{ statusLabels[event.status] }}</span>
-                                                                        <span class="muted">{{ event.createdAt | date:'dd/MM/yyyy HH:mm' }}</span>
-                                                                        @if (event.note) {
-                                                                            <p>{{ event.note }}</p>
-                                                                        }
-                                                                    </li>
-                                                                } @empty {
-                                                                    <li class="muted">Aucun historique</li>
-                                                                }
-                                                            </ol>
-                                                        </section>
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        }
-                                    }
-                                </tbody>
-                            </table>
+            </div>
+
+            <div aria-live="polite">
+                @switch (state().kind) {
+                    @case ('loading') {
+                        <div class="bo-skeleton-list" aria-busy="true" aria-label="Chargement des commandes">
+                            @for (i of [1, 2, 3, 4, 5]; track i) { <div class="skeleton"></div> }
                         </div>
-                        <mat-paginator
-                            [length]="total()"
-                            [pageIndex]="query().page - 1"
-                            [pageSize]="query().size"
-                            [pageSizeOptions]="[10, 20, 50, 100]"
-                            (page)="onPage($event)"
-                            aria-label="Pagination des commandes">
-                        </mat-paginator>
+                    }
+                    @case ('error') {
+                        <app-error-state message="Impossible de charger les commandes." (retry)="refresh()"></app-error-state>
+                    }
+                    @default {
+                        @if (orders().length === 0) {
+                            <app-empty-state icon="receipt_long" title="Aucune commande"
+                                description="Aucune commande ne correspond à ces critères."
+                                iconColor="var(--primary)" iconBackground="var(--primary-tint)"></app-empty-state>
+                        } @else {
+                            <div class="bo-table-card">
+                                <div class="bo-table-wrap">
+                                    <table class="bo-table">
+                                        <caption class="sr-only">Commandes de la plateforme</caption>
+                                        <thead>
+                                            <tr>
+                                                <th scope="col">Commande</th>
+                                                <th scope="col">Client</th>
+                                                <th scope="col">Articles</th>
+                                                <th scope="col">Total</th>
+                                                <th scope="col">Paiement</th>
+                                                <th scope="col">Statut</th>
+                                                <th scope="col"><span class="sr-only">Actions</span></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @for (order of orders(); track order.id) {
+                                                <tr [class.is-selected]="expandedId() === order.id">
+                                                    <td class="bo-td-main">
+                                                        <span class="bo-cell-text">
+                                                            <span class="bo-mono">{{ order.orderNumber }}</span>
+                                                            <span class="bo-cell-sub">{{ order.createdAt | date:'dd/MM/yyyy HH:mm' }}</span>
+                                                        </span>
+                                                    </td>
+                                                    <td data-label="Client">
+                                                        @if (order.customer; as c) {
+                                                            <span class="bo-cell-text">
+                                                                <span class="bo-cell-title">{{ c.firstName }} {{ c.lastName }}</span>
+                                                                <span class="bo-cell-sub">{{ c.email }}</span>
+                                                            </span>
+                                                        } @else { <span class="bo-muted">—</span> }
+                                                    </td>
+                                                    <td data-label="Articles">{{ itemCount(order) }}</td>
+                                                    <td data-label="Total" class="bo-num">
+                                                        <span class="price">{{ order.total | number:'1.0-0' }}<span class="currency">FCFA</span></span>
+                                                    </td>
+                                                    <td data-label="Paiement">
+                                                        <span class="bo-cell-text">
+                                                            <span>{{ paymentLabels[order.paymentMethod] }}</span>
+                                                            <span class="badge" [class.badge-success]="order.paymentStatus === 'paid'"
+                                                                [class.badge-danger]="order.paymentStatus === 'failed'"
+                                                                [class.badge-warning]="order.paymentStatus === 'pending'">{{ paymentStatusLabels[order.paymentStatus] }}</span>
+                                                        </span>
+                                                    </td>
+                                                    <td data-label="Statut"><span class="status-pill" [attr.data-status]="order.status">{{ statusLabels[order.status] }}</span></td>
+                                                    <td class="bo-td-actions">
+                                                        <span class="bo-actions">
+                                                            @if (nextStatuses(order).length) {
+                                                                <button type="button" class="btn btn-outline btn-sm" [matMenuTriggerFor]="statusMenu" [disabled]="busyId() === order.id">
+                                                                    Changer le statut <mat-icon aria-hidden="true">arrow_drop_down</mat-icon>
+                                                                </button>
+                                                                <mat-menu #statusMenu="matMenu">
+                                                                    @for (next of nextStatuses(order); track next) {
+                                                                        @if (next === cancelledStatus) {
+                                                                            <button mat-menu-item class="bo-danger-item" (click)="cancel(order)">
+                                                                                <mat-icon>cancel</mat-icon><span>Annuler la commande…</span>
+                                                                            </button>
+                                                                        } @else {
+                                                                            <button mat-menu-item (click)="changeStatus(order, next)">
+                                                                                <mat-icon>arrow_forward</mat-icon><span>{{ statusLabels[next] }}</span>
+                                                                            </button>
+                                                                        }
+                                                                    }
+                                                                </mat-menu>
+                                                            }
+                                                            <button mat-icon-button type="button" (click)="toggle(order.id)"
+                                                                [attr.aria-expanded]="expandedId() === order.id"
+                                                                [attr.aria-label]="'Détail de la commande ' + order.orderNumber">
+                                                                <mat-icon>{{ expandedId() === order.id ? 'expand_less' : 'expand_more' }}</mat-icon>
+                                                            </button>
+                                                        </span>
+                                                    </td>
+                                                </tr>
+                                                @if (expandedId() === order.id) {
+                                                    <tr class="bo-detail-row">
+                                                        <td colspan="7">
+                                                            <div class="ao-detail">
+                                                                <section>
+                                                                    <h2 class="ao-h">Articles</h2>
+                                                                    <ul class="ao-items">
+                                                                        @for (item of order.items; track item.id) {
+                                                                            <li>
+                                                                                <span class="bo-thumb ao-thumb">
+                                                                                    @if (item.image) { <img [src]="item.image" alt="" width="40" height="40"> }
+                                                                                    @else { <mat-icon aria-hidden="true">image</mat-icon> }
+                                                                                </span>
+                                                                                <span class="bo-cell-text">
+                                                                                    <a class="bo-cell-title" [routerLink]="['/products', item.productId]">{{ item.productName || item.name }}</a>
+                                                                                    <span class="bo-cell-sub">{{ item.quantity }} × {{ item.price | number:'1.0-0' }} FCFA</span>
+                                                                                </span>
+                                                                                <span class="price">{{ item.total | number:'1.0-0' }}<span class="currency">FCFA</span></span>
+                                                                            </li>
+                                                                        }
+                                                                    </ul>
+                                                                    <dl class="ao-totals">
+                                                                        <dt>Sous-total</dt><dd>{{ order.subtotal | number:'1.0-0' }} FCFA</dd>
+                                                                        <dt>Livraison</dt><dd>{{ order.shippingCost | number:'1.0-0' }} FCFA</dd>
+                                                                        @if (order.discount) { <dt>Remise</dt><dd>-{{ order.discount | number:'1.0-0' }} FCFA</dd> }
+                                                                        <dt>Total</dt><dd><strong>{{ order.total | number:'1.0-0' }} FCFA</strong></dd>
+                                                                    </dl>
+                                                                </section>
+                                                                <section>
+                                                                    <h2 class="ao-h">Livraison</h2>
+                                                                    <address>
+                                                                        <strong>{{ order.shippingAddress.fullName }}</strong><br>
+                                                                        {{ order.shippingAddress.street }}<br>
+                                                                        {{ order.shippingAddress.city }}, {{ order.shippingAddress.region }}<br>
+                                                                        {{ order.shippingAddress.phone }}
+                                                                        @if (order.shippingAddress.instructions) { <br><em>{{ order.shippingAddress.instructions }}</em> }
+                                                                    </address>
+                                                                    @if (order.notes) { <p><strong>Note du client :</strong> {{ order.notes }}</p> }
+                                                                    @if (order.cancelReason) { <p class="ao-danger"><strong>Motif d'annulation :</strong> {{ order.cancelReason }}</p> }
+                                                                    @if (order.transactionId) { <p class="bo-muted">Transaction : {{ order.transactionId }}</p> }
+                                                                </section>
+                                                                <section>
+                                                                    <h2 class="ao-h">Historique</h2>
+                                                                    <ol class="ao-history">
+                                                                        @for (event of order.history; track $index) {
+                                                                            <li>
+                                                                                <span class="status-pill" [attr.data-status]="event.status">{{ statusLabels[event.status] }}</span>
+                                                                                <span class="bo-cell-sub">{{ event.createdAt | date:'dd/MM/yyyy HH:mm' }}</span>
+                                                                                @if (event.note) { <p>{{ event.note }}</p> }
+                                                                            </li>
+                                                                        } @empty {
+                                                                            <li class="bo-muted">Aucun historique</li>
+                                                                        }
+                                                                    </ol>
+                                                                </section>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                }
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                            <div class="bo-table-foot">
+                                <mat-paginator [length]="total()" [pageIndex]="query().page - 1" [pageSize]="query().size"
+                                    [pageSizeOptions]="[10, 20, 50, 100]" (page)="onPage($event)"
+                                    aria-label="Pagination des commandes"></mat-paginator>
+                            </div>
+                        }
                     }
                 }
-            }
+            </div>
         </div>
     `,
     styles: [`
-        .page-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            gap: 1rem;
-            flex-wrap: wrap;
-            margin-bottom: 1.5rem;
-        }
-        .page-header h1 { font-size: 2rem; font-weight: 800; color: var(--text); margin: 0 0 0.25rem; }
-        .page-header p { color: var(--text-muted); margin: 0; }
-
-        .filters { display: flex; gap: 1rem; flex-wrap: wrap; }
-        .search-field { flex: 1; min-width: 240px; }
-
-        .table-wrapper {
-            background: var(--surface);
-            border-radius: 16px;
-            box-shadow: var(--shadow-sm);
-            overflow-x: auto;
-        }
-        .orders-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-        .orders-table th {
-            text-align: left;
-            padding: 0.875rem 1rem;
-            font-size: 0.75rem;
-            text-transform: uppercase;
-            color: var(--text-muted);
-            border-bottom: 1px solid var(--border);
-            white-space: nowrap;
-        }
-        .orders-table td { padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
-        .orders-table tr.expanded td { background: var(--surface-muted); border-bottom: none; }
-        .order-number { font-weight: 700; white-space: nowrap; }
-        .amount { font-weight: 700; white-space: nowrap; }
-        .customer { display: flex; flex-direction: column; }
-        .customer span, .muted { color: var(--text-muted); font-size: 0.85rem; }
-        .payment { display: flex; flex-direction: column; gap: 0.25rem; }
-        .pay-status { font-size: 0.75rem; font-weight: 600; }
-        .pay-status[data-status='paid'] { color: var(--success); }
-        .pay-status[data-status='failed'] { color: var(--danger); }
-        .pay-status[data-status='pending'] { color: var(--warning); }
-        .danger { color: var(--danger); }
-
-        .status-chip {
-            display: inline-block;
-            padding: 0.25rem 0.625rem;
-            border-radius: 999px;
-            font-size: 0.75rem;
-            font-weight: 600;
-            white-space: nowrap;
-        }
-        .status-chip[data-status='pending'] { color: var(--status-pending); background: var(--status-pending-bg); }
-        .status-chip[data-status='confirmed'] { color: var(--status-confirmed); background: var(--status-confirmed-bg); }
-        .status-chip[data-status='processing'] { color: var(--status-processing); background: var(--status-processing-bg); }
-        .status-chip[data-status='shipped'] { color: var(--status-shipped); background: var(--status-shipped-bg); }
-        .status-chip[data-status='delivered'] { color: var(--status-delivered); background: var(--status-delivered-bg); }
-        .status-chip[data-status='cancelled'] { color: var(--status-cancelled); background: var(--status-cancelled-bg); }
-        .status-chip[data-status='refunded'] { color: var(--status-refunded); background: var(--status-refunded-bg); }
-
-        .detail-row td { background: var(--surface-muted); }
-        .detail {
-            display: grid;
-            grid-template-columns: 2fr 1fr 1fr;
-            gap: 1.5rem;
-            padding: 0.5rem 0.5rem 1rem;
-        }
-        @media (max-width: 1024px) { .detail { grid-template-columns: 1fr; } }
-        .detail h3 { font-size: 0.95rem; font-weight: 700; margin: 0 0 0.75rem; }
-        .items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
-        .items li { display: flex; align-items: center; gap: 0.75rem; }
-        .items img { border-radius: 6px; object-fit: cover; }
-        .items a { flex: 1; color: var(--text); font-weight: 600; text-decoration: none; }
-        .items a:hover { text-decoration: underline; }
-        .totals { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem 1rem; margin: 1rem 0 0; }
-        .totals dt { color: var(--text-muted); }
-        .totals dd { margin: 0; text-align: right; }
-        address { font-style: normal; line-height: 1.6; }
-        .history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.75rem; }
-        .history li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-        .history p { flex-basis: 100%; margin: 0; font-size: 0.85rem; }
-
-        .sr-only {
-            position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-            overflow: hidden; clip: rect(0, 0, 0, 0); border: 0;
-        }
+        .ao-detail { display: grid; gap: var(--space-5); padding: var(--space-2) 0; color: var(--text-secondary); font-size: var(--text-sm); }
+        .ao-detail p { margin: var(--space-2) 0 0; }
+        .ao-h { margin: 0 0 var(--space-3); font-size: var(--text-base); }
+        .ao-items { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+        .ao-items li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); }
+        .ao-thumb { width: 40px; height: 40px; }
+        .ao-totals { display: grid; grid-template-columns: 1fr auto; gap: var(--space-1) var(--space-4); margin: var(--space-3) 0 0; }
+        .ao-totals dd { margin: 0; text-align: right; color: var(--text); }
+        address { font-style: normal; line-height: var(--leading-normal); }
+        .ao-danger { color: var(--danger); }
+        .ao-history { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+        .ao-history li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+        .ao-history p { flex-basis: 100%; margin: 0; }
+        @media (min-width: 1024px) { .ao-detail { grid-template-columns: 2fr 1fr 1fr; } }
     `]
 })
 export class AdminOrdersComponent {

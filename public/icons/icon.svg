@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="LocalMarket">
+  <rect width="512" height="512" rx="112" fill="#15803d"/>
+  <path d="M120 214h272l-22 170a32 32 0 0 1-32 28H174a32 32 0 0 1-32-28z" fill="#fff"/>
+  <path d="M184 214v-28a72 72 0 0 1 144 0v28" fill="none" stroke="#fff" stroke-width="28" stroke-linecap="round"/>
+  <path d="m256 262 13 27 30 4-22 21 5 30-26-14-26 14 5-30-22-21 30-4z" fill="#d97706"/>
+</svg>

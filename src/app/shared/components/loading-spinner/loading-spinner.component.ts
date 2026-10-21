@@ -7,10 +7,13 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
     standalone: true,
     imports: [CommonModule, MatProgressSpinnerModule],
     template: `
-        <div class="loading-container" [class.fullscreen]="fullscreen" [class.overlay]="overlay">
+        <div class="loading-container" [class.fullscreen]="fullscreen" [class.overlay]="overlay"
+             role="status" aria-live="polite">
             <div class="loading-content">
-                <mat-spinner [diameter]="size" [color]="color"></mat-spinner>
-                <p *ngIf="message" class="loading-message">{{ message }}</p>
+                <mat-spinner [diameter]="size" [color]="color" aria-hidden="true"
+                             [class.is-accent]="color === 'accent'" [class.is-warn]="color === 'warn'"></mat-spinner>
+                <p *ngIf="message; else srLabel" class="loading-message">{{ message }}</p>
+                <ng-template #srLabel><span class="sr-only">Chargement…</span></ng-template>
             </div>
         </div>
     `,
@@ -19,34 +22,36 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
             display: flex;
             align-items: center;
             justify-content: center;
-            padding: 3rem;
+            padding: var(--space-12) var(--space-4);
+            animation: lm-fade-in var(--dur-slow) var(--ease) both;
         }
-
         .loading-container.fullscreen {
             position: fixed;
             inset: 0;
-            background: rgba(255, 255, 255, 0.9);
-            z-index: 9999;
+            z-index: var(--z-overlay);
+            background: rgb(255 255 255 / 0.9);
+            backdrop-filter: blur(2px);
         }
-
         .loading-container.overlay {
             position: absolute;
             inset: 0;
-            background: rgba(255, 255, 255, 0.95);
-            z-index: 100;
+            z-index: 2;
+            border-radius: inherit;
+            background: rgb(255 255 255 / 0.85);
         }
-
         .loading-content {
             display: flex;
             flex-direction: column;
             align-items: center;
-            gap: 1rem;
+            gap: var(--space-4);
         }
-
+        mat-spinner { --mat-progress-spinner-active-indicator-color: var(--primary); }
+        mat-spinner.is-accent { --mat-progress-spinner-active-indicator-color: var(--accent); }
+        mat-spinner.is-warn { --mat-progress-spinner-active-indicator-color: var(--danger); }
         .loading-message {
-            color: #6b7280;
-            font-size: 0.95rem;
             margin: 0;
+            color: var(--text-secondary);
+            font-size: var(--text-sm);
             text-align: center;
         }
     `]

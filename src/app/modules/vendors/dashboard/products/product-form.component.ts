@@ -14,7 +14,6 @@ import {
   ValidatorFn,
   Validators
 } from '@angular/forms';
-import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -27,7 +26,6 @@ import { NotificationService } from '@core/services/notification.service';
 import { PRODUCT_UNITS, Product, ProductInput, ProductUnit } from '@shared/models/product.model';
 import { Category } from '@shared/models/category.model';
 import { ApiError } from '@shared/models/common.model';
-import { LoadingSpinnerComponent } from '@shared/components/loading-spinner/loading-spinner.component';
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 
 const MAX_IMAGES = 10;
@@ -54,242 +52,276 @@ interface ValidationDetail {
   standalone: true,
   imports: [
     CommonModule, ReactiveFormsModule, RouterLink,
-    MatButtonModule, MatIconModule, MatFormFieldModule, MatInputModule, MatSelectModule, MatSlideToggleModule,
-    LoadingSpinnerComponent, ErrorStateComponent
+MatIconModule, MatFormFieldModule, MatInputModule, MatSelectModule, MatSlideToggleModule,
+ErrorStateComponent
   ],
   template: `
-    <div class="pf-header">
+    <header class="page-header animate-in">
       <div>
-        <a class="pf-back" routerLink="/vendor-dashboard/products"><mat-icon>arrow_back</mat-icon> Mes produits</a>
-        <h1 class="pf-title">{{ isEdit() ? 'Modifier le produit' : 'Nouveau produit' }}</h1>
+        <a class="bo-back" routerLink="/vendor-dashboard/products"><mat-icon aria-hidden="true">arrow_back</mat-icon> Mes produits</a>
+        <h1>{{ isEdit() ? 'Modifier le produit' : 'Nouveau produit' }}</h1>
+        <p class="page-subtitle">Les champs marqués * sont obligatoires. Un produit masqué reste un brouillon invisible des clients.</p>
       </div>
-    </div>
+    </header>
 
     @if (isLoading()) {
-      <app-loading-spinner message="Chargement du produit…"></app-loading-spinner>
+      <div class="bo-stack" aria-busy="true" aria-label="Chargement du produit">
+        @for (i of [1, 2, 3]; track i) { <div class="skeleton pf-skel"></div> }
+      </div>
     } @else if (loadError()) {
       <app-error-state title="Produit introuvable" message="Impossible de charger ce produit." (retry)="retry()"></app-error-state>
     } @else {
       <form [formGroup]="form" (ngSubmit)="submit()" class="pf-layout" novalidate>
-
-        @if (generalErrors().length > 0) {
-          <div class="pf-alert" role="alert">
-            <mat-icon>error_outline</mat-icon>
-            <ul>@for (e of generalErrors(); track $index) { <li>{{ e }}</li> }</ul>
-          </div>
-        }
-
-        <!-- ── Informations ── -->
-        <section class="pf-card">
-          <h2 class="pf-card-title">Informations</h2>
-          <mat-form-field appearance="outline" class="pf-field">
-            <mat-label>Nom du produit</mat-label>
-            <input matInput formControlName="name" maxlength="200" required>
-            <mat-hint align="end">{{ form.controls.name.value.length }}/200</mat-hint>
-            @if (form.controls.name.hasError('required')) { <mat-error>Le nom est obligatoire</mat-error> }
-            @if (form.controls.name.hasError('minlength')) { <mat-error>2 caractères minimum</mat-error> }
-            @if (form.controls.name.hasError('server')) { <mat-error>{{ form.controls.name.getError('server') }}</mat-error> }
-          </mat-form-field>
-
-          <mat-form-field appearance="outline" class="pf-field">
-            <mat-label>Description</mat-label>
-            <textarea matInput formControlName="description" rows="5" maxlength="10000"></textarea>
-            @if (form.controls.description.hasError('server')) { <mat-error>{{ form.controls.description.getError('server') }}</mat-error> }
-          </mat-form-field>
-
-          <div class="pf-row2">
-            <mat-form-field appearance="outline" class="pf-field">
-              <mat-label>Catégorie</mat-label>
-              <mat-select formControlName="categoryId" required>
-                @for (c of categories(); track c.id) { <mat-option [value]="c.id">{{ c.name }}</mat-option> }
-              </mat-select>
-              @if (form.controls.categoryId.hasError('required')) { <mat-error>Choisissez une catégorie</mat-error> }
-              @if (form.controls.categoryId.hasError('server')) { <mat-error>{{ form.controls.categoryId.getError('server') }}</mat-error> }
-            </mat-form-field>
-            <mat-form-field appearance="outline" class="pf-field">
-              <mat-label>Sous-catégorie (optionnel)</mat-label>
-              <input matInput formControlName="subCategory" maxlength="100">
-              @if (form.controls.subCategory.hasError('server')) { <mat-error>{{ form.controls.subCategory.getError('server') }}</mat-error> }
-            </mat-form-field>
-          </div>
-        </section>
-
-        <!-- ── Prix & stock ── -->
-        <section class="pf-card">
-          <h2 class="pf-card-title">Prix & stock</h2>
-          <div class="pf-row3">
-            <mat-form-field appearance="outline" class="pf-field">
-              <mat-label>Prix (FCFA)</mat-label>
-              <input matInput type="number" formControlName="price" min="0" step="1" required>
-              @if (form.controls.price.hasError('required')) { <mat-error>Le prix est obligatoire</mat-error> }
-              @if (form.controls.price.hasError('min')) { <mat-error>Le prix doit être positif</mat-error> }
-              @if (form.controls.price.hasError('max')) { <mat-error>Prix trop élevé</mat-error> }
-              @if (form.controls.price.hasError('pattern')) { <mat-error>Montant entier uniquement</mat-error> }
-              @if (form.controls.price.hasError('server')) { <mat-error>{{ form.controls.price.getError('server') }}</mat-error> }
-            </mat-form-field>
-            <mat-form-field appearance="outline" class="pf-field">
-              <mat-label>Prix barré (optionnel)</mat-label>
-              <input matInput type="number" formControlName="compareAtPrice" min="0" step="1">
-              @if (form.controls.compareAtPrice.hasError('min')) { <mat-error>Doit être positif</mat-error> }
-              @if (form.controls.compareAtPrice.hasError('server')) { <mat-error>{{ form.controls.compareAtPrice.getError('server') }}</mat-error> }
-            </mat-form-field>
-            <mat-form-field appearance="outline" class="pf-field">
-              <mat-label>Unité</mat-label>
-              <mat-select formControlName="unit">
-                @for (u of units; track u) { <mat-option [value]="u">{{ u }}</mat-option> }
-              </mat-select>
-            </mat-form-field>
-          </div>
-          <div class="pf-row3">
-            <mat-form-field appearance="outline" class="pf-field">
-              <mat-label>Stock</mat-label>
-              <input matInput type="number" formControlName="stock" min="0" step="1">
-              @if (form.controls.stock.hasError('min')) { <mat-error>Le stock ne peut pas être négatif</mat-error> }
-              @if (form.controls.stock.hasError('server')) { <mat-error>{{ form.controls.stock.getError('server') }}</mat-error> }
-            </mat-form-field>
-            <mat-form-field appearance="outline" class="pf-field">
-              <mat-label>Commande minimum</mat-label>
-              <input matInput type="number" formControlName="minOrder" min="1" step="1">
-              @if (form.controls.minOrder.hasError('min') || form.controls.minOrder.hasError('required')) { <mat-error>Au moins 1</mat-error> }
-              @if (form.controls.minOrder.hasError('server')) { <mat-error>{{ form.controls.minOrder.getError('server') }}</mat-error> }
-            </mat-form-field>
-            <mat-form-field appearance="outline" class="pf-field">
-              <mat-label>Commande maximum (optionnel)</mat-label>
-              <input matInput type="number" formControlName="maxOrder" min="1" step="1">
-              @if (form.controls.maxOrder.hasError('min')) { <mat-error>Au moins 1</mat-error> }
-              @if (form.controls.maxOrder.hasError('server')) { <mat-error>{{ form.controls.maxOrder.getError('server') }}</mat-error> }
-            </mat-form-field>
-          </div>
-          @if (form.hasError('orderRange') && (form.controls.maxOrder.touched || form.controls.minOrder.touched)) {
-            <p class="pf-error" role="alert">La commande maximum doit être supérieure ou égale à la commande minimum.</p>
-          }
-        </section>
-
-        <!-- ── Images ── -->
-        <section class="pf-card">
-          <h2 class="pf-card-title">Images <span class="pf-count">{{ images.length }}/{{ maxImages }}</span></h2>
-          <p class="pf-help">Ajoutez des liens (URL https) vers les photos du produit. La première image est l'image principale.</p>
-          <div class="pf-add-row">
-            <mat-form-field appearance="outline" class="pf-field pf-grow">
-              <mat-label>URL de l'image</mat-label>
-              <input matInput [formControl]="imageUrl" type="url" placeholder="https://…" (keydown.enter)="$event.preventDefault(); addImage()">
-              @if (imageUrl.hasError('pattern')) { <mat-error>URL invalide (http(s)://…)</mat-error> }
-            </mat-form-field>
-            <button mat-stroked-button type="button" (click)="addImage()" [disabled]="!imageUrl.value || imageUrl.invalid || images.length >= maxImages">
-              <mat-icon>add_photo_alternate</mat-icon> Ajouter
-            </button>
-          </div>
-          @if (form.controls.images.hasError('server')) { <p class="pf-error">{{ form.controls.images.getError('server') }}</p> }
-          <ul class="pf-images">
-            @for (ctrl of images.controls; track ctrl; let i = $index) {
-              <li class="pf-image">
-                <img [src]="ctrl.value" [alt]="'Image ' + (i + 1) + ' du produit'" loading="lazy">
-                @if (i === 0) { <span class="pf-main">Principale</span> }
-                <div class="pf-image-actions">
-                  @if (i > 0) {
-                    <button type="button" mat-icon-button (click)="moveImageFirst(i)" aria-label="Définir comme image principale"><mat-icon>star</mat-icon></button>
-                  }
-                  <button type="button" mat-icon-button (click)="removeImage(i)" [attr.aria-label]="'Retirer l’image ' + (i + 1)"><mat-icon>close</mat-icon></button>
+        <div class="bo-form">
+          <div aria-live="polite">
+            @if (generalErrors().length > 0) {
+              <div class="bo-alert" data-tone="danger" role="alert">
+                <mat-icon aria-hidden="true">error_outline</mat-icon>
+                <div>
+                  <strong>L'enregistrement a échoué</strong>
+                  <ul>@for (e of generalErrors(); track $index) { <li>{{ e }}</li> }</ul>
                 </div>
-              </li>
-            }
-          </ul>
-        </section>
-
-        <!-- ── Tags & attributs ── -->
-        <section class="pf-card">
-          <h2 class="pf-card-title">Étiquettes & caractéristiques</h2>
-          <mat-form-field appearance="outline" class="pf-field">
-            <mat-label>Étiquettes (séparées par des virgules)</mat-label>
-            <input matInput formControlName="tags" placeholder="bio, local, frais">
-            <mat-hint>{{ tagList().length }}/{{ maxTags }}</mat-hint>
-            @if (form.controls.tags.hasError('maxTags')) { <mat-error>{{ maxTags }} étiquettes maximum</mat-error> }
-            @if (form.controls.tags.hasError('server')) { <mat-error>{{ form.controls.tags.getError('server') }}</mat-error> }
-          </mat-form-field>
-
-          <div class="pf-attrs" formArrayName="attributes">
-            @for (attr of attributes.controls; track attr; let i = $index) {
-              <div class="pf-attr-row" [formGroupName]="i">
-                <mat-form-field appearance="outline" class="pf-field">
-                  <mat-label>Caractéristique</mat-label>
-                  <input matInput formControlName="key" [attr.list]="'attr-suggestions'">
-                </mat-form-field>
-                <mat-form-field appearance="outline" class="pf-field pf-grow">
-                  <mat-label>Valeur</mat-label>
-                  <input matInput formControlName="value">
-                </mat-form-field>
-                <button type="button" mat-icon-button (click)="removeAttribute(i)" [attr.aria-label]="'Retirer la caractéristique ' + (i + 1)">
-                  <mat-icon>delete_outline</mat-icon>
-                </button>
               </div>
             }
-            <datalist id="attr-suggestions">
-              @for (s of attributeSuggestions; track s) { <option [value]="s"></option> }
-            </datalist>
           </div>
-          <button mat-stroked-button type="button" (click)="addAttribute()">
-            <mat-icon>add</mat-icon> Ajouter une caractéristique (origine, certification…)
-          </button>
-        </section>
 
-        <!-- ── Publication ── -->
-        <section class="pf-card pf-footer-card">
-          <mat-slide-toggle formControlName="isActive" color="primary">
-            {{ form.controls.isActive.value ? 'Produit visible dans le catalogue' : 'Produit masqué (brouillon)' }}
-          </mat-slide-toggle>
-          <div class="pf-actions">
-            <a mat-button routerLink="/vendor-dashboard/products">Annuler</a>
-            <button mat-flat-button color="primary" type="submit" [disabled]="saving()">
-              <mat-icon>{{ saving() ? 'hourglass_empty' : 'save' }}</mat-icon>
+          <!-- Informations -->
+          <section class="bo-section" aria-labelledby="pf-info">
+            <div class="bo-section-head">
+              <span class="bo-section-icon" aria-hidden="true"><mat-icon>description</mat-icon></span>
+              <div>
+                <h2 id="pf-info">Informations</h2>
+                <p class="bo-help">Un nom clair et une description précise (origine, goût, usage) aident vos clients à choisir.</p>
+              </div>
+            </div>
+            <div class="bo-fields">
+              <mat-form-field appearance="outline" class="bo-span-all">
+                <mat-label>Nom du produit</mat-label>
+                <input matInput formControlName="name" maxlength="200" required>
+                <mat-hint align="end">{{ form.controls.name.value.length }}/200</mat-hint>
+                @if (form.controls.name.hasError('required')) { <mat-error>Le nom est obligatoire</mat-error> }
+                @if (form.controls.name.hasError('minlength')) { <mat-error>2 caractères minimum</mat-error> }
+                @if (form.controls.name.hasError('server')) { <mat-error>{{ form.controls.name.getError('server') }}</mat-error> }
+              </mat-form-field>
+              <mat-form-field appearance="outline" class="bo-span-all">
+                <mat-label>Description</mat-label>
+                <textarea matInput formControlName="description" rows="5" maxlength="10000"></textarea>
+                @if (form.controls.description.hasError('server')) { <mat-error>{{ form.controls.description.getError('server') }}</mat-error> }
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Catégorie</mat-label>
+                <mat-select formControlName="categoryId" required>
+                  @for (c of categories(); track c.id) { <mat-option [value]="c.id">{{ c.name }}</mat-option> }
+                </mat-select>
+                @if (form.controls.categoryId.hasError('required')) { <mat-error>Choisissez une catégorie</mat-error> }
+                @if (form.controls.categoryId.hasError('server')) { <mat-error>{{ form.controls.categoryId.getError('server') }}</mat-error> }
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Sous-catégorie (optionnel)</mat-label>
+                <input matInput formControlName="subCategory" maxlength="100">
+                @if (form.controls.subCategory.hasError('server')) { <mat-error>{{ form.controls.subCategory.getError('server') }}</mat-error> }
+              </mat-form-field>
+            </div>
+          </section>
+
+          <!-- Prix & stock -->
+          <section class="bo-section" aria-labelledby="pf-price">
+            <div class="bo-section-head">
+              <span class="bo-section-icon" data-tone="accent" aria-hidden="true"><mat-icon>sell</mat-icon></span>
+              <div>
+                <h2 id="pf-price">Prix & stock</h2>
+                <p class="bo-help">Montants entiers en FCFA. Le prix barré affiche une promotion ; sous 5 unités, le stock est signalé « faible ».</p>
+              </div>
+            </div>
+            <div class="bo-fields bo-fields-3">
+              <mat-form-field appearance="outline">
+                <mat-label>Prix (FCFA)</mat-label>
+                <input matInput type="number" inputmode="numeric" formControlName="price" min="0" step="1" required>
+                @if (form.controls.price.hasError('required')) { <mat-error>Le prix est obligatoire</mat-error> }
+                @if (form.controls.price.hasError('min')) { <mat-error>Le prix doit être positif</mat-error> }
+                @if (form.controls.price.hasError('max')) { <mat-error>Prix trop élevé</mat-error> }
+                @if (form.controls.price.hasError('pattern')) { <mat-error>Montant entier uniquement</mat-error> }
+                @if (form.controls.price.hasError('server')) { <mat-error>{{ form.controls.price.getError('server') }}</mat-error> }
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Prix barré (optionnel)</mat-label>
+                <input matInput type="number" inputmode="numeric" formControlName="compareAtPrice" min="0" step="1">
+                @if (form.controls.compareAtPrice.hasError('min')) { <mat-error>Doit être positif</mat-error> }
+                @if (form.controls.compareAtPrice.hasError('server')) { <mat-error>{{ form.controls.compareAtPrice.getError('server') }}</mat-error> }
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Unité de vente</mat-label>
+                <mat-select formControlName="unit">
+                  @for (u of units; track u) { <mat-option [value]="u">{{ u }}</mat-option> }
+                </mat-select>
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Stock</mat-label>
+                <input matInput type="number" inputmode="numeric" formControlName="stock" min="0" step="1">
+                @if (form.controls.stock.hasError('min')) { <mat-error>Le stock ne peut pas être négatif</mat-error> }
+                @if (form.controls.stock.hasError('server')) { <mat-error>{{ form.controls.stock.getError('server') }}</mat-error> }
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Commande minimum</mat-label>
+                <input matInput type="number" inputmode="numeric" formControlName="minOrder" min="1" step="1">
+                @if (form.controls.minOrder.hasError('min') || form.controls.minOrder.hasError('required')) { <mat-error>Au moins 1</mat-error> }
+                @if (form.controls.minOrder.hasError('server')) { <mat-error>{{ form.controls.minOrder.getError('server') }}</mat-error> }
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Commande maximum (optionnel)</mat-label>
+                <input matInput type="number" inputmode="numeric" formControlName="maxOrder" min="1" step="1">
+                @if (form.controls.maxOrder.hasError('min')) { <mat-error>Au moins 1</mat-error> }
+                @if (form.controls.maxOrder.hasError('server')) { <mat-error>{{ form.controls.maxOrder.getError('server') }}</mat-error> }
+              </mat-form-field>
+            </div>
+            @if (form.hasError('orderRange') && (form.controls.maxOrder.touched || form.controls.minOrder.touched)) {
+              <p class="bo-field-error" role="alert">La commande maximum doit être supérieure ou égale à la commande minimum.</p>
+            }
+          </section>
+
+          <!-- Images -->
+          <section class="bo-section" aria-labelledby="pf-images">
+            <div class="bo-section-head">
+              <span class="bo-section-icon" data-tone="info" aria-hidden="true"><mat-icon>photo_library</mat-icon></span>
+              <div>
+                <h2 id="pf-images">Photos <span class="bo-count">{{ images.length }}/{{ maxImages }}</span></h2>
+                <p class="bo-help">Collez le lien (https) d'une photo nette, de préférence carrée. La première image est l'image principale.</p>
+              </div>
+            </div>
+            <div class="bo-inline">
+              <mat-form-field appearance="outline">
+                <mat-label>URL de l'image</mat-label>
+                <input matInput [formControl]="imageUrl" type="url" inputmode="url" placeholder="https://…" (keydown.enter)="$event.preventDefault(); addImage()">
+                @if (imageUrl.hasError('pattern')) { <mat-error>URL invalide (http(s)://…)</mat-error> }
+              </mat-form-field>
+              <button type="button" class="btn btn-secondary" (click)="addImage()" [disabled]="!imageUrl.value || imageUrl.invalid || images.length >= maxImages">
+                <mat-icon aria-hidden="true">add_photo_alternate</mat-icon> Ajouter
+              </button>
+            </div>
+            @if (form.controls.images.hasError('server')) { <p class="bo-field-error" role="alert">{{ form.controls.images.getError('server') }}</p> }
+            <ul class="bo-images" aria-live="polite">
+              @for (ctrl of images.controls; track ctrl; let i = $index) {
+                <li class="bo-image">
+                  <img [src]="ctrl.value" [alt]="'Photo ' + (i + 1) + ' du produit'" loading="lazy">
+                  @if (i === 0) { <span class="badge badge-primary">Principale</span> }
+                  <div class="bo-image-actions">
+                    @if (i > 0) {
+                      <button type="button" class="btn btn-outline btn-icon" (click)="moveImageFirst(i)"
+                        [attr.aria-label]="'Définir la photo ' + (i + 1) + ' comme principale'" title="Définir comme principale">
+                        <mat-icon aria-hidden="true">star</mat-icon>
+                      </button>
+                    }
+                    <button type="button" class="btn btn-outline btn-icon" (click)="removeImage(i)"
+                      [attr.aria-label]="'Retirer la photo ' + (i + 1)" title="Retirer">
+                      <mat-icon aria-hidden="true">close</mat-icon>
+                    </button>
+                  </div>
+                </li>
+              } @empty {
+                <li class="bo-dropzone"><mat-icon aria-hidden="true">image</mat-icon>Aucune photo</li>
+              }
+            </ul>
+          </section>
+
+          <!-- Étiquettes & caractéristiques -->
+          <section class="bo-section" aria-labelledby="pf-attrs">
+            <div class="bo-section-head">
+              <span class="bo-section-icon" data-tone="gold" aria-hidden="true"><mat-icon>label</mat-icon></span>
+              <div>
+                <h2 id="pf-attrs">Étiquettes & caractéristiques</h2>
+                <p class="bo-help">Les étiquettes facilitent la recherche ; les caractéristiques (origine, certification…) s'affichent sur la fiche.</p>
+              </div>
+            </div>
+            <mat-form-field appearance="outline" class="pf-full">
+              <mat-label>Étiquettes (séparées par des virgules)</mat-label>
+              <input matInput formControlName="tags" placeholder="bio, local, frais">
+              <mat-hint>{{ tagList().length }}/{{ maxTags }}</mat-hint>
+              @if (form.controls.tags.hasError('maxTags')) { <mat-error>{{ maxTags }} étiquettes maximum</mat-error> }
+              @if (form.controls.tags.hasError('server')) { <mat-error>{{ form.controls.tags.getError('server') }}</mat-error> }
+            </mat-form-field>
+
+            <div class="pf-attrs" formArrayName="attributes">
+              @for (attr of attributes.controls; track attr; let i = $index) {
+                <div class="bo-pair" [formGroupName]="i">
+                  <mat-form-field appearance="outline">
+                    <mat-label>Caractéristique</mat-label>
+                    <input matInput formControlName="key" [attr.list]="'attr-suggestions'">
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Valeur</mat-label>
+                    <input matInput formControlName="value">
+                  </mat-form-field>
+                  <button type="button" class="btn btn-ghost btn-icon" (click)="removeAttribute(i)" [attr.aria-label]="'Retirer la caractéristique ' + (i + 1)">
+                    <mat-icon aria-hidden="true">delete_outline</mat-icon>
+                  </button>
+                </div>
+              }
+              <datalist id="attr-suggestions">
+                @for (s of attributeSuggestions; track s) { <option [value]="s"></option> }
+              </datalist>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" (click)="addAttribute()">
+              <mat-icon aria-hidden="true">add</mat-icon> Ajouter une caractéristique
+            </button>
+          </section>
+
+          <!-- Publication + enregistrement -->
+          <div class="bo-savebar">
+            <mat-slide-toggle formControlName="isActive" class="bo-savebar-info">
+              {{ form.controls.isActive.value ? 'Visible dans le catalogue' : 'Masqué (brouillon)' }}
+            </mat-slide-toggle>
+            <a class="btn btn-ghost" routerLink="/vendor-dashboard/products">Annuler</a>
+            <button type="submit" class="btn btn-primary" [disabled]="saving()">
+              <mat-icon aria-hidden="true">{{ saving() ? 'hourglass_empty' : 'save' }}</mat-icon>
               {{ saving() ? 'Enregistrement…' : (isEdit() ? 'Enregistrer' : 'Créer le produit') }}
             </button>
           </div>
-        </section>
+        </div>
+
+        <!-- Aperçu -->
+        <aside class="pf-preview" aria-label="Aperçu de la fiche produit">
+          <p class="eyebrow">Aperçu</p>
+          <div class="pf-preview-card">
+            <div class="pf-preview-img">
+              @if (images.length > 0) { <img [src]="images.at(0).value" alt=""> }
+              @else { <mat-icon aria-hidden="true">image</mat-icon> }
+            </div>
+            <div class="pf-preview-body">
+              <p class="bo-cell-title">{{ form.controls.name.value || 'Nom du produit' }}</p>
+              <p class="price">{{ (form.controls.price.value ?? 0) | number:'1.0-0' }}<span class="currency">FCFA / {{ form.controls.unit.value }}</span></p>
+              @if (form.controls.compareAtPrice.value) {
+                <p class="price-compare">{{ form.controls.compareAtPrice.value | number:'1.0-0' }} FCFA</p>
+              }
+              <span class="badge" [class.badge-success]="form.controls.isActive.value">
+                {{ form.controls.isActive.value ? 'Visible' : 'Brouillon' }}
+              </span>
+            </div>
+          </div>
+        </aside>
       </form>
     }
   `,
   styles: [`
-    .pf-header { margin-bottom: 20px; }
-    .pf-back { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8rem; color: #64748b; text-decoration: none; }
-    .pf-back mat-icon { font-size: 16px; width: 16px; height: 16px; }
-    .pf-title { font-size: 1.5rem; font-weight: 800; color: #0f172a; margin: 6px 0 0; }
-    .pf-layout { display: flex; flex-direction: column; gap: 16px; max-width: 920px; }
-    .pf-card {
-      background: white; border-radius: 14px; padding: 20px;
-      border: 1px solid #f1f5f9; box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    .pf-skel { height: 220px; border-radius: var(--radius-lg); }
+    .pf-layout { display: grid; gap: var(--space-5); align-items: start; }
+    .pf-full { width: 100%; }
+    .pf-attrs { display: grid; margin: var(--space-2) 0; }
+    .pf-preview { display: none; }
+    .pf-preview-card {
+      overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg);
+      background: var(--surface); box-shadow: var(--shadow-sm);
     }
-    .pf-card-title { font-size: 0.95rem; font-weight: 700; color: #0f172a; margin: 0 0 14px; display: flex; align-items: center; gap: 8px; }
-    .pf-count { font-size: 0.72rem; font-weight: 600; color: #94a3b8; }
-    .pf-help { font-size: 0.78rem; color: #94a3b8; margin: -6px 0 12px; }
-    .pf-field { width: 100%; display: block; }
-    .pf-grow { flex: 1; }
-    .pf-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .pf-row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-    .pf-error { color: var(--danger); font-size: 0.78rem; margin: 0; }
-    .pf-alert {
-      display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px;
-      background: var(--danger-soft); color: var(--danger); font-size: 0.82rem;
+    .pf-preview-img {
+      display: grid; place-items: center; aspect-ratio: 4 / 3;
+      background: var(--surface-muted); color: var(--text-muted);
     }
-    .pf-alert ul { margin: 0; padding-left: 16px; }
-    .pf-add-row { display: flex; gap: 10px; align-items: flex-start; }
-    .pf-add-row button { margin-top: 8px; }
-    .pf-images { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
-    .pf-image { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; border: 1px solid #f1f5f9; background: #f8fafc; }
-    .pf-image img { width: 100%; height: 100%; object-fit: cover; }
-    .pf-main {
-      position: absolute; left: 6px; top: 6px; font-size: 0.62rem; font-weight: 700;
-      background: var(--primary); color: var(--on-primary); padding: 2px 6px; border-radius: 6px;
-    }
-    .pf-image-actions { position: absolute; right: 2px; top: 2px; display: flex; background: rgba(255,255,255,0.85); border-radius: 8px; }
-    .pf-attrs { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
-    .pf-attr-row { display: grid; grid-template-columns: 200px 1fr 40px; gap: 10px; align-items: flex-start; }
-    .pf-attr-row button { margin-top: 8px; }
-    .pf-footer-card { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
-    .pf-actions { display: flex; gap: 10px; }
-    @media (max-width: 700px) {
-      .pf-row2, .pf-row3 { grid-template-columns: 1fr; }
-      .pf-attr-row { grid-template-columns: 1fr 40px; }
-      .pf-attr-row .pf-grow { grid-column: 1; }
+    .pf-preview-img img { width: 100%; height: 100%; object-fit: cover; }
+    .pf-preview-body { display: grid; gap: var(--space-1); padding: var(--space-4); }
+    .pf-preview-body p { margin: 0; }
+    .pf-preview-body .badge { justify-self: start; }
+    @media (min-width: 1280px) {
+      .pf-layout { grid-template-columns: minmax(0, 1fr) 280px; }
+      .pf-preview { display: block; position: sticky; top: calc(var(--header-height) + 72px); }
     }
   `]
 })

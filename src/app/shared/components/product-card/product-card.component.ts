@@ -1,18 +1,18 @@
 import { Component, Input, Output, EventEmitter, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { MatCardModule } from '@angular/material/card';
-import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatChipsModule } from '@angular/material/chips';
-import { MatTooltipModule } from '@angular/material/tooltip';
 
 import { Product } from '@shared/models/product.model';
 import { CartService } from '@core/services/cart.service';
 import { WishlistService } from '@core/services/wishlist.service';
 import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
 
-/** Image neutre affichée quand un produit n'a pas d'image ou qu'elle ne se charge pas. */
+/**
+ * Image neutre affichée quand un produit n'a pas d'image ou qu'elle ne se charge pas.
+ * (Ressource SVG autonome : les variables CSS n'y sont pas disponibles, les teintes
+ * reprennent --surface-muted et --border-strong.)
+ */
 export const PRODUCT_IMAGE_FALLBACK =
   'data:image/svg+xml;charset=UTF-8,' +
   encodeURIComponent(
@@ -32,271 +32,124 @@ export function useImageFallback(event: Event, fallback = PRODUCT_IMAGE_FALLBACK
 @Component({
     selector: 'app-product-card',
     standalone: true,
-    imports: [
-        CommonModule,
-        RouterLink,
-        MatCardModule,
-        MatButtonModule,
-        MatIconModule,
-        MatChipsModule,
-        MatTooltipModule,
-        RatingStarsComponent
-    ],
+    imports: [CommonModule, RouterLink, MatIconModule, RatingStarsComponent],
     template: `
-    <!-- Grid View -->
-    <mat-card *ngIf="viewMode === 'grid'" class="h-full flex flex-col product-card transition-all duration-300 hover:shadow-lg group">
-      <!-- Image Container -->
-      <div class="relative overflow-hidden bg-gray-100 image-container-grid">
-        <!-- Badge Local -->
-        <div class="absolute top-2 left-2 z-10" *ngIf="originLabel">
-          <span class="bg-green-600 text-white text-xs font-bold px-2 py-1 rounded-full shadow-sm flex items-center gap-1">
-            <mat-icon class="text-xs h-3 w-3" aria-hidden="true">place</mat-icon>
-            {{ originLabel }}
-          </span>
-        </div>
-
-        <!-- Badge Promo -->
-        <div *ngIf="hasDiscount" class="absolute top-2 right-2 z-10">
-          <span class="bg-red-500 text-white text-xs font-bold px-2 py-1 rounded shadow-sm">
-            -{{ discountPercentage }}%
-          </span>
-        </div>
-
-        <!-- Product Image -->
-        <a [routerLink]="['/products', product.id]" class="block w-full h-full" [attr.aria-label]="'Voir ' + product.name">
-          <img
-            [src]="mainImage"
-            [alt]="product.name"
-            class="product-image-grid"
-            loading="lazy"
-            (error)="onImageError($event)"
-          >
+    <article class="pc card-interactive" [class.pc--list]="viewMode === 'list'" [class.is-out]="outOfStock">
+      <div class="pc-media">
+        <a [routerLink]="['/products', product.id]" tabindex="-1" aria-hidden="true" class="pc-img-link">
+          <img [src]="mainImage" alt="" loading="lazy" (error)="onImageError($event)">
         </a>
-
-        <!-- Quick Actions (Hover) -->
-        <div class="absolute -bottom-10 left-0 right-0 p-2 flex justify-center gap-2 transition-all duration-300 group-hover:bottom-0 bg-gradient-to-t from-black/50 to-transparent">
-          <button mat-mini-fab color="accent" type="button" (click)="addToCart($event)" [disabled]="outOfStock"
-                  matTooltip="Ajouter au panier" [attr.aria-label]="'Ajouter ' + product.name + ' au panier'">
-            <mat-icon>add_shopping_cart</mat-icon>
-          </button>
-          <button mat-mini-fab type="button" class="!bg-white !text-gray-800" (click)="toggleWishlist($event)"
-                  [matTooltip]="inWishlist ? 'Retirer des favoris' : 'Ajouter aux favoris'"
-                  [attr.aria-label]="(inWishlist ? 'Retirer des favoris : ' : 'Ajouter aux favoris : ') + product.name"
-                  [attr.aria-pressed]="inWishlist">
-            <mat-icon>{{ inWishlist ? 'favorite' : 'favorite_border' }}</mat-icon>
-          </button>
+        <div class="pc-badges">
+          <span *ngIf="hasDiscount" class="badge badge-accent">-{{ discountPercentage }} %</span>
+          <span *ngIf="product.featured" class="badge pc-heart">
+            <mat-icon aria-hidden="true">favorite</mat-icon><span class="truncate">Coup de cœur</span>
+          </span>
+          <span *ngIf="outOfStock" class="badge badge-danger">Rupture</span>
         </div>
+        <button type="button" class="pc-wish" (click)="toggleWishlist($event)"
+                [attr.aria-label]="(inWishlist ? 'Retirer des favoris : ' : 'Ajouter aux favoris : ') + product.name"
+                [attr.aria-pressed]="inWishlist">
+          <mat-icon aria-hidden="true" [class.pop]="inWishlist">{{ inWishlist ? 'favorite' : 'favorite_border' }}</mat-icon>
+        </button>
       </div>
 
-      <!-- Content -->
-      <div class="p-4 flex-grow flex flex-col">
-        <!-- Vendeur -->
-        <a *ngIf="product.vendor; else noVendorGrid" [routerLink]="['/vendors', product.vendorId]"
-           class="text-xs text-gray-500 mb-1 flex items-center gap-1 no-underline hover:text-green-700">
-          <mat-icon class="text-xs h-3 w-3" aria-hidden="true">store</mat-icon>
-          <span class="truncate">{{ product.vendor.shopName }}</span>
-          <mat-icon *ngIf="product.vendor.verified" class="text-xs h-3 w-3 text-green-700" aria-label="Boutique vérifiée">verified</mat-icon>
-        </a>
-        <ng-template #noVendorGrid><div class="mb-1"></div></ng-template>
+      <div class="pc-body">
+        <h3 class="pc-title"><a [routerLink]="['/products', product.id]">{{ product.name }}</a></h3>
 
-        <!-- Titre -->
-        <a [routerLink]="['/products', product.id]" class="font-bold text-gray-800 mb-1 hover:text-green-700 line-clamp-2 no-underline">
-          {{ product.name }}
-        </a>
-
-        <!-- Rating -->
-        <div class="mb-2">
-            <app-rating-stars [rating]="product.rating || 0" [count]="product.reviewCount || 0" [size]="14"></app-rating-stars>
-        </div>
-
-        <div class="flex-grow"></div>
-
-        <!-- Prix et Actions -->
-        <div class="mt-2">
-          <div class="mb-3">
-            <div *ngIf="hasDiscount" class="text-xs text-gray-400 line-through">
-              {{ product.compareAtPrice | number:'1.0-0' }} FCFA
-            </div>
-            <div class="text-lg font-bold text-green-700">
-              {{ product.price | number:'1.0-0' }} FCFA
-              <span class="text-xs font-normal text-gray-500">/ {{ product.unit }}</span>
-            </div>
-          </div>
-
-          <!-- Bouton Ajouter au panier -->
-          <button
-            mat-raised-button
-            color="primary"
-            type="button"
-            class="w-full !py-2"
-            (click)="addToCart($event)"
-            [disabled]="outOfStock"
-          >
-            <mat-icon class="mr-1">add_shopping_cart</mat-icon>
-            {{ outOfStock ? 'Rupture de stock' : 'Ajouter au panier' }}
-          </button>
-        </div>
-      </div>
-    </mat-card>
-
-    <!-- List View -->
-    <mat-card *ngIf="viewMode === 'list'" class="product-card-list transition-all duration-300 hover:shadow-lg">
-      <div class="flex gap-4 p-4">
-        <!-- Image Container -->
-        <div class="relative overflow-hidden rounded-lg flex-shrink-0 list-image">
-          <!-- Badge Local -->
-          <div class="absolute top-2 left-2 z-10" *ngIf="originLabel">
-            <span class="bg-green-600 text-white text-xs font-bold px-2 py-1 rounded-full shadow-sm flex items-center gap-1">
-              <mat-icon class="text-xs h-3 w-3" aria-hidden="true">place</mat-icon>
-              {{ originLabel }}
-            </span>
-          </div>
-
-          <!-- Badge Promo -->
-          <div *ngIf="hasDiscount" class="absolute top-2 right-2 z-10">
-            <span class="bg-red-500 text-white text-xs font-bold px-2 py-1 rounded shadow-sm">
-              -{{ discountPercentage }}%
-            </span>
-          </div>
-
-          <!-- Product Image -->
-          <a [routerLink]="['/products', product.id]" class="block h-full w-full" [attr.aria-label]="'Voir ' + product.name">
-            <img
-              [src]="mainImage"
-              [alt]="product.name"
-              class="w-full h-full object-cover object-center transition-transform duration-300 hover:scale-105"
-              loading="lazy"
-              (error)="onImageError($event)"
-            >
+        <p *ngIf="product.vendor as v" class="pc-meta">
+          <a [routerLink]="['/vendors', product.vendorId]" class="pc-shop">
+            <span class="truncate">{{ v.shopName }}</span>
+            <mat-icon *ngIf="v.verified" class="pc-verified" aria-label="Boutique vérifiée">verified</mat-icon>
           </a>
-        </div>
+          <span *ngIf="locationLabel" class="pc-loc">
+            <mat-icon aria-hidden="true">place</mat-icon><span class="truncate">{{ locationLabel }}</span>
+          </span>
+        </p>
 
-        <!-- Content -->
-        <div class="flex-grow flex flex-col justify-between">
-          <div>
-            <!-- Vendeur -->
-            <a *ngIf="product.vendor" [routerLink]="['/vendors', product.vendorId]"
-               class="text-sm text-gray-500 mb-2 flex items-center gap-1 no-underline hover:text-green-700">
-              <mat-icon class="text-sm h-4 w-4" aria-hidden="true">store</mat-icon>
-              <span>{{ product.vendor.shopName }}</span>
-              <span *ngIf="product.vendor.location.city" class="text-gray-400">· {{ product.vendor.location.city }}</span>
-            </a>
+        <p *ngIf="viewMode === 'list' && product.description" class="pc-desc">{{ product.description }}</p>
 
-            <!-- Titre -->
-            <a [routerLink]="['/products', product.id]" class="text-xl font-bold text-gray-800 mb-2 hover:text-green-700 line-clamp-2 no-underline block">
-              {{ product.name }}
-            </a>
+        <app-rating-stars *ngIf="product.reviewCount" [rating]="product.rating || 0" [count]="product.reviewCount" [size]="14"></app-rating-stars>
 
-            <!-- Description -->
-            <p class="text-sm text-gray-600 mb-3 line-clamp-2">
-              {{ product.description }}
-            </p>
-
-            <!-- Rating -->
-            <div class="mb-2">
-              <app-rating-stars [rating]="product.rating || 0" [count]="product.reviewCount || 0" [size]="16"></app-rating-stars>
-            </div>
-
-            <!-- Stock Status -->
-            <div class="flex items-center gap-2 mb-2">
-              <mat-chip *ngIf="!outOfStock" class="!bg-green-100 !text-green-800 !text-xs !h-6">
-                <mat-icon class="text-xs" aria-hidden="true">check_circle</mat-icon>
-                En stock ({{ product.stock }})
-              </mat-chip>
-              <mat-chip *ngIf="outOfStock" class="!bg-red-100 !text-red-800 !text-xs !h-6">
-                <mat-icon class="text-xs" aria-hidden="true">cancel</mat-icon>
-                Rupture de stock
-              </mat-chip>
-            </div>
+        <div class="pc-foot">
+          <div class="pc-prices">
+            <span class="price">{{ product.price | number:'1.0-0' }}<span class="currency">FCFA</span></span>
+            <span class="pc-unit">/ {{ product.unit }}</span>
+            <s *ngIf="hasDiscount" class="price-compare"><span class="sr-only">Prix initial : </span>{{ product.compareAtPrice | number:'1.0-0' }} FCFA</s>
           </div>
-
-          <!-- Prix et Actions -->
-          <div class="flex items-center justify-between mt-4">
-            <div>
-              <div *ngIf="hasDiscount" class="text-sm text-gray-400 line-through">
-                {{ product.compareAtPrice | number:'1.0-0' }} FCFA
-              </div>
-              <div class="text-2xl font-bold text-green-700">
-                {{ product.price | number:'1.0-0' }} FCFA
-                <span class="text-sm font-normal text-gray-500">/ {{ product.unit }}</span>
-              </div>
-            </div>
-
-            <!-- Actions -->
-            <div class="flex gap-2">
-              <button mat-icon-button type="button" (click)="toggleWishlist($event)"
-                      [matTooltip]="inWishlist ? 'Retirer des favoris' : 'Ajouter aux favoris'"
-                      [attr.aria-label]="(inWishlist ? 'Retirer des favoris : ' : 'Ajouter aux favoris : ') + product.name"
-                      [attr.aria-pressed]="inWishlist">
-                <mat-icon>{{ inWishlist ? 'favorite' : 'favorite_border' }}</mat-icon>
-              </button>
-              <button mat-raised-button color="primary" type="button" (click)="addToCart($event)" [disabled]="outOfStock">
-                <mat-icon>add_shopping_cart</mat-icon>
-                Ajouter au panier
-              </button>
-            </div>
-          </div>
+          <button type="button" class="btn btn-primary pc-add" (click)="addToCart($event)" [disabled]="outOfStock"
+                  [attr.aria-label]="outOfStock ? product.name + ' : rupture de stock' : 'Ajouter ' + product.name + ' au panier'">
+            <mat-icon aria-hidden="true" [class.pop]="added">{{ added ? 'check' : 'add_shopping_cart' }}</mat-icon>
+            <span>{{ outOfStock ? 'Indisponible' : (added ? 'Ajouté' : 'Ajouter') }}</span>
+          </button>
         </div>
       </div>
-    </mat-card>
+    </article>
   `,
-  styles: [`
-    .product-card {
-      border: 1px solid #f0f0f0;
+    styles: [`
+    :host { display: block; min-width: 0; }
+    .pc {
+      position: relative; display: flex; flex-direction: column; height: 100%;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius-lg); box-shadow: var(--shadow-xs); overflow: hidden;
     }
-
-    .product-card-list {
-      border: 1px solid #f0f0f0;
+    .pc-media { position: relative; aspect-ratio: 4 / 3; background: var(--surface-muted); overflow: hidden; }
+    .pc-img-link, .pc-media img { display: block; width: 100%; height: 100%; }
+    .pc-media img { object-fit: cover; transition: transform var(--dur-slow) var(--ease); }
+    .pc:hover .pc-media img { transform: scale(1.05); }
+    .is-out .pc-media img { opacity: .6; }
+    .pc-badges {
+      position: absolute; top: var(--space-2); left: var(--space-2); right: 52px;
+      display: flex; flex-wrap: wrap; gap: var(--space-1); pointer-events: none;
     }
-
-    .product-card-list:hover {
-      border-color: #10b981;
+    .pc-badges .badge { box-shadow: var(--shadow-xs); max-width: 100%; min-width: 0; }
+    .pc-heart { background: var(--gold-soft); color: var(--status-pending); }
+    .pc-heart mat-icon { font-size: 13px; width: 13px; height: 13px; }
+    .pc-wish {
+      position: absolute; z-index: 1; top: var(--space-1); right: var(--space-1);
+      display: grid; place-items: center; width: var(--tap-target); height: var(--tap-target);
+      border: 0; border-radius: var(--radius-full); background: transparent; cursor: pointer; color: var(--text-secondary);
     }
-
-    /* Grid Image Container - Fixed uniform height */
-    .image-container-grid {
-      width: 100%;
-      height: 240px;
-      position: relative;
+    .pc-wish mat-icon {
+      box-sizing: content-box; padding: 6px; border-radius: var(--radius-full);
+      background: var(--surface); box-shadow: var(--shadow-sm); font-size: 20px; width: 20px; height: 20px;
     }
-
-    /* Grid Image - Uniform sizing */
-    .product-image-grid {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      object-position: center;
-      transition: transform 0.5s ease;
+    .pc-wish:hover, .pc-wish[aria-pressed='true'] { color: var(--accent); }
+    .pc-body { display: flex; flex-direction: column; gap: var(--space-1); flex: 1; padding: var(--space-3); min-width: 0; }
+    .pc-title { margin: 0; font-size: var(--text-sm); font-weight: 600; line-height: 1.35; }
+    .pc-title a { color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .pc-title a::after { content: ''; position: absolute; inset: 0; }
+    .pc-title a:hover { color: var(--primary); }
+    .pc-meta {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2);
+      margin: 0; font-size: var(--text-xs); color: var(--text-muted); min-width: 0;
     }
-
-    .group:hover .product-image-grid {
-      transform: scale(1.1);
+    .pc-shop, .pc-loc { display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; }
+    .pc-shop { position: relative; z-index: 1; color: var(--text-secondary); font-weight: 500; }
+    .pc-shop:hover { color: var(--primary); }
+    .pc-meta mat-icon { font-size: 14px; width: 14px; height: 14px; flex: none; }
+    .pc-verified { color: var(--primary); }
+    .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pc-desc {
+      margin: var(--space-1) 0; font-size: var(--text-sm); color: var(--text-secondary);
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
     }
-
-    /* Fix image overflow */
-    img {
-      max-width: 100%;
-      height: 100%;
-      object-fit: cover;
+    .pc-foot { margin-top: auto; padding-top: var(--space-2); display: flex; flex-direction: column; gap: var(--space-2); }
+    .pc-prices { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); }
+    .pc-prices .price { font-size: var(--text-lg); color: var(--primary-strong); }
+    .pc-unit { font-size: var(--text-xs); color: var(--text-muted); }
+    .pc-prices .price-compare { font-size: var(--text-xs); }
+    .pc-add { position: relative; z-index: 1; width: 100%; padding: 0 var(--space-3); }
+    @media (min-width: 640px) {
+      .pc-body { padding: var(--space-4); gap: var(--space-2); }
+      .pc-title { font-size: var(--text-base); }
+      .pc-prices .price { font-size: var(--text-xl); }
     }
-
-    /* Line clamp utilities */
-    .line-clamp-2 {
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-    }
-    .list-image {
-      width: 200px;
-      height: 200px;
-    }
-
-    @media (max-width: 600px) {
-      .list-image {
-        width: 120px;
-        height: 120px;
-      }
+    .pc--list { flex-direction: row; }
+    .pc--list .pc-media { width: 120px; flex: none; aspect-ratio: 1; }
+    @media (min-width: 640px) {
+      .pc--list .pc-media { width: 220px; aspect-ratio: 4 / 3; }
+      .pc--list .pc-foot { flex-direction: row; align-items: center; justify-content: space-between; }
+      .pc--list .pc-add { width: auto; }
     }
   `]
 })
@@ -308,6 +161,10 @@ export class ProductCardComponent {
     @Input() viewMode: 'grid' | 'list' = 'grid';
     @Output() addCart = new EventEmitter<Product>();
 
+    /** Retour visuel bref après un ajout au panier. */
+    added = false;
+    private addedTimer?: ReturnType<typeof setTimeout>;
+
     get mainImage(): string {
         return this.product.images?.[0] || PRODUCT_IMAGE_FALLBACK;
     }
@@ -315,6 +172,11 @@ export class ProductCardComponent {
     /** Origine affichée : attribut « origin » du produit, sinon région de la boutique. */
     get originLabel(): string {
         return this.product.attributes?.['origin'] || this.product.vendor?.location?.region || '';
+    }
+
+    /** Localité affichée : ville de la boutique, sinon origine du produit. */
+    get locationLabel(): string {
+        return this.product.vendor?.location?.city || this.originLabel;
     }
 
     get outOfStock(): boolean {
@@ -343,6 +205,9 @@ export class ProductCardComponent {
         event.preventDefault();
         this.cartService.addToCart(this.product);
         this.addCart.emit(this.product);
+        this.added = true;
+        clearTimeout(this.addedTimer);
+        this.addedTimer = setTimeout(() => (this.added = false), 1500);
     }
 
     toggleWishlist(event: Event): void {

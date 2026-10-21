@@ -6,7 +6,6 @@ import { finalize } from 'rxjs';
 import { RouterLink } from '@angular/router';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
-import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { AuthService } from '@core/services/auth.service';
 
@@ -19,48 +18,100 @@ import { AuthService } from '@core/services/auth.service';
         RouterLink,
         MatFormFieldModule,
         MatInputModule,
-        MatButtonModule,
         MatIconModule
     ],
     template: `
-    <div class="bg-white p-8 rounded-lg shadow-md w-full max-w-md">
-      <div class="text-center mb-6">
-        <mat-icon class="text-6xl text-gray-400 mb-2">lock_reset</mat-icon>
-        <h2 class="text-2xl font-bold text-gray-800">Mot de passe oublié ?</h2>
-        <p class="text-gray-600 mt-2">Entrez votre email pour recevoir les instructions de réinitialisation.</p>
-      </div>
-      
-      <form *ngIf="!submitted()" [formGroup]="forgotForm" (ngSubmit)="onSubmit()" class="flex flex-col gap-4">
-        
-        <mat-form-field appearance="outline" class="w-full">
-          <mat-label>Email</mat-label>
-          <input matInput formControlName="email" type="email" placeholder="votre@email.bf">
-          <mat-error *ngIf="forgotForm.get('email')?.hasError('required')">Email requis</mat-error>
-          <mat-error *ngIf="forgotForm.get('email')?.hasError('email')">Email invalide</mat-error>
+    <header class="auth-head">
+      <span class="head-icon" aria-hidden="true"><mat-icon>lock_reset</mat-icon></span>
+      <h1>Mot de passe oublié&nbsp;?</h1>
+      <p>Indiquez l'adresse e-mail de votre compte : nous vous enverrons un lien pour le réinitialiser.</p>
+    </header>
+
+    <div aria-live="polite">
+      <form *ngIf="!submitted(); else done" [formGroup]="forgotForm" (ngSubmit)="onSubmit()" class="auth-form" novalidate>
+        <mat-form-field appearance="outline">
+          <mat-label>Adresse e-mail</mat-label>
+          <mat-icon matPrefix aria-hidden="true">mail_outline</mat-icon>
+          <input matInput formControlName="email" type="email" autocomplete="email" inputmode="email" required>
+          <mat-error *ngIf="forgotForm.controls.email.hasError('required')">L'e-mail est requis</mat-error>
+          <mat-error *ngIf="forgotForm.controls.email.hasError('email')">Adresse e-mail invalide</mat-error>
         </mat-form-field>
 
-        <button mat-flat-button color="primary" type="submit" [disabled]="forgotForm.invalid || isLoading()" class="w-full !py-6 !text-lg">
-          {{ isLoading() ? 'Envoi...' : 'Réinitialiser mon mot de passe' }}
+        <button type="submit" class="btn btn-primary btn-lg btn-block" [disabled]="isLoading()" [attr.aria-busy]="isLoading()">
+          {{ isLoading() ? 'Envoi…' : 'Recevoir le lien de réinitialisation' }}
         </button>
-
       </form>
 
-      <div *ngIf="submitted()" class="text-center animate-fade-in-up">
-        <div class="bg-green-100 text-green-800 p-4 rounded mb-6">
-          <p class="font-bold">Demande enregistrée</p>
-          <p class="text-sm">Si un compte existe pour cette adresse, vous recevrez un e-mail avec les instructions de réinitialisation.</p>
+      <ng-template #done>
+        <div class="success" role="status">
+          <mat-icon aria-hidden="true">mark_email_read</mat-icon>
+          <div>
+            <p class="success-title">Demande enregistrée</p>
+            <p>Si un compte existe pour cette adresse, vous recevrez un e-mail avec les instructions de réinitialisation.</p>
+          </div>
         </div>
-        <button mat-stroked-button color="primary" (click)="reset()">Renvoyer un email</button>
-      </div>
-
-      <div class="mt-8 text-center text-sm">
-        <a routerLink="/auth/login" class="text-green-600 font-bold hover:underline flex items-center justify-center gap-1">
-          <mat-icon class="text-sm h-4 w-4">arrow_back</mat-icon> Retour à la connexion
-        </a>
-      </div>
+        <button type="button" class="btn btn-outline btn-block" (click)="reset()">Renvoyer un e-mail</button>
+      </ng-template>
     </div>
+
+    <p class="auth-switch">
+      <a routerLink="/auth/login" class="text-link"><mat-icon aria-hidden="true">arrow_back</mat-icon> Retour à la connexion</a>
+    </p>
   `,
-    styles: [`:host { display: block; width: 100%; display: flex; justify-content: center; }`]
+    styles: [`
+    :host { display: block; }
+    .auth-head { margin-bottom: var(--space-6); }
+    .head-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 52px;
+      height: 52px;
+      margin-bottom: var(--space-4);
+      border-radius: var(--radius-full);
+      background: var(--primary-tint);
+      color: var(--primary);
+    }
+    .auth-head h1 { font-size: var(--text-3xl); margin-bottom: var(--space-2); }
+    .auth-head p { margin: 0; color: var(--text-secondary); }
+
+    .auth-form { display: flex; flex-direction: column; gap: var(--space-2); }
+    mat-form-field { width: 100%; }
+    mat-form-field .mat-icon[matPrefix] { margin: 0 var(--space-1) 0 var(--space-3); color: var(--text-muted); }
+
+    .success {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--space-3);
+      margin-bottom: var(--space-4);
+      padding: var(--space-4);
+      border-radius: var(--radius-md);
+      background: var(--success-soft);
+      color: var(--text);
+      font-size: var(--text-sm);
+    }
+    .success .mat-icon { color: var(--success); flex-shrink: 0; }
+    .success p { margin: 0; }
+    .success-title { font-weight: 700; color: var(--success); }
+    .success .success-title { margin-bottom: var(--space-1); }
+
+    .auth-switch {
+      margin: var(--space-6) 0 0;
+      padding-top: var(--space-4);
+      border-top: 1px solid var(--border);
+      text-align: center;
+    }
+    .text-link {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-1);
+      min-height: var(--tap-target);
+      font-weight: 600;
+      font-size: var(--text-sm);
+    }
+    .text-link .mat-icon { font-size: 18px; width: 18px; height: 18px; }
+    .text-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+  `]
 })
 export class ForgotPasswordComponent {
     private readonly fb = inject(FormBuilder);
@@ -75,7 +126,11 @@ export class ForgotPasswordComponent {
     });
 
     onSubmit(): void {
-        if (this.forgotForm.invalid || this.isLoading()) return;
+        if (this.forgotForm.invalid) {
+            this.forgotForm.markAllAsTouched();
+            return;
+        }
+        if (this.isLoading()) return;
         this.isLoading.set(true);
         this.authService.forgotPassword(this.forgotForm.getRawValue().email.trim())
             .pipe(

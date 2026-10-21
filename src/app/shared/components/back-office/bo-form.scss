@@ -1,0 +1,303 @@
+/* ==========================================================================
+   Back-office — formulaires : sections en cartes, grilles de champs, aide,
+   aperçu d'images, barre d'enregistrement collante (au-dessus de la barre
+   de navigation basse sur mobile), FAQ.
+   ========================================================================== */
+
+.bo-form {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+}
+
+.bo-section {
+    min-width: 0;
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-xs);
+}
+
+.bo-section-head {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+
+    h2 {
+        margin: 0;
+        font-size: var(--text-lg);
+    }
+}
+
+.bo-section-icon {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    border-radius: var(--radius-md);
+}
+
+.bo-help {
+    margin: 2px 0 0;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+}
+
+.bo-count {
+    margin-left: var(--space-2);
+    color: var(--text-muted);
+    font-family: var(--font-body);
+    font-size: var(--text-sm);
+    font-weight: 500;
+}
+
+.bo-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0 var(--space-4);
+
+    .mat-mdc-form-field {
+        width: 100%;
+    }
+}
+
+.bo-span-all {
+    grid-column: 1 / -1;
+}
+
+.bo-field-error {
+    margin: 0 0 var(--space-3);
+    color: var(--danger);
+    font-size: var(--text-sm);
+}
+
+.bo-inline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0 var(--space-3);
+
+    > .mat-mdc-form-field {
+        flex: 1 1 220px;
+    }
+
+    > .btn {
+        margin-top: 6px;
+    }
+}
+
+/* Lignes clé / valeur (caractéristiques) */
+.bo-pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 var(--space-2);
+    align-items: start;
+
+    > .btn-icon {
+        grid-area: 1 / 2;
+        margin-top: 6px;
+    }
+
+    > :nth-child(2) {
+        grid-column: 1;
+    }
+}
+
+/* Aperçu des images */
+.bo-images {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 132px), 1fr));
+    gap: var(--space-3);
+    margin: var(--space-2) 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.bo-image {
+    position: relative;
+    margin: 0;
+    overflow: hidden;
+    aspect-ratio: 1;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface-muted);
+
+    img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .badge {
+        position: absolute;
+        top: var(--space-2);
+        left: var(--space-2);
+    }
+}
+
+.bo-image-actions {
+    position: absolute;
+    right: var(--space-1);
+    bottom: var(--space-1);
+    display: flex;
+    gap: var(--space-1);
+
+    .btn-icon {
+        border-color: var(--border);
+        background: rgb(255 255 255 / 0.92);
+    }
+}
+
+.bo-dropzone {
+    display: grid;
+    place-items: center;
+    gap: var(--space-1);
+    aspect-ratio: 1;
+    border: 2px dashed var(--border-strong);
+    border-radius: var(--radius-lg);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    text-align: center;
+}
+
+/* Barre d'enregistrement */
+.bo-savebar {
+    position: sticky;
+    bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom) + var(--space-2));
+    z-index: calc(var(--z-sticky) - 1);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
+
+    .btn {
+        flex: 1 1 auto;
+    }
+}
+
+.bo-savebar-info {
+    flex: 1 1 100%;
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+}
+
+/* Mise en page avec aperçu latéral (profil boutique) */
+.bo-split {
+    display: grid;
+    gap: var(--space-5);
+    align-items: start;
+}
+
+/* FAQ (details / summary natifs) */
+.bo-faq {
+    display: grid;
+    gap: var(--space-2);
+}
+
+.bo-faq details {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+
+    &[open] {
+        border-color: var(--primary-border);
+
+        summary {
+            color: var(--primary-strong);
+        }
+
+        summary .mat-icon {
+            transform: rotate(180deg);
+        }
+    }
+
+    p {
+        margin: 0;
+        padding: 0 var(--space-4) var(--space-4);
+        color: var(--text-secondary);
+        font-size: var(--text-sm);
+    }
+}
+
+.bo-faq summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: var(--tap-target);
+    padding: var(--space-2) var(--space-4);
+    color: var(--text);
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+
+    &::-webkit-details-marker {
+        display: none;
+    }
+
+    .mat-icon {
+        flex-shrink: 0;
+        color: var(--text-muted);
+        transition: transform var(--dur) var(--ease);
+    }
+}
+
+@media (min-width: 640px) {
+    .bo-fields {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .bo-pair {
+        grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+
+        > .btn-icon,
+        > :nth-child(2) {
+            grid-area: auto;
+        }
+    }
+
+    .bo-savebar .btn {
+        flex: 0 0 auto;
+    }
+
+    .bo-savebar-info {
+        flex: 1 1 auto;
+    }
+}
+
+@media (min-width: 768px) {
+    .bo-section {
+        padding: var(--space-5) var(--space-6);
+    }
+
+    .bo-savebar {
+        bottom: var(--space-3);
+    }
+}
+
+@media (min-width: 1024px) {
+    .bo-fields-3 {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 1280px) {
+    .bo-split {
+        grid-template-columns: 300px minmax(0, 1fr);
+    }
+
+    .bo-split > :first-child {
+        position: sticky;
+        top: calc(var(--header-height) + 72px);
+    }
+}
