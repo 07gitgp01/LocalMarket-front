@@ -10,6 +10,15 @@ export const ACCOUNTS = {
 } as const;
 export type Role = keyof typeof ACCOUNTS;
 
+/**
+ * Vendeurs de démo secondaires (autres boutiques que `ACCOUNTS.vendor`), pour les commandes multi-boutiques.
+ * Un compte par projet Playwright : les reversements d'un projet ne vident pas le solde utilisé par l'autre.
+ */
+export const OTHER_VENDORS = {
+    desktop: 'user10@localmarket.bf',
+    mobile: 'user20@localmarket.bf'
+} as const;
+
 export interface Session {
     accessToken: string;
     refreshToken: string;
@@ -26,11 +35,21 @@ export interface ApiProduct {
     images: string[];
 }
 
+export interface ApiVendorOrder {
+    id: number;
+    vendorId: number;
+    shopName: string | null;
+    number: string;
+    status: string;
+    payoutAmount: number;
+}
+
 export interface ApiOrder {
     id: number;
     orderNumber: string;
     status: string;
     paymentStatus: string;
+    vendorOrders?: ApiVendorOrder[];
 }
 
 /** Identifiant unique (horodaté) pour des données de test rejouables. */
@@ -102,8 +121,13 @@ export class Api {
     }
 
     async placeCashOrder(customer: Session, product: ApiProduct): Promise<ApiOrder> {
+        return this.placeCashOrderFor(customer, [product]);
+    }
+
+    /** Commande « paiement à la livraison » sur plusieurs produits (éventuellement de boutiques différentes). */
+    async placeCashOrderFor(customer: Session, products: ApiProduct[]): Promise<ApiOrder> {
         return this.withToken(customer.accessToken).call<ApiOrder>('POST', '/orders', {
-            items: [{ productId: product.id, quantity: Math.max(1, product.minOrder) }],
+            items: products.map(product => ({ productId: product.id, quantity: Math.max(1, product.minOrder) })),
             shippingAddress: {
                 fullName: `${customer.user.firstName} ${customer.user.lastName}`,
                 phone: '+226 70 11 22 33',
@@ -114,6 +138,16 @@ export class Api {
             paymentMethod: 'cash_on_delivery',
             deliveryMethod: 'standard'
         });
+    }
+
+    /** Le vendeur fait avancer SA sous-commande jusqu'au statut demandé. */
+    async advanceVendorPart(vendor: Session, orderId: number, until: 'confirmed' | 'processing' | 'shipped' | 'delivered'): Promise<ApiOrder> {
+        const steps = ['confirmed', 'processing', 'shipped', 'delivered'];
+        let order: ApiOrder | null = null;
+        for (const status of steps.slice(0, steps.indexOf(until) + 1)) {
+            order = await this.withToken(vendor.accessToken).call<ApiOrder>('PATCH', `/orders/${orderId}/status`, { status });
+        }
+        return order!;
     }
 }
 

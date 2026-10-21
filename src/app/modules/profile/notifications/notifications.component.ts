@@ -173,6 +173,11 @@ export class NotificationsComponent {
     }
 
     iconFor(type: string): string {
+        if (type === 'parcel_shipped') return 'local_shipping';
+        if (type === 'parcel_delivered') return 'inventory';
+        if (type === 'parcel_cancelled') return 'remove_shopping_cart';
+        if (type === 'refund_due') return 'currency_exchange';
+        if (type === 'payout') return 'account_balance_wallet';
         if (type.startsWith('order')) return 'local_shipping';
         if (type.startsWith('payment')) return 'payments';
         if (type.startsWith('vendor') || type.startsWith('shop')) return 'storefront';

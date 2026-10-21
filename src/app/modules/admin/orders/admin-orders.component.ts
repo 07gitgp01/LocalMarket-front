@@ -22,7 +22,8 @@ import {
 import { Page } from '@shared/models/common.model';
 import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
-import { ReasonDialogComponent, ReasonDialogData } from '../shared/reason-dialog.component';
+import { ReasonDialogComponent, ReasonDialogData } from '@shared/components/reason-dialog/reason-dialog.component';
+import { PARCEL_STATUS_LABELS, parcelSummary } from '../../orders/parcels';
 
 /** Machine à états des commandes (miroir de l'API). L'annulation passe par le dialog dédié. */
 const NEXT_STATUSES: Record<OrderStatus, OrderStatus[]> = {
@@ -89,6 +90,15 @@ type LoadState = { kind: 'loading' } | { kind: 'error' } | { kind: 'loaded'; pag
             </div>
 
             <div aria-live="polite">
+                @if (refundsOnPage(); as refunds) {
+                    <div class="bo-alert ao-refund-alert" data-tone="warning" role="status">
+                        <mat-icon aria-hidden="true">currency_exchange</mat-icon>
+                        <div>
+                            <strong>{{ refunds.count }} commande(s) de cette page ont un remboursement dû ({{ refunds.amount | number:'1.0-0' }} FCFA)</strong>
+                            <p>Une boutique a annulé sa partie après paiement : remboursez le client puis notez-le dans l'historique.</p>
+                        </div>
+                    </div>
+                }
                 @switch (state().kind) {
                     @case ('loading') {
                         <div class="bo-skeleton-list" aria-busy="true" aria-label="Chargement des commandes">
@@ -148,7 +158,20 @@ type LoadState = { kind: 'loading' } | { kind: 'error' } | { kind: 'loaded'; pag
                                                                 [class.badge-warning]="order.paymentStatus === 'pending'">{{ paymentStatusLabels[order.paymentStatus] }}</span>
                                                         </span>
                                                     </td>
-                                                    <td data-label="Statut"><span class="status-pill" [attr.data-status]="order.status">{{ statusLabels[order.status] }}</span></td>
+                                                    <td data-label="Statut">
+                                                        <span class="bo-cell-text ao-status">
+                                                            <span class="status-pill" [attr.data-status]="order.status">{{ statusLabels[order.status] }}</span>
+                                                            @if (order.vendorOrders.length > 1) {
+                                                                <span class="bo-cell-sub">{{ order.vendorOrders.length }} boutiques{{ summaryOf(order) ? ' · ' + summaryOf(order) : '' }}</span>
+                                                            }
+                                                            @if (order.refundDue > 0) {
+                                                                <span class="badge badge-warning ao-refund-badge">
+                                                                    <mat-icon aria-hidden="true">currency_exchange</mat-icon>
+                                                                    Remboursement dû : {{ order.refundDue | number:'1.0-0' }} FCFA
+                                                                </span>
+                                                            }
+                                                        </span>
+                                                    </td>
                                                     <td class="bo-td-actions">
                                                         <span class="bo-actions">
                                                             @if (nextStatuses(order).length) {
@@ -204,6 +227,32 @@ type LoadState = { kind: 'loading' } | { kind: 'error' } | { kind: 'loaded'; pag
                                                                         @if (order.discount) { <dt>Remise</dt><dd>-{{ order.discount | number:'1.0-0' }} FCFA</dd> }
                                                                         <dt>Total</dt><dd><strong>{{ order.total | number:'1.0-0' }} FCFA</strong></dd>
                                                                     </dl>
+                                                                    @if (order.refundDue > 0) {
+                                                                        <p class="bo-alert ao-refund" data-tone="warning">
+                                                                            <mat-icon aria-hidden="true">currency_exchange</mat-icon>
+                                                                            <span><strong>Remboursement dû : {{ order.refundDue | number:'1.0-0' }} FCFA</strong>Part(s) annulée(s) après paiement du client.</span>
+                                                                        </p>
+                                                                    }
+                                                                    @if (order.vendorOrders.length) {
+                                                                        <h2 class="ao-h ao-h-sub">Sous-commandes ({{ order.vendorOrders.length }})</h2>
+                                                                        <ul class="ao-subs" [attr.aria-label]="'Sous-commandes de ' + order.orderNumber">
+                                                                            @for (sub of order.vendorOrders; track sub.id) {
+                                                                                <li>
+                                                                                    <span class="bo-cell-text">
+                                                                                        <span class="bo-cell-title">{{ sub.shopName || 'Boutique #' + sub.vendorId }}</span>
+                                                                                        <span class="bo-cell-sub bo-mono">{{ sub.number }}</span>
+                                                                                    </span>
+                                                                                    <span class="status-pill" [attr.data-status]="sub.status">{{ parcelLabels[sub.status] }}</span>
+                                                                                    <dl class="ao-sub-money">
+                                                                                        <div><dt>Sous-total</dt><dd>{{ sub.subtotal | number:'1.0-0' }} FCFA</dd></div>
+                                                                                        <div><dt>Commission ({{ sub.commissionRate | percent:'1.0-1' }})</dt><dd>{{ sub.commissionAmount | number:'1.0-0' }} FCFA</dd></div>
+                                                                                        <div><dt>À reverser</dt><dd>{{ sub.payoutAmount | number:'1.0-0' }} FCFA{{ sub.payoutId ? ' · reversé' : '' }}</dd></div>
+                                                                                    </dl>
+                                                                                    @if (sub.cancelReason) { <p class="ao-danger ao-sub-note">Motif : {{ sub.cancelReason }}</p> }
+                                                                                </li>
+                                                                            }
+                                                                        </ul>
+                                                                    }
                                                                 </section>
                                                                 <section>
                                                                     <h2 class="ao-h">Livraison</h2>
@@ -266,7 +315,23 @@ type LoadState = { kind: 'loading' } | { kind: 'error' } | { kind: 'loaded'; pag
         .ao-history { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
         .ao-history li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
         .ao-history p { flex-basis: 100%; margin: 0; }
-        @media (min-width: 1024px) { .ao-detail { grid-template-columns: 2fr 1fr 1fr; } }
+        .ao-status { gap: var(--space-1); align-items: flex-end; }
+        .ao-refund-badge { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+        .ao-refund-badge .mat-icon { font-size: 14px; width: 14px; height: 14px; }
+        .ao-refund-alert { margin-bottom: var(--space-3); }
+        .ao-refund { margin: var(--space-3) 0 0; }
+        .ao-h-sub { margin-top: var(--space-5); }
+        .ao-subs { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+        .ao-subs li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+        .ao-sub-money { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; }
+        .ao-sub-money div { display: flex; gap: var(--space-1); }
+        .ao-sub-money dt { color: var(--text-muted); }
+        .ao-sub-money dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+        .ao-sub-note { grid-column: 1 / -1; margin: 0; }
+        @media (min-width: 1024px) {
+            .ao-detail { grid-template-columns: 2fr 1fr 1fr; }
+            .ao-status { align-items: flex-start; }
+        }
     `]
 })
 export class AdminOrdersComponent {
@@ -281,6 +346,7 @@ export class AdminOrdersComponent {
     readonly paymentStatusLabels = PAYMENT_STATUS_LABELS;
     readonly statuses = Object.values(OrderStatus);
     readonly cancelledStatus = OrderStatus.CANCELLED;
+    readonly parcelLabels = PARCEL_STATUS_LABELS;
 
     readonly searchControl = new FormControl('', { nonNullable: true });
 
@@ -297,6 +363,15 @@ export class AdminOrdersComponent {
         const s = this.state();
         return s.kind === 'loaded' ? s.page.total : 0;
     });
+    /** Mise en avant des remboursements dus sur la page affichée. */
+    readonly refundsOnPage = computed(() => {
+        const due = this.orders().filter(o => (o.refundDue ?? 0) > 0);
+        return due.length ? { count: due.length, amount: due.reduce((sum, o) => sum + o.refundDue, 0) } : null;
+    });
+
+    summaryOf(order: Order): string | null {
+        return parcelSummary(order);
+    }
 
     constructor() {
         toObservable(this.query).pipe(

@@ -19,6 +19,7 @@ const PAGE_TITLES: { segment: string; title: string }[] = [
   { segment: '/edit', title: 'Modifier le produit' },
   { segment: '/products', title: 'Mes produits' },
   { segment: '/orders', title: 'Commandes' },
+  { segment: '/earnings', title: 'Revenus' },
   { segment: '/profile', title: 'Ma boutique' },
   { segment: '/support', title: 'Aide & support' },
 ];
@@ -139,7 +140,8 @@ export class VendorDashboardComponent implements OnInit {
         {
           label: 'Commandes', icon: 'receipt_long', link: '/vendor-dashboard/orders',
           badge: this.pendingOrders(), badgeLabel: `${this.pendingOrders()} commande(s) en attente`
-        }
+        },
+        { label: 'Revenus', icon: 'account_balance_wallet', link: '/vendor-dashboard/earnings' }
       ]
     },
     {

@@ -55,6 +55,7 @@ export class AdminDashboardComponent {
             label: 'Gestion',
             items: [
                 { label: 'Commandes', icon: 'receipt_long', link: '/admin/orders' },
+                { label: 'Reversements', icon: 'account_balance_wallet', link: '/admin/payouts' },
                 {
                     label: 'Vendeurs', icon: 'store', link: '/admin/vendors',
                     badge: this.pendingVendors(), badgeLabel: `${this.pendingVendors()} boutique(s) en attente`
@@ -69,6 +70,7 @@ export class AdminDashboardComponent {
     private readonly titles: Record<string, string> = {
         analytics: 'Tableau de bord',
         orders: 'Commandes',
+        payouts: 'Reversements',
         users: 'Utilisateurs',
         vendors: 'Vendeurs',
         products: 'Produits',

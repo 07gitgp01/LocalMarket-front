@@ -18,6 +18,7 @@ import {
 import { Page } from '@shared/models/common.model';
 import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
+import { parcelSummary, shopCount } from '../parcels';
 
 @Component({
     selector: 'app-order-list',
@@ -112,7 +113,7 @@ import { ErrorStateComponent } from '@shared/components/error-state/error-state.
           @for (order of result.items; track order.id) {
             <li>
               <a class="card card-interactive ol-card" [routerLink]="['/orders', order.id]"
-                 [attr.aria-label]="'Commande ' + order.orderNumber + ', ' + statusLabels[order.status] + ', ' + (order.total | number:'1.0-0') + ' FCFA'">
+                 [attr.aria-label]="ariaLabel(order, (order.total | number:'1.0-0') ?? '')">
                 <div class="ol-top">
                   <span class="ol-num">{{ order.orderNumber }}</span>
                   <span class="status-pill" [attr.data-status]="order.status">{{ statusLabels[order.status] }}</span>
@@ -122,6 +123,9 @@ import { ErrorStateComponent } from '@shared/components/error-state/error-state.
                   @if (order.deliveryDate) { · Livrée le {{ order.deliveryDate | date:'d MMM' }} }
                   @else if (order.estimatedDeliveryDate && order.status !== 'cancelled') { · Livraison prévue le {{ order.estimatedDeliveryDate | date:'d MMM' }} }
                 </p>
+                @if (summaryOf(order); as summary) {
+                  <p class="ol-parcels"><mat-icon aria-hidden="true">inventory_2</mat-icon> {{ summary }}</p>
+                }
 
                 <div class="ol-thumbs" aria-hidden="true">
                   @for (item of order.items.slice(0, 4); track $index) {
@@ -135,7 +139,9 @@ import { ErrorStateComponent } from '@shared/components/error-state/error-state.
 
                 <div class="ol-foot">
                   <span class="ol-meta">
-                    {{ order.items.length }} article{{ order.items.length > 1 ? 's' : '' }} · {{ paymentMethodLabels[order.paymentMethod] }}
+                    {{ order.items.length }} article{{ order.items.length > 1 ? 's' : '' }}
+                    @if (shopsOf(order) > 1) { · {{ shopsOf(order) }} boutiques }
+                    · {{ paymentMethodLabels[order.paymentMethod] }}
                     <span class="ol-pay" [attr.data-pay]="order.paymentStatus">{{ paymentStatusLabels[order.paymentStatus] }}</span>
                   </span>
                   <span class="price ol-total">{{ order.total | number:'1.0-0' }}<span class="currency">FCFA</span></span>
@@ -208,6 +214,8 @@ import { ErrorStateComponent } from '@shared/components/error-state/error-state.
 .ol-chev { color: var(--text-muted); transition: transform var(--dur) var(--ease); }
 .ol-card:hover .ol-chev { transform: translateX(3px); color: var(--primary); }
 
+.ol-parcels { display: flex; align-items: center; gap: var(--space-1); margin: calc(var(--space-2) * -1) 0 var(--space-3); font-size: var(--text-sm); color: var(--text-secondary); }
+.ol-parcels mat-icon { font-size: 16px; width: 16px; height: 16px; color: var(--text-muted); }
 .ol-sk { display: block; height: 16px; width: 60%; margin-bottom: var(--space-3); }
 .ol-sk.short { width: 35%; }
 .ol-empty { text-align: center; padding: var(--space-10) var(--space-5); }
@@ -328,6 +336,25 @@ export class OrderListComponent implements OnInit {
         this.pageIndex.set(event.pageIndex);
         this.pageSize.set(event.pageSize);
         this.reload$.next();
+    }
+
+    shopsOf(order: Order): number {
+        return shopCount(order);
+    }
+
+    /** « 1 colis expédié sur 2 » quand les boutiques avancent à des rythmes différents. */
+    summaryOf(order: Order): string | null {
+        return parcelSummary(order);
+    }
+
+    ariaLabel(order: Order, total: string): string {
+        const parts = [`Commande ${order.orderNumber}`, this.statusLabels[order.status]];
+        const shops = shopCount(order);
+        if (shops > 1) parts.push(`${shops} boutiques`);
+        const summary = parcelSummary(order);
+        if (summary) parts.push(summary);
+        parts.push(`${total} FCFA`);
+        return parts.join(', ');
     }
 
     trackById(_: number, order: Order): number {

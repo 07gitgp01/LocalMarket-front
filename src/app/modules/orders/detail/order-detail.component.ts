@@ -30,6 +30,7 @@ import { Product } from '@shared/models/product.model';
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 import { ConfirmDialogComponent, ConfirmDialogData } from '@shared/components/confirm-dialog/confirm-dialog.component';
 import { PaymentFlowComponent } from '@shared/components/payment-flow/payment-flow.component';
+import { PARCEL_STATUS_LABELS, itemsOfParcel, parcelSteps, parcelSummary } from '../parcels';
 
 const STEP_DESCRIPTIONS: Partial<Record<OrderStatus, string>> = {
     pending: 'Votre commande a été reçue',
@@ -114,11 +115,29 @@ interface TrackingStep {
       </div>
     </header>
 
+    <div aria-live="polite">
+      @if (order.refundDue > 0) {
+        <div class="od-refund" role="status">
+          <mat-icon aria-hidden="true">currency_exchange</mat-icon>
+          <p>
+            <strong>{{ order.refundDue | number:'1.0-0' }} FCFA vous seront remboursés.</strong>
+            Une partie de votre commande a été annulée après paiement : l'équipe LocalMarket procède au remboursement.
+          </p>
+        </div>
+      }
+    </div>
+
     <div class="od-body">
       <div class="od-col">
         <!-- Suivi -->
         <section class="card" aria-labelledby="od-track">
-          <h2 id="od-track" class="od-h2">Suivi de commande</h2>
+          <h2 id="od-track" class="od-h2">{{ isMultiShop() ? 'Suivi global' : 'Suivi de commande' }}</h2>
+          @if (isMultiShop()) {
+            <p class="od-muted od-track-hint">
+              Votre commande est livrée en {{ order.vendorOrders.length }} colis, un par boutique.
+              L'avancement global suit le colis le plus en retard{{ summary() ? ' (' + summary() + ')' : '' }}.
+            </p>
+          }
           <ol class="od-tl" role="list">
             @for (step of trackingSteps(); track step.status) {
               <li [class.is-past]="step.past" [class.is-now]="step.now" [attr.aria-current]="step.now ? 'step' : null">
@@ -154,6 +173,67 @@ interface TrackingStep {
           }
         </section>
 
+        @if (isMultiShop()) {
+          <!-- Colis : une sous-commande par boutique -->
+          <section class="card" aria-labelledby="od-parcels">
+            <h2 id="od-parcels" class="od-h2">Vos colis ({{ order.vendorOrders.length }})</h2>
+            <ul class="od-parcels" role="list">
+              @for (parcel of parcels(); track parcel.vo.id) {
+                <li><article class="od-parcel" [attr.aria-labelledby]="'od-parcel-' + parcel.vo.id">
+                  <div class="od-parcel-head">
+                    <div class="od-parcel-id">
+                      <h3 class="od-parcel-shop" [id]="'od-parcel-' + parcel.vo.id">
+                        <mat-icon aria-hidden="true">storefront</mat-icon>
+                        <span>{{ parcel.vo.shopName || 'Boutique' }}</span>
+                      </h3>
+                      <p class="od-muted">Colis {{ parcel.vo.number }}</p>
+                    </div>
+                    <span class="status-pill" [attr.data-status]="parcel.vo.status">{{ parcelLabels[parcel.vo.status] }}</span>
+                  </div>
+
+                  <ol class="od-mini" role="list" [attr.aria-label]="'Suivi du colis ' + parcel.vo.number">
+                    @for (step of parcel.steps; track step.status) {
+                      <li [class.is-done]="step.done" [class.is-now]="step.current" [attr.aria-current]="step.current ? 'step' : null">
+                        <span class="od-mini-dot" aria-hidden="true">
+                          @if (step.done) { <mat-icon>check</mat-icon> }
+                        </span>
+                        <span class="od-mini-label">{{ step.label }}@if (step.done) {<span class="sr-only"> (terminé)</span>}@if (step.current) {<span class="sr-only"> (en cours)</span>}</span>
+                        @if (step.date) { <time class="od-mini-date" [attr.datetime]="step.date">{{ step.date | date:'dd/MM HH:mm' }}</time> }
+                      </li>
+                    }
+                  </ol>
+
+                  @if (parcel.vo.status === 'cancelled') {
+                    <p class="od-parcel-cancel">
+                      <mat-icon aria-hidden="true">info</mat-icon>
+                      <span>
+                        Colis annulé{{ parcel.vo.cancelledAt ? ' le ' + (parcel.vo.cancelledAt | date:'dd/MM/yyyy') : '' }}.
+                        @if (parcel.vo.cancelReason) { Motif : « {{ parcel.vo.cancelReason }} » }
+                      </span>
+                    </p>
+                  }
+
+                  <ul class="od-items" role="list" [attr.aria-label]="'Articles du colis ' + parcel.vo.number">
+                    @for (item of parcel.items; track item.id) {
+                      <li>
+                        <a class="od-thumb" [routerLink]="['/products', item.productId]" tabindex="-1" aria-hidden="true">
+                          @if (item.image) { <img [src]="item.image" alt="" loading="lazy" width="64" height="64"> }
+                          @else { <mat-icon>image_not_supported</mat-icon> }
+                        </a>
+                        <div class="od-item-body">
+                          <a class="od-item-name" [routerLink]="['/products', item.productId]">{{ item.name }}</a>
+                          <p class="od-item-meta">{{ item.quantity }} {{ item.unit }} × {{ item.price | number:'1.0-0' }} FCFA</p>
+                        </div>
+                        <span class="od-item-total">{{ item.total | number:'1.0-0' }} FCFA</span>
+                      </li>
+                    }
+                  </ul>
+                  <p class="od-parcel-sub">Sous-total du colis : <strong>{{ parcel.vo.subtotal | number:'1.0-0' }} FCFA</strong></p>
+                </article></li>
+              }
+            </ul>
+          </section>
+        } @else {
         <!-- Articles -->
         <section class="card" aria-labelledby="od-items">
           <h2 id="od-items" class="od-h2">Articles ({{ order.items.length }})</h2>
@@ -173,6 +253,7 @@ interface TrackingStep {
             }
           </ul>
         </section>
+        }
       </div>
 
       <div class="od-col">
@@ -335,6 +416,33 @@ p { margin: 0; }
 .od-fw { width: 100%; }
 .od-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 
+/* Remboursement dû */
+.od-refund { display: flex; align-items: flex-start; gap: var(--space-3); margin-bottom: var(--space-5); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-left: 4px solid var(--info); border-radius: var(--radius-md); background: var(--info-soft); color: var(--text-secondary); font-size: var(--text-sm); }
+.od-refund > .mat-icon { flex-shrink: 0; color: var(--info); }
+.od-refund strong { display: block; color: var(--text); }
+.od-track-hint { margin: calc(var(--space-2) * -1) 0 var(--space-4); }
+
+/* Colis (multi-boutiques) */
+.od-parcels { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); }
+.od-parcel { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.od-parcel-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
+.od-parcel-id { min-width: 0; }
+.od-parcel-shop { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-base); overflow-wrap: anywhere; }
+.od-parcel-shop mat-icon { font-size: 20px; width: 20px; height: 20px; color: var(--primary); flex-shrink: 0; }
+.od-parcel-cancel { display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--danger-soft); color: var(--text); font-size: var(--text-sm); }
+.od-parcel-cancel mat-icon { font-size: 18px; width: 18px; height: 18px; color: var(--danger); flex-shrink: 0; }
+.od-parcel-sub { font-size: var(--text-sm); color: var(--text-secondary); text-align: right; }
+.od-parcel .od-items li:first-child { border-top: 1px solid var(--border); }
+.od-mini { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.od-mini li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-muted); }
+.od-mini-dot { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--border-strong); background: var(--surface); }
+.od-mini-dot mat-icon { font-size: 14px; width: 14px; height: 14px; }
+.od-mini li.is-done { color: var(--text); }
+.od-mini li.is-done .od-mini-dot { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+.od-mini li.is-now { color: var(--text); font-weight: 600; }
+.od-mini li.is-now .od-mini-dot { border-color: var(--primary); box-shadow: var(--focus-ring); }
+.od-mini-date { font-size: var(--text-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
 /* Frise horizontale (desktop) */
 @media (min-width: 768px) {
   .od-tl { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
@@ -362,6 +470,7 @@ export class OrderDetailComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   readonly statusLabels = ORDER_STATUS_LABELS;
+  readonly parcelLabels = PARCEL_STATUS_LABELS;
   readonly paymentMethodLabels = PAYMENT_METHOD_LABELS;
   readonly paymentStatusLabels = PAYMENT_STATUS_LABELS;
   readonly paymentStateLabels = PAYMENT_STATE_LABELS;
@@ -379,6 +488,20 @@ export class OrderDetailComponent implements OnInit {
   readonly cancelReason = new FormControl('', { nonNullable: true });
 
   private orderId = 0;
+
+  /** Commande répartie entre plusieurs boutiques : un colis par boutique. */
+  readonly isMultiShop = computed(() => (this.order()?.vendorOrders?.length ?? 0) > 1);
+
+  readonly summary = computed(() => {
+    const order = this.order();
+    return order ? parcelSummary(order) : null;
+  });
+
+  readonly parcels = computed(() => {
+    const order = this.order();
+    if (!order) return [];
+    return (order.vendorOrders ?? []).map(vo => ({ vo, items: itemsOfParcel(order, vo), steps: parcelSteps(vo) }));
+  });
 
   readonly isTerminated = computed(() => {
     const status = this.order()?.status;

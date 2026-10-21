@@ -6,7 +6,8 @@ import { FormControl, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { Subject, debounceTime, distinctUntilChanged, finalize, switchMap, tap, catchError, EMPTY } from 'rxjs';
+import { MatDialog } from '@angular/material/dialog';
+import { Subject, debounceTime, distinctUntilChanged, filter, finalize, switchMap, tap, catchError, EMPTY } from 'rxjs';
 
 import { OrderService } from '@core/services/order.service';
 import { NotificationService } from '@core/services/notification.service';
@@ -15,13 +16,18 @@ import {
   Order,
   OrderStatus,
   PAYMENT_METHOD_LABELS,
-  PAYMENT_STATUS_LABELS
+  PAYMENT_STATUS_LABELS,
+  VendorOrder
 } from '@shared/models/order.model';
 import { Page } from '@shared/models/common.model';
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
+import { ReasonDialogComponent, ReasonDialogData } from '@shared/components/reason-dialog/reason-dialog.component';
 
-/** Transitions autorisées au vendeur (machine à états de l'API). Le vendeur ne peut pas annuler. */
+/** Statuts où le vendeur peut encore annuler SA partie (avant expédition). */
+const VENDOR_CANCELLABLE: OrderStatus[] = [OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.PROCESSING];
+
+/** Transitions autorisées au vendeur sur SA sous-commande (machine à états de l'API). L'annulation passe par un dialogue. */
 const VENDOR_NEXT_STATUS: Partial<Record<OrderStatus, { status: OrderStatus; label: string; icon: string }>> = {
   [OrderStatus.PENDING]: { status: OrderStatus.CONFIRMED, label: 'Confirmer', icon: 'check_circle' },
   [OrderStatus.CONFIRMED]: { status: OrderStatus.PROCESSING, label: 'Préparer', icon: 'inventory' },
@@ -109,9 +115,39 @@ ErrorStateComponent, EmptyStateComponent
 
                     <p class="vo-meta">
                       @if (order.customer; as c) { <strong>{{ c.firstName }} {{ c.lastName }}</strong> · }
-                      {{ order.items.length }} article(s) · Vos lignes :
-                      <span class="price">{{ (order.vendorSubtotal ?? 0) | number:'1.0-0' }}<span class="currency">FCFA</span></span>
+                      {{ order.items.length }} article(s)
+                      @if (mine(order); as sub) { · Colis <span class="bo-mono">{{ sub.number }}</span> }
                     </p>
+
+                    @if (mine(order); as sub) {
+                      <dl class="vo-money" [attr.aria-label]="'Montants de votre partie, commande ' + order.orderNumber">
+                        <div>
+                          <dt>Vos lignes</dt>
+                          <dd>{{ sub.subtotal | number:'1.0-0' }} FCFA</dd>
+                        </div>
+                        <div>
+                          <dt>Commission LocalMarket ({{ sub.commissionRate | percent:'1.0-1' }})</dt>
+                          <dd>−{{ sub.commissionAmount | number:'1.0-0' }} FCFA</dd>
+                        </div>
+                        <div class="vo-net" [class.is-void]="sub.status === 'cancelled'">
+                          <dt>Net à recevoir</dt>
+                          <dd>
+                            @if (sub.status === 'cancelled') { 0 FCFA <span class="bo-cell-sub">(partie annulée)</span> }
+                            @else {
+                              {{ sub.payoutAmount | number:'1.0-0' }} FCFA
+                              @if (sub.payoutId) { <span class="badge badge-success">Reversé</span> }
+                            }
+                          </dd>
+                        </div>
+                      </dl>
+                      @if (sub.status === 'cancelled' && sub.cancelReason) {
+                        <p class="vo-cancelled"><mat-icon aria-hidden="true">info</mat-icon> Vous avez annulé votre partie : « {{ sub.cancelReason }} »</p>
+                      }
+                    } @else {
+                      <p class="vo-meta">Vos lignes :
+                        <span class="price">{{ (order.vendorSubtotal ?? 0) | number:'1.0-0' }}<span class="currency">FCFA</span></span>
+                      </p>
+                    }
 
                     <div class="vo-address">
                       <mat-icon aria-hidden="true">location_on</mat-icon>
@@ -168,6 +204,15 @@ ErrorStateComponent, EmptyStateComponent
                         }
                         <span>{{ next.label }}</span>
                       </button>
+                      @if (canCancel(order)) {
+                        <button type="button" class="btn btn-ghost btn-sm vo-cancel" (click)="cancelMyPart(order)"
+                          [disabled]="processingId() === order.id"
+                          [attr.aria-label]="'Annuler ma partie de la commande ' + order.orderNumber + ' (ma boutique uniquement)'">
+                          <mat-icon aria-hidden="true">remove_shopping_cart</mat-icon>
+                          <span>Annuler ma partie</span>
+                        </button>
+                        <p class="bo-cell-sub vo-cancel-hint">Concerne uniquement les articles de votre boutique.</p>
+                      }
                     </div>
                   }
                 </article>
@@ -211,6 +256,17 @@ ErrorStateComponent, EmptyStateComponent
     .vo-note { flex-basis: 100%; color: var(--text-secondary); font-size: var(--text-sm); font-style: italic; }
     .vo-actions { display: grid; gap: var(--space-2); align-content: start; }
     .vo-actions .mat-mdc-progress-spinner { --mat-progress-spinner-active-indicator-color: currentColor; }
+    .vo-cancel { color: var(--danger); min-height: var(--tap-target); }
+    .vo-cancel-hint { margin: 0; text-align: center; }
+    .vo-money { display: grid; gap: var(--space-1); margin: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); font-size: var(--text-sm); }
+    .vo-money div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-1) var(--space-3); }
+    .vo-money dt { color: var(--text-secondary); }
+    .vo-money dd { margin: 0; font-variant-numeric: tabular-nums; color: var(--text); display: inline-flex; align-items: center; gap: var(--space-2); }
+    .vo-net { padding-top: var(--space-1); border-top: 1px dashed var(--border); font-weight: 700; }
+    .vo-net dt { color: var(--text); }
+    .vo-net.is-void dd { color: var(--text-muted); }
+    .vo-cancelled { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--danger-soft); color: var(--text); font-size: var(--text-sm); }
+    .vo-cancelled .mat-icon { flex-shrink: 0; font-size: 18px; width: 18px; height: 18px; color: var(--danger); }
     @media (min-width: 768px) {
       .vo-card { padding: var(--space-5); }
       .vo-card:has(.vo-actions) { grid-template-columns: minmax(0, 1fr) 220px; }
@@ -221,6 +277,7 @@ export class VendorOrdersComponent implements OnInit {
   private readonly orderService = inject(OrderService);
   private readonly notification = inject(NotificationService);
   private readonly route = inject(ActivatedRoute);
+  private readonly dialog = inject(MatDialog);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly tabs = TABS;
@@ -300,6 +357,41 @@ export class VendorOrdersComponent implements OnInit {
     return VENDOR_NEXT_STATUS[order.status] ?? null;
   }
 
+  /** Sous-commande du vendeur connecté (la vue vendeur n'en contient qu'une). */
+  mine(order: Order): VendorOrder | null {
+    return order.vendorOrders?.[0] ?? null;
+  }
+
+  canCancel(order: Order): boolean {
+    return VENDOR_CANCELLABLE.includes(order.status);
+  }
+
+  /** Annule la partie de la commande qui concerne la boutique du vendeur (motif obligatoire). */
+  cancelMyPart(order: Order): void {
+    const data: ReasonDialogData = {
+      title: `Annuler ma partie de la commande ${order.orderNumber} ?`,
+      message: 'Seuls les articles de votre boutique sont annulés, leur stock vous est restitué. '
+        + 'Les autres boutiques de la commande ne sont pas concernées. Le client est prévenu avec votre motif. Cette action est définitive.',
+      label: "Motif (ex. rupture de stock)",
+      confirmText: 'Annuler ma partie',
+      required: true
+    };
+    this.dialog.open<ReasonDialogComponent, ReasonDialogData, string>(ReasonDialogComponent, { data, width: '480px', maxWidth: 'calc(100vw - 32px)' })
+      .afterClosed()
+      .pipe(
+        filter((reason): reason is string => reason !== undefined),
+        tap(() => this.processingId.set(order.id)),
+        switchMap(reason => this.orderService.updateOrderStatus(order.id, OrderStatus.CANCELLED, reason).pipe(
+          finalize(() => this.processingId.set(null))
+        )),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(updated => {
+        this.merge(order.id, updated);
+        this.notification.success(`Votre partie de la commande ${order.orderNumber} est annulée`);
+      });
+  }
+
   toggleHistory(id: number): void {
     this.expandedId.set(this.expandedId() === id ? null : id);
   }
@@ -311,14 +403,19 @@ export class VendorOrdersComponent implements OnInit {
       finalize(() => this.processingId.set(null)),
       takeUntilDestroyed(this.destroyRef)
     ).subscribe(updated => {
-      // La réponse contient toutes les lignes de la commande : on conserve la vue vendeur (ses lignes uniquement).
-      this.orders.update(list => list.map(o => o.id === order.id
-        ? { ...o, status: updated.status, history: updated.history, updatedAt: updated.updatedAt,
-            paymentStatus: updated.paymentStatus, deliveryDate: updated.deliveryDate,
-            estimatedDeliveryDate: updated.estimatedDeliveryDate }
-        : o));
+      this.merge(order.id, updated);
       delete this.notes[order.id];
       this.notification.success(`Commande ${order.orderNumber} : ${ORDER_STATUS_LABELS[updated.status]}`);
     });
+  }
+
+  /** Reporte la réponse (vue vendeur : sa sous-commande) dans la liste, sans perdre le client. */
+  private merge(id: number, updated: Order): void {
+    this.orders.update(list => list.map(o => o.id === id
+      ? { ...o, status: updated.status, history: updated.history, updatedAt: updated.updatedAt,
+          paymentStatus: updated.paymentStatus, deliveryDate: updated.deliveryDate,
+          estimatedDeliveryDate: updated.estimatedDeliveryDate,
+          vendorOrders: updated.vendorOrders ?? o.vendorOrders, refundDue: updated.refundDue ?? o.refundDue }
+      : o));
   }
 }

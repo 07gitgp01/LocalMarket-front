@@ -34,6 +34,8 @@ export interface ShippingAddress {
 
 export interface OrderItem {
     id: number;
+    /** Sous-commande (colis d'une boutique) à laquelle appartient la ligne */
+    vendorOrderId: number | null;
     productId: number;
     vendorId: number;
     name: string;
@@ -49,6 +51,27 @@ export interface OrderStatusEvent {
     status: OrderStatus;
     note: string | null;
     createdAt: string;
+}
+
+/** Sous-commande : la part d'une boutique dans une commande client (un colis). */
+export interface VendorOrder {
+    id: number;
+    vendorId: number;
+    shopName: string | null;
+    number: string;
+    status: OrderStatus;
+    subtotal: number;
+    /** Taux de commission figé à l'achat (0.08 = 8 %) */
+    commissionRate: number;
+    commissionAmount: number;
+    /** Net reversé à la boutique (sous-total − commission) */
+    payoutAmount: number;
+    payoutId: number | null;
+    shippedAt: string | null;
+    deliveredAt: string | null;
+    cancelledAt: string | null;
+    cancelReason: string | null;
+    history: OrderStatusEvent[];
 }
 
 export interface Order {
@@ -79,6 +102,10 @@ export interface Order {
     customer: { id: number; firstName: string; lastName: string; email: string; phone: string } | null;
     /** Vue vendeur : total de ses seules lignes */
     vendorSubtotal: number | null;
+    /** Montant à rembourser au client (parts annulées après paiement) */
+    refundDue: number;
+    /** Une sous-commande par boutique (vue vendeur : la sienne uniquement) */
+    vendorOrders: VendorOrder[];
 }
 
 export interface CheckoutRequest {
@@ -98,6 +125,54 @@ export interface ShippingQuote {
 export interface OrderFilters extends PageQuery {
     status?: string;
     q?: string;
+}
+
+// --- Reversements -------------------------------------------------------------
+/** Solde d'une boutique. Disponible = livré + payé par le client, pas encore reversé. */
+export interface VendorEarnings {
+    vendorId: number;
+    commissionRate: number;
+    pending: number;
+    available: number;
+    paidOut: number;
+    totalCommission: number;
+    availableOrders: number;
+}
+
+export type PayoutMethod = 'mobile_money' | 'bank_transfer' | 'cash';
+
+export interface VendorPayout {
+    id: number;
+    reference: string;
+    vendorId: number;
+    shopName: string | null;
+    amount: number;
+    ordersCount: number;
+    method: PayoutMethod | string;
+    note: string | null;
+    createdAt: string;
+}
+
+/** Boutique ayant un solde disponible au reversement (vue admin). */
+export interface PayoutDue {
+    vendorId: number;
+    shopName: string | null;
+    amount: number;
+    ordersCount: number;
+}
+
+export interface PayoutFilters extends PageQuery {
+    vendorId?: number;
+}
+
+export const PAYOUT_METHOD_LABELS: Record<PayoutMethod, string> = {
+    mobile_money: 'Mobile money',
+    bank_transfer: 'Virement bancaire',
+    cash: 'Espèces'
+};
+
+export function payoutMethodLabel(method: string): string {
+    return PAYOUT_METHOD_LABELS[method as PayoutMethod] ?? method;
 }
 
 // --- Paiements ---------------------------------------------------------------
