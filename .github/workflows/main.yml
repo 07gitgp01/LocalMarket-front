@@ -1,41 +1,20 @@
-name: LocalMarket CI/CD
+name: CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [main]
   pull_request:
-    branches: [ "main" ]
 
 jobs:
-  build-and-test:
+  build:
     runs-on: ubuntu-latest
-
     steps:
-    - uses: actions/checkout@v3
-
-    - name: Use Node.js 20
-      uses: actions/setup-node@v3
-      with:
-        node-version: 20
-        cache: 'npm'
-
-    - name: Install dependencies
-      run: npm ci
-
-    - name: Run Lint
-      run: npm run lint
-      
-    # - name: Run Tests
-    #   run: npm run test:ci
-
-    - name: Build Production
-      run: npm run build:prod
-
-    # Deploy Step Example (Vercel)
-    # - name: Deploy to Vercel
-    #   uses: amondnet/vercel-action@v20
-    #   with:
-    #     vercel-token: ${{ secrets.VERCEL_TOKEN }}
-    #     vercel-org-id: ${{ secrets.ORG_ID}}
-    #     vercel-project-id: ${{ secrets.PROJECT_ID}}
-    #     vercel-args: '--prod'
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Image Docker (front)
+        run: docker build -t localmarket-web .

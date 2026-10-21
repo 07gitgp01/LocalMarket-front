@@ -1,24 +1,67 @@
-version: '3.8'
+# Stack complète LocalMarket : front (nginx) + API FastAPI + PostgreSQL + Redis.
+#
+#   cp .env.example .env      # puis ajuster les secrets
+#   docker compose up --build
+#
+# → http://localhost:8080 (front) · http://localhost:8080/api/v1/docs (API)
+# Le backend est attendu dans ../LocalMarket-back (BACKEND_PATH pour changer).
+name: localmarket
 
 services:
-  # Frontend Angular
-  webapp:
-    build: .
-    ports:
-      - "80:80"
-    depends_on:
-      - api
-    restart: always
-
-  # Backend Mock (JSON Server)
-  api:
-    image: node:20-alpine
-    working_dir: /app
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-localmarket}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-localmarket}
+      POSTGRES_DB: ${POSTGRES_DB:-localmarket}
     volumes:
-      - ./mock-server:/app/mock-server
-      - ./package.json:/app/package.json
-      - ./package-lock.json:/app/package-lock.json
-    command: sh -c "npm install json-server json-server-auth --no-save && node mock-server/server.js"
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-localmarket} -d ${POSTGRES_DB:-localmarket}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+
+  api:
+    build: ${BACKEND_PATH:-../LocalMarket-back}
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-localmarket}:${POSTGRES_PASSWORD:-localmarket}@db:5432/${POSTGRES_DB:-localmarket}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:-dev-insecure-secret-change-me}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://localhost:4200}
+      LOG_JSON: ${LOG_JSON:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      PAYMENT_MODE: ${PAYMENT_MODE:-sandbox}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-dev-webhook-secret}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
     ports:
-      - "3000:3000"
-    restart: always
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  web:
+    build: .
+    restart: unless-stopped
+    environment:
+      API_UPSTREAM: http://api:8000
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  pgdata:

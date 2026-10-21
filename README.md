@@ -1,61 +1,120 @@
-# LocalMarket - Plateforme E-commerce Burkinabé 🇧🇫
+# LocalMarket — la marketplace des producteurs du Burkina Faso 🇧🇫
 
-LocalMarket est une application web moderne permettant de connecter les producteurs locaux du Burkina Faso avec les consommateurs, offrant une expérience d'achat fluide, locale et authentique.
+LocalMarket connecte les producteurs, coopératives et artisans locaux avec les consommateurs. Une boutique en ligne par vendeur, un paiement par mobile money (Orange Money, Moov Money, Wave) ou à la livraison, et un suivi de commande de bout en bout.
 
-## 🚀 Démarrage Rapide
+| Dépôt | Rôle |
+|---|---|
+| `LocalMarket-front` (ce dépôt) | Application Angular 20 (PWA). Contient aussi l'orchestration Docker de toute la stack. |
+| `LocalMarket-back` | API FastAPI + PostgreSQL en monolithe modulaire. Voir son README. |
 
-### Prérequis
-- Node.js (v18 ou v20 recommandés)
-- NPM
+Les deux dépôts doivent être **côte à côte** dans le même dossier parent :
 
-### Installation
-```bash
-git clone <repository-url>
-cd local-market
-npm install
+```
+LocalMarket/
+├── LocalMarket-front/
+└── LocalMarket-back/
 ```
 
-### Lancer en Développement
-Cette commande lance à la fois l'application Angular (Port 4200) et le Mock Server (Port 3000).
+## Lancer toute la stack avec Docker
+
+Prérequis : Docker Desktop (ou Docker Engine + Compose v2).
+
 ```bash
-npm run dev
+cd LocalMarket-front
+cp .env.example .env          # facultatif en local : les valeurs par défaut fonctionnent
+docker compose up --build
 ```
-Ouvrez votre navigateur sur `http://localhost:4200`.
 
-## 🛠 Commandes Disponibles
+| Service | URL |
+|---|---|
+| Application | http://localhost:8080 |
+| API (via le front) | http://localhost:8080/api/v1 |
+| Documentation API | http://localhost:8080/api/v1/docs |
+| API en direct | http://localhost:8000 |
 
-- `npm start:app` : Lance uniquement le frontend.
-- `npm start:api` : Lance uniquement le backend simulé (Mock Server).
-- `npm run build:prod` : Compile l'application pour la production.
-- `npm test` : Lance les tests unitaires.
-- `npm run docker:build` : Construit l'image Docker.
+La stack comprend 4 conteneurs :
 
-## 📦 Architecture
+- `web` : nginx qui sert l'application Angular et relaie `/api` vers l'API ;
+- `api` : FastAPI ;
+- `db` : PostgreSQL 16 ;
+- `redis` : le cache.
 
-- **Frontend** : Angular 18/19+ (Standalone Components), Tailwind CSS, Angular Material.
-- **State Management** : Services RxJS (Signal-ready).
-- **Backend Mock** : JSON Server + JSON Server Auth.
-- **PWA** : Support hors-ligne et installation mobile activé.
+Au premier démarrage, l'API applique les migrations Alembic puis charge les **données de démonstration** (`SEED_DEMO_DATA=true`).
 
-## 🚢 Déploiement
+### Comptes de démonstration
 
-### Docker
+Tous les comptes ont le mot de passe `Password123!`.
+
+| Rôle | E-mail |
+|---|---|
+| Administrateur | `admin@localmarket.bf` |
+| Vendeur | `user5@localmarket.bf` (Coopérative Wend Panga) |
+| Client | `user2@localmarket.bf` |
+
+**Paiement en mode sandbox :**
+
+- **Orange Money / Moov Money :** saisissez n'importe quel numéro, puis le code OTP `123456`.
+- **Échec simulé :** un numéro qui se termine par `0000` simule un solde insuffisant.
+
+### Commandes utiles
+
 ```bash
-docker-compose up --build -d
+docker compose logs -f api                                      # logs JSON de l'API
+docker compose exec api python -m scripts.seed --reset          # recharger les données de démo
+docker compose exec db psql -U localmarket                      # console SQL
+docker compose down -v                                          # tout arrêter et effacer les données
 ```
-L'application sera accessible sur `http://localhost`.
 
-### Vercel / Netlify
-Le projet est configuré pour être déployé facilement.
-Pour Vercel, utilisez le fichier `vercel.json` inclus.
+## Développer le front
 
-## 👥 Comptes de Test
+Prérequis : Node.js 20 et une API qui tourne sur `http://localhost:8000`. Pour la lancer :
 
-| Rôle | Email | Mot de passe |
-|------|-------|--------------|
-| **Admin** | admin@localmarket.bf | admin123 |
-| **Vendeur** | vendeur@localmarket.bf | vendeur123 |
-| **Client** | client@localmarket.bf | client123 |
+- avec Docker : `docker compose up api` ;
+- sans Docker : suivre le README du backend.
 
----
-Développé avec ❤️ pour le Burkina Faso.
+```bash
+npm ci
+npm start              # http://localhost:4200
+```
+
+En développement, `ng serve` relaie `/api` vers `http://localhost:8000` (voir `proxy.conf.json`). En production, c'est nginx qui le fait (voir `nginx.conf`). Le front appelle donc toujours l'API en relatif (`/api/v1`), et il n'y a ni CORS ni URL d'API à configurer au build.
+
+| Commande | Effet |
+|---|---|
+| `npm start` | Serveur de développement |
+| `npm run build` | Build de production (`dist/local-market/browser`) |
+| `npm test` | Tests unitaires (Karma) |
+| `docker compose up --build` | Stack complète |
+
+## Architecture du front
+
+```
+src/app/
+├── core/
+│   ├── guards/         auth, rôle, vendeur
+│   ├── interceptors/   JWT + refresh automatique, gestion uniforme des erreurs
+│   └── services/       un service par domaine de l'API (auth, products, vendors, orders,
+│                       payments, cart, wishlist, regions, users, inbox, statistics)
+├── layouts/            main-layout (header, footer), auth-layout
+├── modules/            home, products, cart, checkout, orders, profile, auth,
+│                       regions, vendors (annuaire, boutique, espace vendeur), admin
+└── shared/             composants réutilisables et modèles (contrats de l'API)
+```
+
+**Principes :**
+
+- **Le serveur fait autorité** : prix, totaux, stock et droits sont calculés et vérifiés par l'API. Le front n'envoie que des intentions, par exemple les quantités et l'adresse pour une commande.
+- **État :** les signaux Angular portent l'état ; les mises à jour du panier et des favoris sont optimistes puis réconciliées avec la réponse de l'API.
+- **Session :** le JWT est rafraîchi automatiquement. Le profil est revalidé par `/auth/me` au démarrage, et le rôle n'est jamais lu depuis le stockage local.
+- **Pagination côté serveur** partout (`Page<T>`).
+
+## Déploiement
+
+L'image `web` (nginx) et l'image `api` sont autonomes et configurées par variables d'environnement (voir `.env.example` dans chaque dépôt). En production :
+
+- définir `ENVIRONMENT=production`. L'API refuse alors de démarrer avec des secrets de développement.
+- définir des valeurs fortes pour `JWT_SECRET`, `PAYMENT_WEBHOOK_SECRET` et `POSTGRES_PASSWORD`.
+- définir `SEED_DEMO_DATA=false`.
+- placer un reverse proxy TLS (Traefik, Caddy, load balancer cloud) devant `web`.
+
+L'audit initial et la feuille de route sont dans [AUDIT.md](AUDIT.md).
