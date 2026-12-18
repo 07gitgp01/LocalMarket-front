@@ -78,6 +78,25 @@ export interface VendorOrder {
     cashCollectedBy?: string | null;
     cashCollectedAmount?: number | null;
     cashCollectedAt?: string | null;
+    /** Espèces remises par le livreur à LocalMarket (remise de caisse) : la part devient reversable. */
+    cashRemittedAt?: string | null;
+}
+
+/** Colis encaissé en espèces par le livreur, pas encore remis à LocalMarket. */
+export interface CashRemittanceDue {
+    vendorOrderId: number;
+    number: string;
+    orderId: number;
+    orderNumber: string;
+    vendorId: number;
+    shopName: string | null;
+    amount: number;
+    collectedAt: string;
+}
+
+export interface CashRemittanceResult {
+    remitted: number;
+    amount: number;
 }
 
 export interface Order {

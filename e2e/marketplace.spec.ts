@@ -78,13 +78,26 @@ test.describe('Commandes multi-boutiques', () => {
         await api.advanceVendorPart(vendorB, order.id, 'delivered');
         const vendorBId = await vendorIdOf(api, vendorB);
         const shopB = shopOf(order, vendorBId);
-        const before = await api.withToken(vendorB.accessToken)
-            .call<{ available: number; paidOut: number }>('GET', '/orders/vendor/earnings');
-        expect(before.available, 'solde disponible après livraison et encaissement').toBeGreaterThan(0);
 
         const page = await pageAs('admin');
         await page.goto('/admin/payouts');
         await expect(page.getByRole('heading', { level: 1, name: 'Reversements' })).toBeVisible();
+
+        // Espèces : la vente n'est reversable qu'une fois l'argent remis par le livreur (remise de caisse).
+        const cash = page.getByRole('table', { name: 'Colis payés en espèces, pas encore remis par le livreur' });
+        for (const parcel of order.vendorOrders!) {
+            await cash.getByRole('checkbox', { name: `Remise du colis ${parcel.number}` }).check();
+        }
+        await page.getByRole('button', { name: /^Enregistrer la remise · [\d\s  ]+ FCFA$/ }).click();
+        await page.getByRole('dialog').getByRole('button', { name: 'Oui, argent reçu' }).click();
+        await expect(page.getByText(/Remise enregistrée : 2 colis/)).toBeVisible();
+        for (const parcel of order.vendorOrders!) {
+            await expect(page.getByRole('checkbox', { name: `Remise du colis ${parcel.number}` })).toHaveCount(0);
+        }
+
+        const before = await api.withToken(vendorB.accessToken)
+            .call<{ available: number; paidOut: number }>('GET', '/orders/vendor/earnings');
+        expect(before.available, 'solde disponible après livraison, encaissement et remise de caisse').toBeGreaterThan(0);
         await expect(page.getByText('Total à reverser')).toBeVisible();
         const payButton = page.getByRole('button', { name: new RegExp(`^Reverser [\\d\\s  ]+ FCFA à ${escape(shopB)}$`) });
         await expect(payButton).toBeVisible();

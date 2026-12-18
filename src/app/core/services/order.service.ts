@@ -4,6 +4,8 @@ import { Observable, map } from 'rxjs';
 import { ApiService } from './api.service';
 import { SKIP_ERROR_TOAST } from '../interceptors/http-context';
 import {
+    CashRemittanceDue,
+    CashRemittanceResult,
     CheckoutRequest,
     DeliveryMethod,
     Order,
@@ -72,6 +74,16 @@ export class OrderService {
     }
 
     /** Admin : boutiques ayant un solde disponible au reversement. */
+    /** Admin : colis payés en espèces, encaissés par le livreur mais pas encore remis à LocalMarket. */
+    getCashRemittancesPending(): Observable<CashRemittanceDue[]> {
+        return this.api.get<CashRemittanceDue[]>('/orders/cash-remittances/pending');
+    }
+
+    /** Admin : enregistre la remise de caisse du livreur ; les parts deviennent reversables. */
+    remitCash(vendorOrderIds: number[]): Observable<CashRemittanceResult> {
+        return this.api.post<CashRemittanceResult>('/orders/cash-remittances', { vendorOrderIds });
+    }
+
     getPayoutsDue(): Observable<PayoutDue[]> {
         return this.api.get<PayoutDue[]>('/orders/payouts/due');
     }

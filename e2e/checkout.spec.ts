@@ -81,7 +81,7 @@ test.describe('Client — commande', () => {
         await expect(page.getByRole('heading', { name: /Votre panier est vide/i })).toBeVisible();
     });
 
-    test('Wave : sans numéro, caisse Wave dans le même onglet, puis retour sur « Mes commandes »', async ({ api, pageAs, sessionFor }) => {
+    test('Wave : sans numéro, caisse Wave dans le même onglet, puis retour sur le détail de la commande, confirmé', async ({ api, pageAs, sessionFor }) => {
         const customer = await api.newCustomer();
         const product = await api.vendorProductInStock(await sessionFor('vendor'));
         await api.fillCart(customer, product);
@@ -104,9 +104,10 @@ test.describe('Client — commande', () => {
 
         // Caisse Wave (simulée par l'API en sandbox, comme le vrai Checkout en production).
         await page.getByRole('button', { name: 'Payer' }).click();
-        await expect(page).toHaveURL(/\/orders\?payment=success|\/orders$/);
-        await expect(page.getByText('Paiement transmis.')).toBeVisible();
-        await expect(page.getByRole('link', { name: /^Commande .+, / }).first()).toContainText('Wave');
+        // Retour sur le détail de la commande (/orders/{id}?payment=success), paramètre retiré de l'URL.
+        await expect(page).toHaveURL(/\/orders\/\d+$/);
+        await expect(page.getByText(/^Paiement (transmis|confirmé)\./)).toBeVisible();
+        await expect(page.getByText('Paiement confirmé.')).toBeVisible({ timeout: 15_000 });
     });
 
     test('espèces : le détail de commande indique le montant à remettre au livreur', async ({ api, pageAs, sessionFor }) => {
