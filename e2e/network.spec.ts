@@ -84,9 +84,7 @@ test.describe('Réseau lent ou coupé', () => {
     test('premier chargement sous 250 Ko (document, scripts, styles, polices)', async ({ page, browserName }) => {
         test.skip(browserName !== 'chromium', 'Mesure réseau propre à Chrome');
         test.skip(!(await isProductionBuild(page)), 'Mesuré sur le build de production uniquement (pas ng serve)');
-        // Mesuré le 18/12/2026 : ~110 Ko de code applicatif, mais ~190 Ko de polices Google
-        // (dont la police Material Icons complète, 126 Ko). Retirez test.fail une fois les polices hébergées et allégées.
-        test.fail(true, 'Polices Google trop lourdes (Material Icons complète) : budget dépassé');
+        // Polices auto-hébergées et allégées (~50 Ko au lieu de ~190 Ko chez Google) ; ~240 Ko au total le 18/12/2026.
 
         const cdp = await page.context().newCDPSession(page);
         await cdp.send('Network.enable');
@@ -109,9 +107,8 @@ test.describe('Réseau lent ou coupé', () => {
     });
 
     test('aucune ressource chargée depuis un site tiers (data des forfaits mobiles)', async ({ page }, testInfo) => {
-        // Défaut connu (cahier des charges, P1) : images Unsplash et pravatar, polices Google, tuiles OpenStreetMap.
-        // Quand ce sera corrigé, ce test sortira en « expected to fail but passed » : retirez alors test.fail.
-        test.fail(true, 'P1 connu : ressources tierces encore chargées');
+        // Front : polices auto-hébergées, fond OpenStreetMap à la demande. Back : images de démo générées
+        // et servies par l'API (plus d'Unsplash ni de pravatar dans les seeds).
         const origin = new URL(testInfo.project.use.baseURL ?? 'http://localhost:8080').origin;
         const thirdParty = new Set<string>();
         page.on('request', request => {

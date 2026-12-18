@@ -72,8 +72,6 @@ test.describe('Mobile', () => {
     // Cahier des charges : écrans dès 360 px de large (téléphones d'entrée de gamme du pilote).
     for (const path of KEY_PAGES) {
         test(`petit écran Android (360 px) : aucun débordement sur ${path}`, async ({ page }) => {
-            // Bug connu (18/12/2026) : main.form-panel mesure 366 px sur 360, la page de connexion défile à l'horizontale.
-            test.fail(path === '/auth/login', 'Débordement de 6 px de la page de connexion à 360 px');
             await page.setViewportSize({ width: 360, height: 740 });
             await page.goto(path);
             await expect(page.getByRole('main')).toBeVisible();

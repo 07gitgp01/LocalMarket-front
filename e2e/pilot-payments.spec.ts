@@ -33,12 +33,13 @@ test.describe('Pilote — Wave', () => {
 
         // 2e essai depuis le détail de la commande.
         await page.goto(`/orders/${order.id}`);
+        // Depuis le détail, Wave démarre directement (pas d'étape « Lancer le paiement »).
         await page.getByRole('button', { name: 'Payer maintenant' }).click();
-        await page.getByRole('button', { name: 'Lancer le paiement' }).click();
         await page.getByRole('link', { name: 'Payer avec Wave' }).click();
         await page.getByRole('button', { name: 'Payer', exact: true }).click();
-        await expect(page).toHaveURL(/\/orders/);
-        await expect(page.getByText('Paiement transmis.')).toBeVisible();
+        // Lancé depuis le détail, Wave renvoie sur ce même détail (/orders/{id}?payment=success).
+        await expect(page).toHaveURL(new RegExp(`/orders/${order.id}`));
+        await expect(page.getByText('Paiement confirmé.')).toBeVisible();
 
         const paid = await api.withToken(customer.accessToken).call<ApiOrder>('GET', `/orders/${order.id}`);
         expect(paid.paymentStatus).toBe('paid');
@@ -61,7 +62,6 @@ test.describe('Pilote — Wave', () => {
         await page.getByRole('button', { name: 'Payer maintenant' }).click();
         // Wave ne demande plus de numéro : le client paie dans son application.
         await expect(page.getByRole('textbox', { name: 'Numéro Wave' })).toHaveCount(0);
-        await page.getByRole('button', { name: 'Lancer le paiement' }).click();
         await expect(page.getByRole('link', { name: 'Payer avec Wave' })).toBeVisible();
         // En sandbox, la confirmation valide le paiement ; en production, elle interroge Wave.
         await page.getByRole('button', { name: 'J\'ai payé' }).click();

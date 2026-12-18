@@ -35,9 +35,8 @@ test.describe('Rôles — accès aux espaces', () => {
     });
 
     test('visiteur : le panier invité est conservé quand on ouvre directement la page de connexion', async ({ page, api }) => {
-        // Bug connu : la page de connexion (sans en-tête) n'instancie pas le service panier,
-        // la fusion du panier invité n'a donc pas lieu après un rechargement ou un lien direct.
-        test.fail(true, 'Panier invité perdu à la connexion depuis /auth/login chargée directement (F03)');
+        // Non-régression F03 : la page de connexion n'a pas d'en-tête ; le service panier doit
+        // malgré tout être prêt à fusionner le panier invité (instancié au démarrage de l'application).
         const customer = await api.newCustomer();
         await addGuestItemAndOpenCart(page);
 
