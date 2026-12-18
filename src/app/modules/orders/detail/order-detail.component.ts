@@ -323,6 +323,7 @@ interface TrackingStep {
                   [methodInfo]="methodInfo()"
                   [amount]="order.total"
                   [initialPhone]="order.shippingAddress.phone"
+                  [autoStart]="methodInfo()?.requiresPhone === false"
                   (succeeded)="onPaid()">
                 </app-payment-flow>
               }

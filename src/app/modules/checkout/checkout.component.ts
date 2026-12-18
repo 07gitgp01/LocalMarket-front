@@ -132,12 +132,6 @@ interface StockIssue {
                   </span>
                 </label>
               </mat-radio-group>
-            @if (unavailableMethodsLabel(); as soon) {
-              <p class="co-soon"><mat-icon aria-hidden="true">schedule</mat-icon> Bientôt disponible : {{ soon }}</p>
-            }
-            @if (!methodsLoading() && !availableMethods().length) {
-              <p class="co-alert" role="alert">Impossible de charger les moyens de paiement. Vérifiez votre connexion puis rechargez la page.</p>
-            }
             }
 
             @if (addressForm.controls.choice.value === 'new') {
@@ -258,6 +252,12 @@ interface StockIssue {
                 </label>
               }
             </mat-radio-group>
+            @if (unavailableMethodsLabel(); as soon) {
+              <p class="co-soon"><mat-icon aria-hidden="true">schedule</mat-icon> Bientôt disponible : {{ soon }}</p>
+            }
+            @if (!methodsLoading() && !availableMethods().length) {
+              <p class="co-alert" role="alert">Impossible de charger les moyens de paiement. Vérifiez votre connexion puis rechargez la page.</p>
+            }
 
             @if (selectedMethodInfo()?.requiresPhone) {
               <mat-form-field appearance="outline" class="co-fw co-phone animate-in">
