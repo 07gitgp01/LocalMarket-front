@@ -77,6 +77,11 @@ const rgbString = ([r, g, b]: Rgb): string => `rgb(${Math.round(r)},${Math.round
       @if (isLoading()) {
         <div class="map-state" aria-live="polite"><div class="skeleton map-sk"></div><span>Chargement de la carte…</span></div>
       }
+      <!-- Fond OpenStreetMap à la demande : ses tuiles viennent d'un site tiers et coûtent des données mobiles. -->
+      <button type="button" class="btn btn-secondary btn-sm map-tiles-toggle" [attr.aria-pressed]="tilesShown()" (click)="toggleTiles()">
+        <mat-icon aria-hidden="true">{{ tilesShown() ? 'layers_clear' : 'layers' }}</mat-icon>
+        {{ tilesShown() ? 'Masquer le fond de carte' : 'Afficher le fond de carte' }}
+      </button>
     </div>
 
     <aside class="panel" aria-label="Régions">
@@ -186,6 +191,7 @@ const rgbString = ([r, g, b]: Rgb): string => `rgb(${Math.round(r)},${Math.round
 
 .explorer { display: grid; gap: var(--space-5); grid-template-columns: minmax(0, 1fr); }
 .map-wrap { position: relative; }
+.map-tiles-toggle { position: absolute; left: var(--space-3); bottom: var(--space-3); z-index: 1; box-shadow: var(--shadow-sm); }
 .map { height: clamp(320px, 55vh, 460px); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-muted); z-index: 0; }
 .map-state { position: absolute; inset: 0; display: grid; place-items: center; border-radius: var(--radius-lg); overflow: hidden; color: var(--text-secondary); font-size: var(--text-sm); }
 .map-sk { position: absolute; inset: 0; border-radius: inherit; }
@@ -273,6 +279,7 @@ export class RegionsComponent implements OnInit, AfterViewInit, OnDestroy {
     private readonly destroyRef = inject(DestroyRef);
 
     private map?: L.Map;
+    private tiles?: L.TileLayer;
     private legend?: L.Control;
     private initTimer?: ReturnType<typeof setTimeout>;
     private zoneLayers = new Map<number, L.Circle>();
@@ -281,6 +288,7 @@ export class RegionsComponent implements OnInit, AfterViewInit, OnDestroy {
 
     readonly regions = signal<RegionDisplay[]>([]);
     readonly isLoading = signal(true);
+    readonly tilesShown = signal(false);
     readonly hasError = signal(false);
     readonly selectedRegion = signal<RegionDisplay | null>(null);
     readonly regionVendors = signal<Vendor[]>([]);
@@ -432,10 +440,7 @@ export class RegionsComponent implements OnInit, AfterViewInit, OnDestroy {
             scrollWheelZoom: true
         });
 
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-            maxZoom: 19
-        }).addTo(this.map);
+        if (this.tilesShown()) this.showTiles();
 
         L.control.zoom({ position: 'topright' }).addTo(this.map);
 
@@ -443,6 +448,25 @@ export class RegionsComponent implements OnInit, AfterViewInit, OnDestroy {
 
         this.buildLayers();
         this.buildVendorMarkers(this.regionVendors());
+    }
+
+    /** Fond de carte OpenStreetMap : chargé seulement si le visiteur le demande (données mobiles, site tiers). */
+    toggleTiles(): void {
+        this.tilesShown.update(shown => !shown);
+        if (this.tilesShown()) {
+            this.showTiles();
+        } else {
+            this.tiles?.remove();
+        }
+    }
+
+    private showTiles(): void {
+        if (!this.map) return;
+        this.tiles ??= L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+            maxZoom: 19
+        });
+        this.tiles.addTo(this.map);
     }
 
     /** Construit les zones régionales (appelé quand la carte ET les données sont prêtes). */

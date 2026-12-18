@@ -30,7 +30,10 @@
               "src/styles.scss",
               "node_modules/leaflet/dist/leaflet.css"
             ],
-            "outputPath": "dist/local-market",
+            "outputPath": {
+              "base": "dist/local-market",
+              "media": "static"
+            },
             "allowedCommonJsDependencies": [
               "leaflet"
             ]

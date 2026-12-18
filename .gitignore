@@ -131,3 +131,4 @@ prerender.ts.js
 
 # Déploiement
 deploy/backups/
+__pycache__/
