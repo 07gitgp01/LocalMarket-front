@@ -1,13 +1,9 @@
-import { Component, DestroyRef, HostListener, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, HostListener, afterNextRender, computed, inject, Injector, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink, RouterLinkActive, Router, NavigationEnd } from '@angular/router';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { catchError, filter, map, of } from 'rxjs';
-import { FormsModule } from '@angular/forms';
-import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatMenuModule } from '@angular/material/menu';
-import { MatDividerModule } from '@angular/material/divider';
 
 import { AuthService } from '@core/services/auth.service';
 import { CartService } from '@core/services/cart.service';
@@ -29,11 +25,7 @@ import { Region } from '@shared/models/region.model';
     CommonModule,
     RouterLink,
     RouterLinkActive,
-    FormsModule,
-    MatButtonModule,
-    MatIconModule,
-    MatMenuModule,
-    MatDividerModule
+    MatIconModule
   ],
   template: `
     <header class="topbar" [class.is-scrolled]="isScrolled">
@@ -48,12 +40,12 @@ import { Region } from '@shared/models/region.model';
           <span class="brand-name">Local<span>Market</span></span>
         </a>
 
-        <form class="search search-desktop" role="search" (ngSubmit)="onSearch()">
+        <form class="search search-desktop" role="search" (submit)="onSearch($event)">
           <label for="header-search" class="sr-only">Rechercher des produits</label>
           <mat-icon class="search-icon" aria-hidden="true">search</mat-icon>
           <input id="header-search" name="q" type="search" autocomplete="off"
                  placeholder="Rechercher un produit, un producteur…"
-                 [(ngModel)]="searchQuery">
+                 [value]="searchQuery" (input)="searchQuery = $any($event.target).value">
           <button type="submit" class="btn btn-primary btn-sm search-submit">Rechercher</button>
         </form>
 
@@ -83,7 +75,8 @@ import { Region } from '@shared/models/region.model';
           </a>
 
           <ng-container *ngIf="isAuthenticated(); else guestActions">
-            <button type="button" class="account-btn" [matMenuTriggerFor]="accountMenu"
+            <button type="button" class="account-btn" data-menu-trigger="account" (click)="toggleMenu('account')"
+                    aria-controls="account-menu" [attr.aria-expanded]="openMenu() === 'account'"
                     [attr.aria-label]="'Menu du compte de ' + userName()">
               <img *ngIf="userAvatar() as avatar; else initials" [src]="avatar" class="avatar" alt="">
               <ng-template #initials><span class="avatar avatar-initials" aria-hidden="true">{{ userInitials() }}</span></ng-template>
@@ -95,22 +88,27 @@ import { Region } from '@shared/models/region.model';
           <ng-template #guestActions>
             <a routerLink="/auth/login" class="btn btn-ghost desktop-only">Connexion</a>
             <a routerLink="/auth/register" class="btn btn-primary desktop-only">Créer un compte</a>
-            <button type="button" class="icon-link mobile-only" [matMenuTriggerFor]="accountMenu" aria-label="Plus d'options">
+            <button type="button" class="icon-link mobile-only" data-menu-trigger="account" (click)="toggleMenu('account')"
+                    aria-controls="account-menu" [attr.aria-expanded]="openMenu() === 'account'" aria-label="Plus d'options">
               <mat-icon aria-hidden="true">menu</mat-icon>
             </button>
           </ng-template>
+
+          @if (openMenu() === 'account') {
+            <ng-container *ngTemplateOutlet="accountMenu"></ng-container>
+          }
         </div>
       </div>
     </header>
 
     <div class="subbar">
       <div class="container subbar-inner">
-        <form class="search search-mobile" role="search" (ngSubmit)="onSearch()">
+        <form class="search search-mobile" role="search" (submit)="onSearch($event)">
           <label for="header-search-mobile" class="sr-only">Rechercher des produits</label>
           <mat-icon class="search-icon" aria-hidden="true">search</mat-icon>
           <input id="header-search-mobile" name="q" type="search" autocomplete="off" enterkeyhint="search"
                  placeholder="Rechercher un produit…"
-                 [(ngModel)]="searchQuery">
+                 [value]="searchQuery" (input)="searchQuery = $any($event.target).value">
         </form>
 
         <nav class="nav" aria-label="Navigation principale">
@@ -121,28 +119,34 @@ import { Region } from '@shared/models/region.model';
           </a>
         </nav>
 
-        <button type="button" class="region-btn" [matMenuTriggerFor]="regionMenu"
-                [attr.aria-label]="'Région : ' + selectedRegionName() + '. Changer de région'">
-          <mat-icon aria-hidden="true">place</mat-icon>
-          <span class="region-text">{{ selectedRegionName() }}</span>
-          <mat-icon class="caret" aria-hidden="true">expand_more</mat-icon>
-        </button>
+        <div class="menu-anchor region-anchor">
+          <button type="button" class="region-btn" data-menu-trigger="region" (click)="toggleMenu('region')"
+                  aria-controls="region-menu" [attr.aria-expanded]="openMenu() === 'region'"
+                  [attr.aria-label]="'Région : ' + selectedRegionName() + '. Changer de région'">
+            <mat-icon aria-hidden="true">place</mat-icon>
+            <span class="region-text">{{ selectedRegionName() }}</span>
+            <mat-icon class="caret" aria-hidden="true">expand_more</mat-icon>
+          </button>
+          @if (openMenu() === 'region') {
+            <div id="region-menu" class="menu-panel" (click)="closeMenu()">
+              <button class="menu-item" type="button" (click)="selectRegion(null)">
+                <mat-icon aria-hidden="true">public</mat-icon>
+                <span>Toutes les régions</span>
+              </button>
+              <hr class="menu-sep">
+              <button class="menu-item" type="button" *ngFor="let region of regions()" (click)="selectRegion(region)">
+                <mat-icon aria-hidden="true">location_city</mat-icon>
+                <span>{{ region.name }}</span>
+              </button>
+            </div>
+          }
+        </div>
       </div>
     </div>
 
-    <mat-menu #regionMenu="matMenu" xPosition="before">
-      <button mat-menu-item type="button" (click)="selectRegion(null)">
-        <mat-icon aria-hidden="true">public</mat-icon>
-        <span>Toutes les régions</span>
-      </button>
-      <mat-divider></mat-divider>
-      <button mat-menu-item type="button" *ngFor="let region of regions()" (click)="selectRegion(region)">
-        <mat-icon aria-hidden="true">location_city</mat-icon>
-        <span>{{ region.name }}</span>
-      </button>
-    </mat-menu>
-
-    <mat-menu #accountMenu="matMenu" xPosition="before" class="account-menu">
+    <!-- Menus maison (sans MatMenu ni CDK Overlay : ~30 Ko de moins au premier chargement). -->
+    <ng-template #accountMenu>
+    <div id="account-menu" class="menu-panel account-menu" (click)="closeMenu()">
       <ng-container *ngIf="isAuthenticated()">
         <div class="menu-user">
           <img *ngIf="userAvatar() as avatar; else menuInitials" [src]="avatar" class="avatar avatar-lg" alt="">
@@ -152,52 +156,53 @@ import { Region } from '@shared/models/region.model';
             <span>{{ userEmail() }}</span>
           </div>
         </div>
-        <mat-divider></mat-divider>
-        <a mat-menu-item routerLink="/profile">
+        <hr class="menu-sep">
+        <a class="menu-item" routerLink="/profile">
           <mat-icon aria-hidden="true">person_outline</mat-icon><span>Mon profil</span>
         </a>
-        <a mat-menu-item routerLink="/orders">
+        <a class="menu-item" routerLink="/orders">
           <mat-icon aria-hidden="true">receipt_long</mat-icon><span>Mes commandes</span>
         </a>
-        <a mat-menu-item routerLink="/profile/notifications">
+        <a class="menu-item" routerLink="/profile/notifications">
           <mat-icon aria-hidden="true">notifications_none</mat-icon>
           <span>Notifications<ng-container *ngIf="unreadCount() > 0"> ({{ unreadCount() }})</ng-container></span>
         </a>
-        <a *ngIf="isVendor()" mat-menu-item routerLink="/vendor-dashboard">
+        <a *ngIf="isVendor()" class="menu-item" routerLink="/vendor-dashboard">
           <mat-icon aria-hidden="true">storefront</mat-icon><span>Espace vendeur</span>
         </a>
-        <a *ngIf="isAdmin()" mat-menu-item routerLink="/admin">
+        <a *ngIf="isAdmin()" class="menu-item" routerLink="/admin">
           <mat-icon aria-hidden="true">admin_panel_settings</mat-icon><span>Administration</span>
         </a>
       </ng-container>
 
       <!-- Liens secondaires, absents de la barre basse mobile -->
       <div class="mobile-only-block">
-        <mat-divider *ngIf="isAuthenticated()"></mat-divider>
-        <a mat-menu-item routerLink="/vendors">
+        <hr class="menu-sep" *ngIf="isAuthenticated()">
+        <a class="menu-item" routerLink="/vendors">
           <mat-icon aria-hidden="true">store</mat-icon><span>Vendeurs</span>
         </a>
-        <a mat-menu-item routerLink="/regions">
+        <a class="menu-item" routerLink="/regions">
           <mat-icon aria-hidden="true">map</mat-icon><span>Régions</span>
         </a>
         <ng-container *ngIf="!isAuthenticated()">
-          <mat-divider></mat-divider>
-          <a mat-menu-item routerLink="/auth/login">
+          <hr class="menu-sep">
+          <a class="menu-item" routerLink="/auth/login">
             <mat-icon aria-hidden="true">login</mat-icon><span>Connexion</span>
           </a>
-          <a mat-menu-item routerLink="/auth/register">
+          <a class="menu-item" routerLink="/auth/register">
             <mat-icon aria-hidden="true">person_add_alt</mat-icon><span>Créer un compte</span>
           </a>
         </ng-container>
       </div>
 
       <ng-container *ngIf="isAuthenticated()">
-        <mat-divider></mat-divider>
-        <button mat-menu-item type="button" class="menu-danger" (click)="logout()">
+        <hr class="menu-sep">
+        <button class="menu-item menu-danger" type="button" (click)="logout()">
           <mat-icon aria-hidden="true">logout</mat-icon><span>Déconnexion</span>
         </button>
       </ng-container>
-    </mat-menu>
+    </div>
+    </ng-template>
   `,
   styles: [`
     :host { display: contents; }
@@ -430,6 +435,45 @@ import { Region } from '@shared/models/region.model';
     .region-text { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     /* --- Menus --- */
+    .actions,
+    .menu-anchor { position: relative; }
+    .menu-panel {
+      position: absolute;
+      top: calc(100% + var(--space-1));
+      right: 0;
+      z-index: calc(var(--z-sticky) + 1);
+      min-width: 220px;
+      max-width: min(320px, calc(100vw - 2 * var(--gutter)));
+      max-height: min(70vh, 480px);
+      overflow-y: auto;
+      padding: var(--space-2) 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-lg);
+      text-align: left;
+    }
+    .menu-item {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      width: 100%;
+      min-height: var(--tap-target);
+      padding: 0 var(--space-4);
+      border: 0;
+      background: none;
+      color: var(--text);
+      font: inherit;
+      font-size: var(--text-sm);
+      text-align: left;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .menu-item:hover,
+    .menu-item:focus-visible { background: var(--surface-muted); color: var(--text); }
+    .menu-item:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+    .menu-item .mat-icon { color: var(--text-secondary); font-size: 20px; width: 20px; height: 20px; }
+    .menu-sep { margin: var(--space-2) 0; border: 0; border-top: 1px solid var(--border); }
     .menu-user {
       display: flex;
       align-items: center;
@@ -447,7 +491,8 @@ import { Region } from '@shared/models/region.model';
       white-space: nowrap;
     }
     .menu-danger,
-    .menu-danger .mat-icon { color: var(--danger); }
+    .menu-danger .mat-icon,
+    .menu-danger:hover { color: var(--danger); }
 
     /* --- Desktop --- */
     @media (min-width: 768px) {
@@ -481,7 +526,12 @@ export class HeaderComponent {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
+  private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
+  private readonly injector = inject(Injector);
+
   searchQuery = '';
+  /** Menu déroulant ouvert (bouton « disclosure » : aria-expanded + liens tabulables). */
+  readonly openMenu = signal<'account' | 'region' | null>(null);
   isScrolled = false;
 
   readonly navLinks = [
@@ -534,10 +584,45 @@ export class HeaderComponent {
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe(() => {
+        this.openMenu.set(null);
         // Région active = celle filtrée dans l'URL du catalogue.
         const regionId = Number(this.router.parseUrl(this.router.url).queryParamMap.get('regionId'));
         this.selectedRegionId.set(Number.isInteger(regionId) && regionId > 0 ? regionId : null);
       });
+  }
+
+  toggleMenu(menu: 'account' | 'region'): void {
+    const opening = this.openMenu() !== menu;
+    this.openMenu.set(opening ? menu : null);
+    if (opening) {
+      // Focus sur le premier choix, comme un menu natif.
+      afterNextRender(() => {
+        this.host.nativeElement.querySelector<HTMLElement>(`#${menu}-menu .menu-item`)?.focus();
+      }, { injector: this.injector });
+    }
+  }
+
+  closeMenu(): void {
+    this.openMenu.set(null);
+  }
+
+  /** Échap ferme le menu et rend le focus au bouton qui l'a ouvert. */
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    const menu = this.openMenu();
+    if (!menu) return;
+    this.openMenu.set(null);
+    const triggers = this.host.nativeElement.querySelectorAll<HTMLElement>(`[data-menu-trigger="${menu}"]`);
+    Array.from(triggers).find(trigger => trigger.offsetParent !== null)?.focus();
+  }
+
+  /** Clic en dehors d'un menu ou de son bouton : fermeture. */
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (this.openMenu() && !target?.closest('.menu-panel, [data-menu-trigger]')) {
+      this.openMenu.set(null);
+    }
   }
 
   @HostListener('window:scroll')
@@ -545,7 +630,9 @@ export class HeaderComponent {
     this.isScrolled = window.scrollY > 8;
   }
 
-  onSearch(): void {
+  /** Formulaire natif (sans FormsModule : 11 Ko de moins au premier chargement). */
+  onSearch(event: Event): void {
+    event.preventDefault();
     const q = this.searchQuery.trim();
     if (q) {
       this.router.navigate(['/products'], { queryParams: { q } });
