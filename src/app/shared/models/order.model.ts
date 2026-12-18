@@ -72,6 +72,31 @@ export interface VendorOrder {
     cancelledAt: string | null;
     cancelReason: string | null;
     history: OrderStatusEvent[];
+    /** Paiement à la livraison : espèces à remettre au livreur pour ce colis (null sinon). */
+    cashDue?: number | null;
+    /** Qui a encaissé les espèces (« platform » : livreur LocalMarket) ; null tant que non encaissé. */
+    cashCollectedBy?: string | null;
+    cashCollectedAmount?: number | null;
+    cashCollectedAt?: string | null;
+    /** Espèces remises par le livreur à LocalMarket (remise de caisse) : la part devient reversable. */
+    cashRemittedAt?: string | null;
+}
+
+/** Colis encaissé en espèces par le livreur, pas encore remis à LocalMarket. */
+export interface CashRemittanceDue {
+    vendorOrderId: number;
+    number: string;
+    orderId: number;
+    orderNumber: string;
+    vendorId: number;
+    shopName: string | null;
+    amount: number;
+    collectedAt: string;
+}
+
+export interface CashRemittanceResult {
+    remitted: number;
+    amount: number;
 }
 
 export interface Order {

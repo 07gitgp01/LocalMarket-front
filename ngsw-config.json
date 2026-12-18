@@ -35,13 +35,26 @@
         "/api/v1/products/**",
         "/api/v1/categories",
         "/api/v1/regions",
-        "/api/v1/stats/public"
+        "/api/v1/stats/public",
+        "/api/v1/vendors",
+        "/api/v1/payments/methods"
       ],
       "cacheConfig": {
         "maxSize": 200,
         "maxAge": "1h",
         "timeout": "4s",
         "strategy": "freshness"
+      }
+    },
+    {
+      "name": "media-images",
+      "urls": [
+        "/media/**"
+      ],
+      "cacheConfig": {
+        "maxSize": 300,
+        "maxAge": "30d",
+        "strategy": "performance"
       }
     }
   ]

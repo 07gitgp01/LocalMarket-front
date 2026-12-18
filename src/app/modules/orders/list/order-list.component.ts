@@ -19,11 +19,13 @@ import { Page } from '@shared/models/common.model';
 import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 import { parcelSummary, shopCount } from '../parcels';
+import { ThumbDirective } from '@shared/utils/thumb.directive';
 
 @Component({
     selector: 'app-order-list',
     standalone: true,
     imports: [
+        ThumbDirective,
         CommonModule, RouterLink, ReactiveFormsModule,
         MatPaginatorModule, MatIconModule,
         EmptyStateComponent, ErrorStateComponent
@@ -130,7 +132,7 @@ import { parcelSummary, shopCount } from '../parcels';
                 <div class="ol-thumbs" aria-hidden="true">
                   @for (item of order.items.slice(0, 4); track $index) {
                     <span class="ol-th">
-                      @if (item.image) { <img [src]="item.image" alt="" loading="lazy" width="48" height="48"> }
+                      @if (item.image) { <img [appThumb]="item.image" alt="" loading="lazy" width="48" height="48"> }
                       @else { <mat-icon>inventory_2</mat-icon> }
                     </span>
                   }

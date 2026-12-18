@@ -45,7 +45,10 @@ test.describe('Client — commande', () => {
         await goToCheckout(page, product.name);
         await chooseAddressAndDelivery(page);
 
-        // 3. Paiement
+        // 3. Paiement : Wave (pilote) proposé et présélectionné en premier
+        const firstMethod = page.getByRole('radiogroup', { name: 'Moyen de paiement' }).getByRole('radio').first();
+        await expect(firstMethod).toHaveAccessibleName(/Wave/);
+        await expect(firstMethod).toBeChecked();
         await page.getByRole('radio', { name: /Paiement à la livraison/ }).check();
         await expect(page.getByRole('textbox', { name: /^Numéro/ })).toHaveCount(0);
         await visibleButton(page, 'Continuer').click();
@@ -54,6 +57,10 @@ test.describe('Client — commande', () => {
         await expectStep(page, 'Récapitulatif');
         await expect(page.getByRole('heading', { name: 'Vérifiez votre commande' })).toBeVisible();
         await expect(page.getByText('Paiement à la livraison').locator('visible=true').first()).toBeVisible();
+        // Hors ligne, la commande ne peut pas partir (pas de requête perdue ni de doublon).
+        await page.context().setOffline(true);
+        await expect(visibleButton(page, /^Commander · [\d\s  ]+FCFA$/)).toBeDisabled();
+        await page.context().setOffline(false);
         await visibleButton(page, /^Commander · [\d\s  ]+FCFA$/).click();
 
         await expect(page).toHaveURL(/\/checkout\/success\/\d+$/);
@@ -72,6 +79,54 @@ test.describe('Client — commande', () => {
         // Le panier a été vidé des articles commandés.
         await page.goto('/cart');
         await expect(page.getByRole('heading', { name: /Votre panier est vide/i })).toBeVisible();
+    });
+
+    test('Wave : sans numéro, caisse Wave dans le même onglet, puis retour sur le détail de la commande, confirmé', async ({ api, pageAs, sessionFor }) => {
+        const customer = await api.newCustomer();
+        const product = await api.vendorProductInStock(await sessionFor('vendor'));
+        await api.fillCart(customer, product);
+
+        const page = await pageAs(customer);
+        await goToCheckout(page, product.name);
+        await chooseAddressAndDelivery(page);
+
+        await expect(page.getByRole('radio', { name: /Wave/ })).toBeChecked();
+        // Wave : le client paie dans l'application, aucun numéro demandé.
+        await expect(page.getByRole('textbox', { name: /^Numéro/ })).toHaveCount(0);
+        await visibleButton(page, 'Continuer').click();
+        await expectStep(page, 'Récapitulatif');
+        await visibleButton(page, /^Payer · [\d\s  ]+FCFA$/).click();
+
+        const payLink = page.getByRole('link', { name: 'Payer avec Wave' });
+        await expect(payLink).toBeVisible();
+        await expect(payLink).not.toHaveAttribute('target', '_blank');
+        await payLink.click();
+
+        // Caisse Wave (simulée par l'API en sandbox, comme le vrai Checkout en production).
+        await page.getByRole('button', { name: 'Payer' }).click();
+        // Retour sur le détail de la commande (/orders/{id}?payment=success), paramètre retiré de l'URL.
+        await expect(page).toHaveURL(/\/orders\/\d+$/);
+        await expect(page.getByText(/^Paiement (transmis|confirmé)\./)).toBeVisible();
+        await expect(page.getByText('Paiement confirmé.')).toBeVisible({ timeout: 15_000 });
+    });
+
+    test('espèces : le détail de commande indique le montant à remettre au livreur', async ({ api, pageAs, sessionFor }) => {
+        const customer = await api.newCustomer();
+        const product = await api.vendorProductInStock(await sessionFor('vendor'));
+        await api.fillCart(customer, product);
+
+        const page = await pageAs(customer);
+        await goToCheckout(page, product.name);
+        await chooseAddressAndDelivery(page);
+        await page.getByRole('radio', { name: /Paiement à la livraison/ }).check();
+        await visibleButton(page, 'Continuer').click();
+        await visibleButton(page, /^Commander · [\d\s  ]+FCFA$/).click();
+        await expect(page).toHaveURL(/\/checkout\/success\/(\d+)$/);
+        const orderId = page.url().split('/').pop();
+
+        await page.goto(`/orders/${orderId}`);
+        await expect(page.getByText('Espèces à remettre au livreur')).toBeVisible();
+        await expect(page.locator('.od-cash-list')).toContainText(/[\d\s  ]+ FCFA/);
     });
 
     test('Orange Money : OTP faux refusé, puis réessai avec 123456 et commande payée', async ({ api, pageAs, sessionFor }) => {

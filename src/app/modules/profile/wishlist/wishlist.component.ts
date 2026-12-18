@@ -7,11 +7,13 @@ import { Product } from '@shared/models/product.model';
 import { WishlistService } from '@core/services/wishlist.service';
 import { CartService } from '@core/services/cart.service';
 import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
+import { ThumbDirective } from '@shared/utils/thumb.directive';
 
 @Component({
     selector: 'app-wishlist',
     standalone: true,
     imports: [
+        ThumbDirective,
         CommonModule,
         RouterLink,
         MatIconModule,
@@ -40,7 +42,7 @@ import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.
             @if (item.product; as product) {
               <div class="wl-media">
                 @if (product.images.length) {
-                  <img [src]="product.images[0]" alt="" loading="lazy">
+                  <img [appThumb]="product.images[0]" alt="" loading="lazy">
                 } @else {
                   <mat-icon aria-hidden="true">image_not_supported</mat-icon>
                 }

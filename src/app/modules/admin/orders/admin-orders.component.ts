@@ -24,6 +24,7 @@ import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 import { ReasonDialogComponent, ReasonDialogData } from '@shared/components/reason-dialog/reason-dialog.component';
 import { PARCEL_STATUS_LABELS, parcelSummary } from '../../orders/parcels';
+import { ThumbDirective } from '@shared/utils/thumb.directive';
 
 /** Machine à états des commandes (miroir de l'API). L'annulation passe par le dialog dédié. */
 const NEXT_STATUSES: Record<OrderStatus, OrderStatus[]> = {
@@ -50,6 +51,7 @@ type LoadState = { kind: 'loading' } | { kind: 'error' } | { kind: 'loaded'; pag
     selector: 'app-admin-orders',
     standalone: true,
     imports: [
+        ThumbDirective,
         CommonModule,
         RouterLink,
         ReactiveFormsModule,
@@ -210,7 +212,7 @@ type LoadState = { kind: 'loading' } | { kind: 'error' } | { kind: 'loaded'; pag
                                                                         @for (item of order.items; track item.id) {
                                                                             <li>
                                                                                 <span class="bo-thumb ao-thumb">
-                                                                                    @if (item.image) { <img [src]="item.image" alt="" width="40" height="40"> }
+                                                                                    @if (item.image) { <img [appThumb]="item.image" alt="" loading="lazy" width="40" height="40"> }
                                                                                     @else { <mat-icon aria-hidden="true">image</mat-icon> }
                                                                                 </span>
                                                                                 <span class="bo-cell-text">

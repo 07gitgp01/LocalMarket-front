@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
-import { catchError, filter, forkJoin, map, of, switchMap } from 'rxjs';
+import { EMPTY, Subscription, catchError, filter, forkJoin, map, of, switchMap, take, takeWhile, timer } from 'rxjs';
 import { MatIconModule } from '@angular/material/icon';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -31,6 +31,7 @@ import { ErrorStateComponent } from '@shared/components/error-state/error-state.
 import { ConfirmDialogComponent, ConfirmDialogData } from '@shared/components/confirm-dialog/confirm-dialog.component';
 import { PaymentFlowComponent } from '@shared/components/payment-flow/payment-flow.component';
 import { PARCEL_STATUS_LABELS, itemsOfParcel, parcelSteps, parcelSummary } from '../parcels';
+import { ThumbDirective } from '@shared/utils/thumb.directive';
 
 const STEP_DESCRIPTIONS: Partial<Record<OrderStatus, string>> = {
     pending: 'Votre commande a été reçue',
@@ -74,6 +75,7 @@ interface TrackingStep {
   selector: 'app-order-detail',
   standalone: true,
   imports: [
+        ThumbDirective,
     CommonModule, RouterLink, ReactiveFormsModule, MatIconModule, MatFormFieldModule,
     MatInputModule, MatDialogModule,
     ErrorStateComponent, PaymentFlowComponent
@@ -116,6 +118,24 @@ interface TrackingStep {
     </header>
 
     <div aria-live="polite">
+      <!-- Retour depuis l'opérateur (Wave : /orders/{id}?payment=success|error) -->
+      @if (paymentReturn(); as ret) {
+        <div class="od-refund no-print" [attr.data-tone]="ret === 'error' ? 'danger' : 'success'" role="status">
+          <mat-icon aria-hidden="true">{{ ret === 'error' ? 'error_outline' : (order.paymentStatus === 'paid' ? 'check_circle' : 'hourglass_top') }}</mat-icon>
+          <p>
+            @if (ret === 'error') {
+              <strong>Le paiement n'a pas abouti.</strong> Aucun montant n'a été prélevé. Vous pouvez réessayer ci-dessous.
+            } @else if (order.paymentStatus === 'paid') {
+              <strong>Paiement confirmé.</strong> Merci, votre commande est réglée.
+            } @else {
+              <strong>Paiement transmis.</strong> Nous attendons la confirmation de {{ paymentMethodLabels[order.paymentMethod] }} : cette page se met à jour automatiquement.
+            }
+          </p>
+          <button type="button" class="btn btn-ghost btn-icon" (click)="dismissPaymentReturn()" aria-label="Fermer le message">
+            <mat-icon aria-hidden="true">close</mat-icon>
+          </button>
+        </div>
+      }
       @if (order.refundDue > 0) {
         <div class="od-refund" role="status">
           <mat-icon aria-hidden="true">currency_exchange</mat-icon>
@@ -217,7 +237,7 @@ interface TrackingStep {
                     @for (item of parcel.items; track item.id) {
                       <li>
                         <a class="od-thumb" [routerLink]="['/products', item.productId]" tabindex="-1" aria-hidden="true">
-                          @if (item.image) { <img [src]="item.image" alt="" loading="lazy" width="64" height="64"> }
+                          @if (item.image) { <img [appThumb]="item.image" alt="" loading="lazy" width="64" height="64"> }
                           @else { <mat-icon>image_not_supported</mat-icon> }
                         </a>
                         <div class="od-item-body">
@@ -241,7 +261,7 @@ interface TrackingStep {
             @for (item of order.items; track $index) {
               <li>
                 <a class="od-thumb" [routerLink]="['/products', item.productId]" tabindex="-1" aria-hidden="true">
-                  @if (item.image) { <img [src]="item.image" alt="" loading="lazy" width="64" height="64"> }
+                  @if (item.image) { <img [appThumb]="item.image" alt="" loading="lazy" width="64" height="64"> }
                   @else { <mat-icon>image_not_supported</mat-icon> }
                 </a>
                 <div class="od-item-body">
@@ -286,6 +306,31 @@ interface TrackingStep {
             <div class="od-total"><dt>Total</dt><dd class="price">{{ order.total | number:'1.0-0' }}<span class="currency">FCFA</span></dd></div>
           </dl>
 
+          @if (cashParcels().length) {
+            <!-- Paiement à la livraison : montant à préparer, colis par colis -->
+            <div class="od-refund" data-tone="success" style="margin: var(--space-4) 0 0">
+              <mat-icon aria-hidden="true">payments</mat-icon>
+              <div>
+              <strong>Espèces à remettre au livreur</strong>
+              <ul class="od-cash-list" role="list">
+                @for (vo of cashParcels(); track vo.id) {
+                  <li>
+                    @if (isMultiShop()) { <span>{{ vo.shopName || 'Boutique' }} · colis {{ vo.number }} : </span> }
+                    @if (vo.cashCollectedAt) {
+                      <span class="od-ok">{{ (vo.cashCollectedAmount ?? vo.cashDue) | number:'1.0-0' }} FCFA remis le {{ vo.cashCollectedAt | date:'dd/MM/yyyy' }}</span>
+                    } @else {
+                      <strong>{{ vo.cashDue | number:'1.0-0' }} FCFA</strong>
+                    }
+                  </li>
+                }
+              </ul>
+              @if (cashStillDue() > 0) {
+                <p class="od-muted">Préparez l'appoint si possible : le livreur n'a pas toujours de monnaie.</p>
+              }
+              </div>
+            </div>
+          }
+
           @if (canPay()) {
             <div class="no-print od-pay">
               @if (!payPanelOpen()) {
@@ -299,6 +344,7 @@ interface TrackingStep {
                   [methodInfo]="methodInfo()"
                   [amount]="order.total"
                   [initialPhone]="order.shippingAddress.phone"
+                  [autoStart]="methodInfo()?.requiresPhone === false"
                   (succeeded)="onPaid()">
                 </app-payment-flow>
               }
@@ -417,6 +463,8 @@ p { margin: 0; }
 .od-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 
 /* Remboursement dû */
+.od-refund[data-tone='success'] { border-left-color: var(--success); }
+.od-refund[data-tone='danger'] { border-left-color: var(--danger); }
 .od-refund { display: flex; align-items: flex-start; gap: var(--space-3); margin-bottom: var(--space-5); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-left: 4px solid var(--info); border-radius: var(--radius-md); background: var(--info-soft); color: var(--text-secondary); font-size: var(--text-sm); }
 .od-refund > .mat-icon { flex-shrink: 0; color: var(--info); }
 .od-refund strong { display: block; color: var(--text); }
@@ -429,6 +477,7 @@ p { margin: 0; }
 .od-parcel-id { min-width: 0; }
 .od-parcel-shop { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-base); overflow-wrap: anywhere; }
 .od-parcel-shop mat-icon { font-size: 20px; width: 20px; height: 20px; color: var(--primary); flex-shrink: 0; }
+.od-cash-list { margin: 4px 0 0; padding: 0; list-style: none; }
 .od-parcel-cancel { display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--danger-soft); color: var(--text); font-size: var(--text-sm); }
 .od-parcel-cancel mat-icon { font-size: 18px; width: 18px; height: 18px; color: var(--danger); flex-shrink: 0; }
 .od-parcel-sub { font-size: var(--text-sm); color: var(--text-secondary); text-align: right; }
@@ -473,6 +522,16 @@ export class OrderDetailComponent implements OnInit {
   readonly parcelLabels = PARCEL_STATUS_LABELS;
   readonly paymentMethodLabels = PAYMENT_METHOD_LABELS;
   readonly paymentStatusLabels = PAYMENT_STATUS_LABELS;
+
+  /** Colis payés en espèces à la livraison (champ `cashDue` de l'API), annulés exclus. */
+  readonly cashParcels = computed(() => {
+    const order = this.order();
+    if (!order || order.paymentMethod !== PaymentMethod.CASH_ON_DELIVERY) return [];
+    return (order.vendorOrders ?? []).filter(vo => vo.cashDue != null && vo.status !== OrderStatus.CANCELLED);
+  });
+  readonly cashStillDue = computed(() =>
+    this.cashParcels().filter(vo => !vo.cashCollectedAt).reduce((sum, vo) => sum + (vo.cashDue ?? 0), 0)
+  );
   readonly paymentStateLabels = PAYMENT_STATE_LABELS;
 
   readonly order = signal<Order | null>(null);
@@ -570,6 +629,42 @@ export class OrderDetailComponent implements OnInit {
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe();
+    this.readPaymentReturn();
+  }
+
+  /** Retour de Wave : `?payment=success|error` sur l'URL du détail (contrat back PR 2). */
+  readonly paymentReturn = signal<'success' | 'error' | null>(null);
+  private returnWatch: Subscription | null = null;
+
+  dismissPaymentReturn(): void {
+    this.paymentReturn.set(null);
+    this.returnWatch?.unsubscribe();
+  }
+
+  /**
+   * Lit `?payment=` puis le retire de l'URL (un rechargement ne réaffiche pas le bandeau).
+   * Succès : on relit la commande toutes les 4 s (1 min au plus) jusqu'au statut « payée »,
+   * le webhook Wave pouvant arriver après la redirection. Échec : panneau de paiement ouvert.
+   */
+  private readPaymentReturn(): void {
+    const value = this.route.snapshot.queryParamMap.get('payment');
+    if (value !== 'success' && value !== 'error') return;
+    this.paymentReturn.set(value);
+    this.router.navigate([], { relativeTo: this.route, queryParams: { payment: null }, queryParamsHandling: 'merge', replaceUrl: true });
+    if (value === 'error') {
+      this.payPanelOpen.set(true);
+      return;
+    }
+    this.returnWatch?.unsubscribe();
+    this.returnWatch = timer(4_000, 4_000).pipe(
+      take(15),
+      takeWhile(() => this.order()?.paymentStatus !== 'paid'),
+      switchMap(() => this.orderService.getOrder(this.orderId).pipe(catchError(() => EMPTY))),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(order => {
+      this.order.set(order);
+      if (order.paymentStatus === 'paid') this.loadPayments(order.id);
+    });
   }
 
   reload(): void {

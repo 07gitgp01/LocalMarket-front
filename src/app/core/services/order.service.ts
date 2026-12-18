@@ -1,9 +1,11 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpContext } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
 import { ApiService } from './api.service';
 import { SKIP_ERROR_TOAST } from '../interceptors/http-context';
 import {
+    CashRemittanceDue,
+    CashRemittanceResult,
     CheckoutRequest,
     DeliveryMethod,
     Order,
@@ -30,6 +32,12 @@ export class OrderService {
     /** Vendeur : commandes contenant ses produits (uniquement ses lignes). */
     getVendorOrders(filters: OrderFilters = {}): Observable<Page<Order>> {
         return this.api.get<Page<Order>>('/orders/vendor', { ...filters });
+    }
+
+    /** Dernière commande du client, sans toast d'erreur (vérification après une coupure réseau). */
+    getLatestOrder(): Observable<Order | null> {
+        return this.api.get<Page<Order>>('/orders', { page: 1, size: 1 }, { context: new HttpContext().set(SKIP_ERROR_TOAST, true) })
+            .pipe(map(page => page.items[0] ?? null));
     }
 
     getOrder(id: number): Observable<Order> {
@@ -66,6 +74,16 @@ export class OrderService {
     }
 
     /** Admin : boutiques ayant un solde disponible au reversement. */
+    /** Admin : colis payés en espèces, encaissés par le livreur mais pas encore remis à LocalMarket. */
+    getCashRemittancesPending(): Observable<CashRemittanceDue[]> {
+        return this.api.get<CashRemittanceDue[]>('/orders/cash-remittances/pending');
+    }
+
+    /** Admin : enregistre la remise de caisse du livreur ; les parts deviennent reversables. */
+    remitCash(vendorOrderIds: number[]): Observable<CashRemittanceResult> {
+        return this.api.post<CashRemittanceResult>('/orders/cash-remittances', { vendorOrderIds });
+    }
+
     getPayoutsDue(): Observable<PayoutDue[]> {
         return this.api.get<PayoutDue[]>('/orders/payouts/due');
     }

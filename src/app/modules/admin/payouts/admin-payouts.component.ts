@@ -15,6 +15,7 @@ import { Page } from '@shared/models/common.model';
 import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 import { PayoutDialogComponent, PayoutDialogResult } from './payout-dialog.component';
+import { CashRemittancesComponent } from './cash-remittances.component';
 
 type DueState = { kind: 'loading' } | { kind: 'error' } | { kind: 'loaded'; items: PayoutDue[] };
 type HistoryState = { kind: 'loading' } | { kind: 'error' } | { kind: 'loaded'; page: Page<VendorPayout> };
@@ -30,12 +31,12 @@ interface HistoryQuery {
 @Component({
     selector: 'app-admin-payouts',
     standalone: true,
-    imports: [CommonModule, FormsModule, MatIconModule, MatPaginatorModule, EmptyStateComponent, ErrorStateComponent],
+    imports: [CommonModule, FormsModule, MatIconModule, MatPaginatorModule, EmptyStateComponent, ErrorStateComponent, CashRemittancesComponent],
     template: `
         <header class="page-header animate-in">
             <div>
                 <h1>Reversements</h1>
-                <p class="page-subtitle">Ventes livrées et payées à reverser aux boutiques, commission déduite.</p>
+                <p class="page-subtitle">Ventes livrées et payées à reverser aux boutiques, commission déduite. Les ventes en espèces le deviennent une fois l'argent remis par le livreur.</p>
             </div>
             <div class="bo-page-actions">
                 <button type="button" class="btn btn-outline" (click)="refresh()">
@@ -132,6 +133,8 @@ interface HistoryQuery {
                     }
                 }
             </div>
+
+            <app-cash-remittances [refreshKey]="cashRefresh()" (remitted)="reloadDue()"></app-cash-remittances>
 
             <section class="ap-section" aria-labelledby="ap-history">
                 <div class="ap-history-head">
@@ -287,7 +290,11 @@ export class AdminPayoutsComponent {
         return payoutMethodLabel(method);
     }
 
+    /** Rechargement de la liste des espèces à récupérer (composant enfant). */
+    readonly cashRefresh = signal(0);
+
     refresh(): void {
+        this.cashRefresh.update(n => n + 1);
         this.reloadDue();
         this.reloadHistory();
     }

@@ -1,4 +1,5 @@
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -10,9 +11,12 @@ import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 import { ProductService } from '@core/services/product.service';
 import { StatisticsService } from '@core/services/statistics.service';
+import { PILOT_PAYMENT_METHODS, PaymentService, formatPaymentList } from '@core/services/payment.service';
+import { PaymentMethod } from '@shared/models/order.model';
 import { Product } from '@shared/models/product.model';
 import { Category } from '@shared/models/category.model';
 import { PublicStats } from '@shared/models/stats.model';
+import { ThumbDirective } from '@shared/utils/thumb.directive';
 
 /** Icône Material par famille de catégorie (les icônes « pi-* » de l'API ne sont pas chargées). */
 const CATEGORY_ICONS: [RegExp, string][] = [
@@ -31,10 +35,23 @@ const CATEGORY_ICONS: [RegExp, string][] = [
 /** Teintes de fond des pastilles de catégories (variables du thème). */
 const CATEGORY_TONES = ['tone-primary', 'tone-accent', 'tone-gold'];
 
+/** Présentation des moyens de paiement sur l'accueil. */
+const PAYMENT_DISPLAY: Partial<Record<PaymentMethod, { name: string; hint: string; icon: string; tone: string }>> = {
+  [PaymentMethod.WAVE]: { name: 'Wave', hint: 'Mobile money', icon: 'smartphone', tone: 'tone-gold' },
+  [PaymentMethod.CASH_ON_DELIVERY]: { name: 'À la livraison', hint: 'Espèces à la réception', icon: 'payments', tone: 'tone-primary' },
+  [PaymentMethod.ORANGE_MONEY]: { name: 'Orange Money', hint: 'Mobile money', icon: 'smartphone', tone: 'tone-accent' },
+  [PaymentMethod.MOOV_MONEY]: { name: 'Moov Money', hint: 'Mobile money', icon: 'smartphone', tone: 'tone-primary' }
+};
+
+function upperFirst(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 @Component({
   selector: 'app-home',
   standalone: true,
   imports: [
+        ThumbDirective,
     CommonModule,
     RouterLink,
     MatIconModule,
@@ -81,13 +98,13 @@ const CATEGORY_TONES = ['tone-primary', 'tone-accent', 'tone-gold'];
         </div>
 
         <div class="hero-visual" aria-hidden="true" *ngIf="heroImages().length === 3">
-          <img *ngFor="let src of heroImages(); let i = index" [src]="src" alt="" [class]="'tile tile-' + (i + 1)"
+          <img *ngFor="let src of heroImages(); let i = index" [appThumb]="src" alt="" [class]="'tile tile-' + (i + 1)"
                loading="eager" decoding="async">
           <div class="hero-note">
             <mat-icon>smartphone</mat-icon>
             <div>
-              <strong>Paiement mobile money</strong>
-              <span>Orange Money · Moov · Wave</span>
+              <strong>Paiement simple</strong>
+              <span>{{ paymentSummary() }}</span>
             </div>
           </div>
         </div>
@@ -210,7 +227,7 @@ const CATEGORY_TONES = ['tone-primary', 'tone-accent', 'tone-gold'];
             <p>Mobile money confirmé en quelques secondes, ou règlement en espèces à la réception de votre commande.</p>
           </div>
           <ul class="pay-list stagger">
-            <li *ngFor="let method of paymentMethods" class="pay-item">
+            <li *ngFor="let method of paymentMethods()" class="pay-item">
               <span class="pay-icon" [ngClass]="method.tone" aria-hidden="true"><mat-icon>{{ method.icon }}</mat-icon></span>
               <span>
                 <strong>{{ method.name }}</strong>
@@ -609,18 +626,19 @@ export class HomeComponent implements OnInit {
     }
   ];
 
+  private readonly acceptedPayments = toSignal(inject(PaymentService).getAcceptedCodes(), { initialValue: [...PILOT_PAYMENT_METHODS] });
+  /** « Wave ou à la livraison » : ce qui est réellement accepté (pilote : Wave et espèces). */
+  readonly paymentSummary = computed(() => upperFirst(formatPaymentList(this.acceptedPayments())));
+
   readonly steps = [
     { icon: 'search', title: 'Choisissez', text: 'Parcourez le catalogue par catégorie, région ou producteur et ajoutez vos produits au panier.' },
-    { icon: 'smartphone', title: 'Payez par mobile money', text: 'Orange Money, Moov Money, Wave… ou en espèces à la livraison, selon votre préférence.' },
+    { icon: 'smartphone', title: 'Payez simplement', text: 'Par mobile money ou en espèces à la livraison, selon votre préférence.' },
     { icon: 'local_shipping', title: 'Faites-vous livrer', text: 'Suivez votre commande étape par étape jusqu\'à sa remise, chez vous ou au point de retrait.' }
   ];
 
-  readonly paymentMethods = [
-    { name: 'Orange Money', hint: 'Mobile money', icon: 'smartphone', tone: 'tone-accent' },
-    { name: 'Moov Money', hint: 'Mobile money', icon: 'smartphone', tone: 'tone-primary' },
-    { name: 'Wave', hint: 'Mobile money', icon: 'smartphone', tone: 'tone-gold' },
-    { name: 'À la livraison', hint: 'Espèces à la réception', icon: 'payments', tone: 'tone-primary' }
-  ];
+  readonly paymentMethods = computed(() =>
+    this.acceptedPayments().map(code => PAYMENT_DISPLAY[code]).filter(method => !!method)
+  );
 
   ngOnInit(): void {
     this.loadFeaturedProducts();
