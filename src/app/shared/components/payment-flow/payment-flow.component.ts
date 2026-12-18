@@ -89,9 +89,9 @@ type FlowState = 'idle' | 'processing' | 'awaiting' | 'failed' | 'succeeded';
             <p class="pf-instr-title"><mat-icon aria-hidden="true">open_in_new</mat-icon> Finalisez le paiement dans {{ methodLabel() }}</p>
             <p class="pf-instr-txt">{{ payment()?.instructions || 'Ouvrez ' + methodLabel() + ' pour valider le paiement, puis revenez sur cette page.' }}</p>
           </div>
-          <a class="btn btn-primary btn-lg btn-block" [href]="redirectUrl" target="_blank" rel="noopener noreferrer">
-            <mat-icon aria-hidden="true">open_in_new</mat-icon> Ouvrir {{ methodLabel() }}
-            <span class="sr-only">(nouvel onglet)</span>
+          <!-- Même onglet : sur mobile, Wave s'ouvre puis renvoie sur /orders?payment=success|error. -->
+          <a class="btn btn-primary btn-lg btn-block" [href]="redirectUrl" rel="noopener noreferrer">
+            <mat-icon aria-hidden="true">open_in_new</mat-icon> Payer avec {{ methodLabel() }}
           </a>
           <p class="pf-poll" role="status">
             @if (polling()) {

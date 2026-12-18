@@ -72,6 +72,12 @@ export interface VendorOrder {
     cancelledAt: string | null;
     cancelReason: string | null;
     history: OrderStatusEvent[];
+    /** Paiement à la livraison : espèces à remettre au livreur pour ce colis (null sinon). */
+    cashDue?: number | null;
+    /** Qui a encaissé les espèces (« platform » : livreur LocalMarket) ; null tant que non encaissé. */
+    cashCollectedBy?: string | null;
+    cashCollectedAmount?: number | null;
+    cashCollectedAt?: string | null;
 }
 
 export interface Order {
