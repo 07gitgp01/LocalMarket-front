@@ -3,10 +3,11 @@ import { chooseAddressAndDelivery, goToCheckout, visibleButton } from './support
 
 /**
  * Moyens de paiement du pilote (Ouagadougou, Bobo-Dioulasso) : Wave et paiement à la livraison.
- * En sandbox, un numéro qui finit par 0000 simule un solde insuffisant.
+ * Wave (contrat de la PR back n° 2) : pas de numéro, caisse Wave dans le même onglet (simulée par l'API
+ * en sandbox), retour sur /orders?payment=success|error.
  */
 test.describe('Pilote — Wave', () => {
-    test('solde insuffisant refusé, puis réessai avec un autre numéro et commande payée', async ({ api, pageAs, sessionFor }) => {
+    test('paiement annulé dans Wave, puis relancé depuis le détail de la commande et payé', async ({ api, pageAs, sessionFor }) => {
         const customer = await api.newCustomer();
         const product = await api.vendorProductInStock(await sessionFor('vendor'));
         await api.fillCart(customer, product);
@@ -14,41 +15,42 @@ test.describe('Pilote — Wave', () => {
         const page = await pageAs(customer);
         await goToCheckout(page, product.name);
         await chooseAddressAndDelivery(page);
-
         await page.getByRole('radio', { name: /Wave/ }).check();
-        const phone = page.getByRole('textbox', { name: 'Numéro Wave' });
-        // Numéro invalide : on ne peut pas continuer.
-        await phone.fill('12');
-        await phone.blur();
-        await expect(visibleButton(page, 'Continuer')).toBeDisabled();
-        await phone.fill('+226 70 00 00 00');
         await visibleButton(page, 'Continuer').click();
         await expect(page.getByRole('heading', { name: 'Vérifiez votre commande' })).toBeVisible();
         await visibleButton(page, /^Payer · /).click();
 
-        await expect(page.getByRole('heading', { name: 'Paiement Wave' })).toBeVisible();
-        await expect(page.getByText('Le paiement n\'a pas abouti')).toBeVisible();
-        await expect(page.getByRole('alert').filter({ hasText: 'Solde insuffisant' })).toBeVisible();
+        // 1er essai : le client annule dans la caisse Wave.
+        await page.getByRole('link', { name: 'Payer avec Wave' }).click();
+        await page.getByRole('button', { name: 'Annuler' }).click();
+        await expect(page).toHaveURL(/\/orders/);
+        await expect(page.getByText('Le paiement n\'a pas abouti.')).toBeVisible();
 
-        await page.getByRole('textbox', { name: 'Numéro Wave' }).fill('+226 76 11 22 33');
-        await page.getByRole('button', { name: 'Réessayer' }).click();
-        // Wave : pas d'OTP, validation dans l'application puis confirmation.
-        await expect(page.getByRole('textbox', { name: /Code de confirmation/ })).toHaveCount(0);
-        await page.getByRole('button', { name: 'J\'ai validé sur mon téléphone' }).click();
+        const orders = await api.withToken(customer.accessToken).call<{ items: ApiOrder[] }>('GET', '/orders');
+        expect(orders.items).toHaveLength(1);
+        const order = orders.items[0];
+        expect(order.paymentStatus).not.toBe('paid');
 
-        await expect(page).toHaveURL(/\/checkout\/success\/\d+$/);
-        const orderId = Number(page.url().split('/').pop());
-        const order = await api.withToken(customer.accessToken).call<ApiOrder>('GET', `/orders/${orderId}`);
-        expect(order.paymentStatus).toBe('paid');
+        // 2e essai depuis le détail de la commande.
+        await page.goto(`/orders/${order.id}`);
+        await page.getByRole('button', { name: 'Payer maintenant' }).click();
+        await page.getByRole('button', { name: 'Lancer le paiement' }).click();
+        await page.getByRole('link', { name: 'Payer avec Wave' }).click();
+        await page.getByRole('button', { name: 'Payer', exact: true }).click();
+        await expect(page).toHaveURL(/\/orders/);
+        await expect(page.getByText('Paiement transmis.')).toBeVisible();
 
-        // L'historique garde la trace de l'échec puis du succès.
-        await page.goto(`/orders/${orderId}`);
-        await expect(page.getByText('Solde insuffisant (simulation)')).toBeVisible();
+        const paid = await api.withToken(customer.accessToken).call<ApiOrder>('GET', `/orders/${order.id}`);
+        expect(paid.paymentStatus).toBe('paid');
+
+        // L'historique garde la trace de l'annulation puis du succès ; plus rien à payer.
+        await page.goto(`/orders/${order.id}`);
+        await expect(page.getByText('Paiement Wave annulé')).toBeVisible();
         await expect(page.getByText('Payé', { exact: true }).first()).toBeVisible();
         await expect(page.getByRole('button', { name: 'Payer maintenant' })).toHaveCount(0);
     });
 
-    test('paiement repris plus tard depuis le détail de la commande', async ({ api, pageAs, sessionFor }) => {
+    test('retour sans redirection (application Wave fermée) : « J\'ai payé » vérifie le paiement', async ({ api, pageAs, sessionFor }) => {
         const customer = await api.newCustomer();
         const product = await api.vendorProductInStock(await sessionFor('vendor'));
         const order = await api.placeOrderFor(customer, [product], 'wave');
@@ -57,10 +59,12 @@ test.describe('Pilote — Wave', () => {
         const page = await pageAs(customer);
         await page.goto(`/orders/${order.id}`);
         await page.getByRole('button', { name: 'Payer maintenant' }).click();
-        // Le numéro de l'adresse de livraison est proposé par défaut.
-        await expect(page.getByRole('textbox', { name: 'Numéro Wave' })).toHaveValue('+226 70 11 22 33');
+        // Wave ne demande plus de numéro : le client paie dans son application.
+        await expect(page.getByRole('textbox', { name: 'Numéro Wave' })).toHaveCount(0);
         await page.getByRole('button', { name: 'Lancer le paiement' }).click();
-        await page.getByRole('button', { name: 'J\'ai validé sur mon téléphone' }).click();
+        await expect(page.getByRole('link', { name: 'Payer avec Wave' })).toBeVisible();
+        // En sandbox, la confirmation valide le paiement ; en production, elle interroge Wave.
+        await page.getByRole('button', { name: 'J\'ai payé' }).click();
         await expect(page.getByText('Paiement confirmé')).toBeVisible();
 
         const paid = await api.withToken(customer.accessToken).call<ApiOrder>('GET', `/orders/${order.id}`);
