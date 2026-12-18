@@ -145,7 +145,14 @@ ses propres données (client, boutique ou produit horodatés) et peut être rejo
 | `checkout.spec.ts` | commande en 4 étapes avec paiement à la livraison → « Mes commandes » ; Orange Money avec OTP faux puis `123456` → commande payée |
 | `vendor-onboarding.spec.ts` | inscription vendeur → boutique en attente → approbation admin → boutique publique |
 | `vendor.spec.ts` | création d'un produit avec photo téléversée ; progression d'une commande jusqu'à « Livrée » |
-| `mobile.spec.ts` | barre de navigation basse, absence de débordement horizontal sur les pages clés |
+| `mobile.spec.ts` | barre de navigation basse, absence de débordement horizontal sur les pages clés (390 px et 360 px) |
+| `pilot-payments.spec.ts` | pilote : Wave (solde insuffisant avec un numéro finissant par `0000`, réessai, paiement repris depuis le détail) ; espèces (livraison = encaissement, annulation client qui rend le stock) |
+| `roles.spec.ts` | visiteur renvoyé à la connexion puis au tunnel ; accès refusés client/vendeur ; cloisonnement des commandes par l'API |
+| `network.spec.ts` | API lente (pas de double commande), coupure réseau puis « Réessayer », 3G < 5 s et budget de 250 Ko (build de production seulement), aucune ressource tierce |
+
+Les scénarios marqués `test.fail` décrivent un défaut connu : ils passent tant que le défaut existe et signalent
+« expected to fail but passed » quand il est corrigé, il faut alors retirer la marque. Les mesures 3G et de poids
+sont ignorées sur `ng serve` : lancez-les contre le build de production (stack Docker).
 | `a11y.spec.ts` | audit axe (WCAG 2 A/AA) : aucune violation « serious » ou « critical » sur accueil, catalogue, fiche produit, connexion, panier |
 
 Effets de bord sur la base de démo : chaque passage crée des comptes `e2e.*@example.com`, une boutique

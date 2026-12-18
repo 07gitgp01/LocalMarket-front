@@ -1,13 +1,12 @@
 import { Component, Input } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { MatIconModule } from '@angular/material/icon';
-import { MatButtonModule } from '@angular/material/button';
 import { RouterLink } from '@angular/router';
 
 @Component({
     selector: 'app-empty-state',
     standalone: true,
-    imports: [CommonModule, MatIconModule, MatButtonModule, RouterLink],
+    imports: [CommonModule, MatIconModule, RouterLink],
     template: `
         <div class="empty-state animate-in" [class.compact]="compact" role="status">
             <div class="empty-icon" [style.background]="iconBackground" aria-hidden="true">

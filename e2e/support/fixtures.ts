@@ -35,6 +35,8 @@ export interface ApiProduct {
     images: string[];
 }
 
+export type PaymentMethod = 'orange_money' | 'moov_money' | 'wave' | 'cash_on_delivery';
+
 export interface ApiVendorOrder {
     id: number;
     vendorId: number;
@@ -126,6 +128,11 @@ export class Api {
 
     /** Commande « paiement à la livraison » sur plusieurs produits (éventuellement de boutiques différentes). */
     async placeCashOrderFor(customer: Session, products: ApiProduct[]): Promise<ApiOrder> {
+        return this.placeOrderFor(customer, products, 'cash_on_delivery');
+    }
+
+    /** Commande via l'API avec le moyen de paiement choisi (le paiement mobile money n'est pas lancé). */
+    async placeOrderFor(customer: Session, products: ApiProduct[], paymentMethod: PaymentMethod): Promise<ApiOrder> {
         return this.withToken(customer.accessToken).call<ApiOrder>('POST', '/orders', {
             items: products.map(product => ({ productId: product.id, quantity: Math.max(1, product.minOrder) })),
             shippingAddress: {
@@ -135,7 +142,7 @@ export class Api {
                 city: 'Ouagadougou',
                 region: 'Centre'
             },
-            paymentMethod: 'cash_on_delivery',
+            paymentMethod,
             deliveryMethod: 'standard'
         });
     }
@@ -148,6 +155,33 @@ export class Api {
             order = await this.withToken(vendor.accessToken).call<ApiOrder>('PATCH', `/orders/${orderId}/status`, { status });
         }
         return order!;
+    }
+
+    /** Statut HTTP brut d'un appel (pour vérifier les refus 401/403/404 sans faire échouer le test). */
+    async status(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, data?: unknown): Promise<number> {
+        const response = await this.http.fetch(`/api/v1${path}`, {
+            method,
+            data,
+            headers: this.token ? { Authorization: `Bearer ${this.token}` } : {}
+        });
+        return response.status();
+    }
+
+    /** Produit neuf et dédié au test (stock connu, non partagé avec les scénarios parallèles). */
+    async newVendorProduct(vendor: Session, stock = 10): Promise<ApiProduct> {
+        return this.withToken(vendor.accessToken).call<ApiProduct>('POST', '/products', {
+            name: `Produit E2E ${uniqueId()}`,
+            description: 'Produit créé par un test de bout en bout.',
+            category: 'cereales-graines',
+            price: 1500,
+            unit: 'kg',
+            stock,
+            minOrder: 1
+        });
+    }
+
+    async product(id: number): Promise<ApiProduct> {
+        return this.call<ApiProduct>('GET', `/products/${id}`);
     }
 }
 
