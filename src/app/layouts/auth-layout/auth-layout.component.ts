@@ -66,6 +66,9 @@ import { MatIconModule } from '@angular/material/icon';
   styles: [`
     .auth {
       display: grid;
+      /* Colonne bornée à l'écran : sans minmax(0, …), le contenu le plus large du formulaire
+         élargissait la colonne (366 px sur un écran de 360 px). */
+      grid-template-columns: minmax(0, 1fr);
       min-height: 100dvh;
       background: var(--bg);
     }
@@ -164,15 +167,6 @@ import { MatIconModule } from '@angular/material/icon';
           linear-gradient(160deg, rgb(0 0 0 / 0.15), rgb(0 0 0 / 0.45)),
           linear-gradient(135deg, var(--primary-strong), var(--primary));
         overflow: hidden;
-      }
-      .brand-panel::before {
-        content: '';
-        position: absolute;
-        inset: 0;
-        background: url('https://images.unsplash.com/photo-1464454709131-ffd692591ee5?w=1200&h=1400&fit=crop') center / cover;
-        opacity: 0.22;
-        mix-blend-mode: luminosity;
-        pointer-events: none;
       }
       .brand-panel > * { position: relative; }
 
