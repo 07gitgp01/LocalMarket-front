@@ -7,6 +7,7 @@ import { Product } from '@shared/models/product.model';
 import { CartService } from '@core/services/cart.service';
 import { WishlistService } from '@core/services/wishlist.service';
 import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
+import { onThumbError, thumbUrl } from '@shared/utils/image';
 
 /**
  * Image neutre affichée quand un produit n'a pas d'image ou qu'elle ne se charge pas.
@@ -37,7 +38,7 @@ export function useImageFallback(event: Event, fallback = PRODUCT_IMAGE_FALLBACK
     <article class="pc card-interactive" [class.pc--list]="viewMode === 'list'" [class.is-out]="outOfStock">
       <div class="pc-media">
         <a [routerLink]="['/products', product.id]" tabindex="-1" aria-hidden="true" class="pc-img-link">
-          <img [src]="mainImage" alt="" loading="lazy" (error)="onImageError($event)">
+          <img [src]="mainImage" alt="" loading="lazy" decoding="async" width="400" height="400" (error)="onImageError($event)">
         </a>
         <div class="pc-badges">
           <span *ngIf="hasDiscount" class="badge badge-accent">-{{ discountPercentage }} %</span>
@@ -165,8 +166,9 @@ export class ProductCardComponent {
     added = false;
     private addedTimer?: ReturnType<typeof setTimeout>;
 
+    /** Miniature 400 px : une carte n'a pas besoin de l'image pleine taille (réseaux lents). */
     get mainImage(): string {
-        return this.product.images?.[0] || PRODUCT_IMAGE_FALLBACK;
+        return thumbUrl(this.product.images?.[0]) || PRODUCT_IMAGE_FALLBACK;
     }
 
     /** Origine affichée : attribut « origin » du produit, sinon région de la boutique. */
@@ -197,7 +199,7 @@ export class ProductCardComponent {
     }
 
     onImageError(event: Event): void {
-        useImageFallback(event);
+        onThumbError(event, PRODUCT_IMAGE_FALLBACK);
     }
 
     addToCart(event: Event): void {

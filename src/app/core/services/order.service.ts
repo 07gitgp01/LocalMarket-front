@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpContext } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
 import { ApiService } from './api.service';
 import { SKIP_ERROR_TOAST } from '../interceptors/http-context';
 import {
@@ -30,6 +30,12 @@ export class OrderService {
     /** Vendeur : commandes contenant ses produits (uniquement ses lignes). */
     getVendorOrders(filters: OrderFilters = {}): Observable<Page<Order>> {
         return this.api.get<Page<Order>>('/orders/vendor', { ...filters });
+    }
+
+    /** Dernière commande du client, sans toast d'erreur (vérification après une coupure réseau). */
+    getLatestOrder(): Observable<Order | null> {
+        return this.api.get<Page<Order>>('/orders', { page: 1, size: 1 }, { context: new HttpContext().set(SKIP_ERROR_TOAST, true) })
+            .pipe(map(page => page.items[0] ?? null));
     }
 
     getOrder(id: number): Observable<Order> {

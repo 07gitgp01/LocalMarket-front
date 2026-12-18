@@ -158,7 +158,9 @@ describe('PaymentFlowComponent', () => {
             click(/Lancer le paiement/);
             expect(component.polling()).toBeTrue();
             const link = fixture.nativeElement.querySelector('a[href="https://pay.wave.com/c/abc"]');
-            expect(link?.getAttribute('target')).toBe('_blank');
+            expect(link).not.toBeNull();
+            // Même onglet : Wave renvoie ensuite sur /orders?payment=…
+            expect(link?.getAttribute('target')).toBeNull();
 
             tick(3_999);
             expect(service.getPayment).not.toHaveBeenCalled();
@@ -223,7 +225,7 @@ describe('PaymentFlowComponent', () => {
             expect(component.payment()?.redirectUrl).toBe('https://pay.wave.com/c/abc');
             expect(component.polling()).toBeTrue();
             fixture.detectChanges();
-            expect(text()).toContain('Ouvrir');
+            expect(text()).toContain('Payer avec Wave');
             discardPeriodicTasks();
         }));
     });

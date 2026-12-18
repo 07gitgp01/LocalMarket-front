@@ -83,6 +83,23 @@ test.describe('Mobile', () => {
         });
     }
 
+    test('hors ligne : bandeau d\'information, puis « connexion rétablie »', async ({ page, context }) => {
+        await page.goto('/products');
+        await expect(page.getByRole('main')).toBeVisible();
+        await context.setOffline(true);
+        await expect(page.getByText('Vous êtes hors ligne.')).toBeVisible();
+        await context.setOffline(false);
+        await expect(page.getByText('Connexion rétablie.')).toBeVisible();
+    });
+
+    test('catalogue : les cartes chargent la miniature des photos téléversées', async ({ page }) => {
+        await page.goto('/products');
+        await expect(page.locator('.pc-media img').first()).toBeAttached();
+        const sources = await page.locator('.pc-media img').evaluateAll(imgs => imgs.map(img => img.getAttribute('src') ?? ''));
+                // Une photo du module média (`….webp`) est toujours servie en miniature.
+        expect(sources.filter(src => src.endsWith('.webp') && !src.endsWith('_thumb.webp'))).toEqual([]);
+    });
+
     for (const path of KEY_PAGES) {
         test(`aucun débordement horizontal sur ${path}`, async ({ page }) => {
             await page.goto(path);

@@ -20,6 +20,7 @@ import { ProductCounts } from '@shared/models/stats.model';
 import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 import { ConfirmDialogComponent, ConfirmDialogData } from '@shared/components/confirm-dialog/confirm-dialog.component';
+import { ThumbDirective } from '@shared/utils/thumb.directive';
 
 interface ProductQuery {
    page: number;
@@ -46,6 +47,7 @@ const SORT_OPTIONS: { value: ProductSort; label: string }[] = [
    selector: 'app-admin-products',
    standalone: true,
    imports: [
+        ThumbDirective,
       CommonModule,
       RouterLink,
       MatButtonModule,
@@ -148,7 +150,7 @@ const SORT_OPTIONS: { value: ProductSort; label: string }[] = [
                   @for (product of products(); track product.id) {
                     <li class="ap-card card-interactive" [class.is-inactive]="!product.isActive">
                       <div class="ap-media">
-                        @if (product.images[0]) { <img [src]="product.images[0]" alt="" loading="lazy"> }
+                        @if (product.images[0]) { <img [appThumb]="product.images[0]" alt="" loading="lazy"> }
                         @else { <mat-icon aria-hidden="true">image</mat-icon> }
                         <span class="ap-flags">
                           @if (product.featured) { <span class="badge badge-warning"><mat-icon aria-hidden="true">star</mat-icon> En avant</span> }
