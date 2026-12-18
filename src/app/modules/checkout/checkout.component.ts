@@ -21,6 +21,7 @@ import { OrderService } from '@core/services/order.service';
 import { PaymentService } from '@core/services/payment.service';
 import { RegionService } from '@core/services/region.service';
 import { UserService } from '@core/services/user.service';
+import { NetworkService } from '@core/services/network.service';
 import { apiErrorCode, apiErrorMessage } from '@core/interceptors/http.interceptor';
 import {
     DeliveryMethod,
@@ -34,6 +35,7 @@ import {
 import { Address } from '@shared/models/user.model';
 import { Region } from '@shared/models/region.model';
 import { PHONE_PATTERN, PaymentFlowComponent } from '@shared/components/payment-flow/payment-flow.component';
+import { ThumbDirective } from '@shared/utils/thumb.directive';
 
 interface DeliveryOption {
     code: DeliveryMethod;
@@ -59,6 +61,7 @@ interface StockIssue {
     selector: 'app-checkout',
     standalone: true,
     imports: [
+        ThumbDirective,
         CommonModule, RouterLink, ReactiveFormsModule, MatStepperModule, MatFormFieldModule,
         MatInputModule, MatButtonModule, MatRadioModule, MatSelectModule, MatCheckboxModule,
         MatIconModule, MatProgressSpinnerModule,
@@ -129,6 +132,12 @@ interface StockIssue {
                   </span>
                 </label>
               </mat-radio-group>
+            @if (unavailableMethodsLabel(); as soon) {
+              <p class="co-soon"><mat-icon aria-hidden="true">schedule</mat-icon> Bientôt disponible : {{ soon }}</p>
+            }
+            @if (!methodsLoading() && !availableMethods().length) {
+              <p class="co-alert" role="alert">Impossible de charger les moyens de paiement. Vérifiez votre connexion puis rechargez la page.</p>
+            }
             }
 
             @if (addressForm.controls.choice.value === 'new') {
@@ -230,9 +239,9 @@ interface StockIssue {
             }
 
             <mat-radio-group formControlName="method" class="co-opts" aria-label="Moyen de paiement">
-              @for (method of paymentMethods(); track method.code) {
-                <label class="co-opt" [class.is-selected]="paymentForm.controls.method.value === method.code" [class.is-off]="!method.enabled">
-                  <mat-radio-button [value]="method.code" [disabled]="!method.enabled"></mat-radio-button>
+              @for (method of availableMethods(); track method.code) {
+                <label class="co-opt" [class.is-selected]="paymentForm.controls.method.value === method.code">
+                  <mat-radio-button [value]="method.code"></mat-radio-button>
                   <span class="op" [attr.data-op]="method.code" aria-hidden="true">
                     @switch (method.code) {
                       @case ('orange_money') { OM }
@@ -243,10 +252,7 @@ interface StockIssue {
                     }
                   </span>
                   <span class="co-opt-txt">
-                    <span class="co-opt-name">
-                      {{ method.label }}
-                      @if (!method.enabled) { <span class="badge">Indisponible</span> }
-                    </span>
+                    <span class="co-opt-name">{{ method.label }}</span>
                     <span class="co-opt-desc">{{ method.description }}</span>
                   </span>
                 </label>
@@ -321,6 +327,9 @@ interface StockIssue {
                   </div>
                 }
                 @if (orderError()) { <p class="co-alert" role="alert">{{ orderError() }}</p> }
+                @if (!network.online()) {
+                  <p class="co-alert" role="status"><mat-icon aria-hidden="true">cloud_off</mat-icon> Vous êtes hors ligne : la commande pourra être validée dès le retour du réseau.</p>
+                }
               </div>
 
               <p class="co-hint"><mat-icon aria-hidden="true">lock</mat-icon>
@@ -328,7 +337,7 @@ interface StockIssue {
 
               <div class="co-actions">
                 <button type="button" class="btn btn-outline btn-lg" matStepperPrevious><mat-icon aria-hidden="true">arrow_back</mat-icon> Retour</button>
-                <button type="button" class="btn btn-primary btn-lg co-confirm" (click)="placeOrder()" [disabled]="placing()" [attr.aria-busy]="placing()">
+                <button type="button" class="btn btn-primary btn-lg co-confirm" (click)="placeOrder()" [disabled]="placing() || !network.online()" [attr.aria-busy]="placing()">
                   @if (placing()) { <mat-spinner diameter="20" class="co-spin" aria-hidden="true"></mat-spinner> Traitement… }
                   @else {
                     <mat-icon aria-hidden="true">check_circle</mat-icon>
@@ -370,7 +379,7 @@ interface StockIssue {
           @for (item of order.items; track $index) {
             <li>
               <span class="co-thumb">
-                @if (item.image) { <img [src]="item.image" alt="" loading="lazy"> }
+                @if (item.image) { <img [appThumb]="item.image" alt="" loading="lazy"> }
                 <span class="co-qty" [attr.aria-label]="'Quantité ' + item.quantity">{{ item.quantity }}</span>
               </span>
               <span class="co-item-name">{{ item.name }}</span>
@@ -390,7 +399,7 @@ interface StockIssue {
           @for (item of cartItems(); track item.id) {
             <li>
               <span class="co-thumb">
-                @if (item.product?.images?.[0]; as img) { <img [src]="img" alt="" loading="lazy"> }
+                @if (item.product?.images?.[0]; as img) { <img [appThumb]="img" alt="" loading="lazy"> }
                 <span class="co-qty" [attr.aria-label]="'Quantité ' + item.quantity">{{ item.quantity }}</span>
               </span>
               <span class="co-item-name">{{ item.product?.name }}</span>
@@ -449,7 +458,8 @@ mat-icon, mat-radio-button { flex-shrink: 0; }
 .co-opt:hover { border-color: var(--primary-border); }
 .co-opt.is-selected { border-color: var(--primary); background: var(--primary-tint); box-shadow: inset 0 0 0 1px var(--primary); }
 .co-opt:has(input:focus-visible) { box-shadow: var(--focus-ring); }
-.co-opt.is-off { opacity: 0.6; cursor: not-allowed; }
+.co-soon { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-3) 0 0; font-size: var(--text-sm); color: var(--text-secondary); }
+.co-soon mat-icon { font-size: 18px; width: 18px; height: 18px; }
 .co-opt-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--text-sm); color: var(--text-secondary); overflow-wrap: anywhere; }
 .co-opt-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-base); font-weight: 600; color: var(--text); }
 .co-ic, .op { display: none; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: 50%; background: var(--surface-muted); color: var(--text-secondary); }
@@ -526,6 +536,7 @@ export class CheckoutComponent implements OnInit {
     private readonly cartService = inject(CartService);
     private readonly orderService = inject(OrderService);
     private readonly paymentService = inject(PaymentService);
+    readonly network = inject(NetworkService);
     private readonly regionService = inject(RegionService);
     private readonly userService = inject(UserService);
     private readonly auth = inject(AuthService);
@@ -623,6 +634,11 @@ export class CheckoutComponent implements OnInit {
     readonly freeShippingThreshold = computed(() => this.quotes()?.standard.freeShippingThreshold ?? null);
     readonly estimatedTotal = computed(() => this.subtotal() + (this.selectedQuote()?.shippingCost ?? 0));
 
+    /** Moyens proposés : uniquement ceux activés côté API (pilote : Wave et paiement à la livraison). */
+    readonly availableMethods = computed(() => this.paymentMethods().filter(m => m.enabled));
+    readonly unavailableMethodsLabel = computed(() =>
+        this.paymentMethods().filter(m => !m.enabled && m.code !== PaymentMethod.CARD).map(m => m.label).join(', ')
+    );
     readonly selectedMethodInfo = computed(() => this.paymentMethods().find(m => m.code === this.paymentMethod()) ?? null);
     readonly isCashOnDelivery = computed(() => this.paymentMethod() === PaymentMethod.CASH_ON_DELIVERY);
     readonly deliveryLabel = computed(() => DELIVERY_OPTIONS.find(o => o.code === this.deliveryMethod())?.label ?? '');
@@ -694,8 +710,14 @@ export class CheckoutComponent implements OnInit {
         const method = this.paymentForm.controls.method.value;
         if (!address || !method || this.addressForm.invalid || this.paymentForm.invalid || this.placing()) return;
 
+        if (!this.network.online()) {
+            this.orderError.set('Vous êtes hors ligne. Reconnectez-vous pour valider la commande.');
+            return;
+        }
+
         const items = this.cartItems().map(item => ({ productId: item.productId, quantity: item.quantity }));
         const notes = this.notes.value.trim();
+        const submittedAt = Date.now();
         this.placing.set(true);
         this.stockIssues.set([]);
         this.orderError.set(null);
@@ -707,16 +729,12 @@ export class CheckoutComponent implements OnInit {
             deliveryMethod: this.deliveryForm.controls.method.value,
             ...(notes ? { notes } : {})
         }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-            next: order => {
-                this.placedOrder.set(order);
-                this.placing.set(false);
-                this.cartService.removeOrderedProducts(order.items.map(i => i.productId));
-                this.saveAddressIfRequested();
-                if (order.paymentMethod === PaymentMethod.CASH_ON_DELIVERY) {
-                    this.goToSuccess(order.id);
-                }
-            },
+            next: order => this.onOrderPlaced(order),
             error: (err: unknown) => {
+                if (isConnectionLost(err)) {
+                    this.recoverOrder(items.map(i => i.productId), submittedAt, err);
+                    return;
+                }
                 this.placing.set(false);
                 if (apiErrorCode(err) === 'stock_error') {
                     this.stockIssues.set(this.toStockIssues(err));
@@ -724,6 +742,35 @@ export class CheckoutComponent implements OnInit {
                     this.orderError.set(apiErrorMessage(err));
                 }
             }
+        });
+    }
+
+    private onOrderPlaced(order: Order): void {
+        this.placedOrder.set(order);
+        this.placing.set(false);
+        this.cartService.removeOrderedProducts(order.items.map(i => i.productId));
+        this.saveAddressIfRequested();
+        if (order.paymentMethod === PaymentMethod.CASH_ON_DELIVERY) {
+            this.goToSuccess(order.id);
+        }
+    }
+
+    /**
+     * Réseau coupé pendant l'envoi : la commande a pu être enregistrée sans que la
+     * réponse arrive. On vérifie la dernière commande avant de proposer de réessayer,
+     * pour éviter les doublons sur les réseaux mobiles instables.
+     */
+    private recoverOrder(productIds: number[], submittedAt: number, originalError: unknown): void {
+        this.orderService.getLatestOrder().pipe(
+            catchError(() => of(null)),
+            takeUntilDestroyed(this.destroyRef)
+        ).subscribe(latest => {
+            if (latest && isSameRecentOrder(latest, productIds, submittedAt)) {
+                this.onOrderPlaced(latest);
+                return;
+            }
+            this.placing.set(false);
+            this.orderError.set(apiErrorMessage(originalError));
         });
     }
 
@@ -768,4 +815,16 @@ export class CheckoutComponent implements OnInit {
             return { productId, name: item?.product?.name ?? `Produit #${productId}`, message: d.message ?? 'Indisponible' };
         });
     }
+}
+
+/** Erreur réseau (requête partie sans réponse) ou délai dépassé côté passerelle. */
+function isConnectionLost(error: unknown): boolean {
+    return error instanceof HttpErrorResponse && (error.status === 0 || error.status === 504);
+}
+
+/** Commande créée pendant l'envoi (marge d'une minute pour l'horloge) avec les mêmes produits. */
+export function isSameRecentOrder(order: Order, productIds: number[], submittedAt: number): boolean {
+    if (Date.parse(order.createdAt) < submittedAt - 60_000) return false;
+    const ordered = new Set(order.items.map(i => i.productId));
+    return productIds.length === ordered.size && productIds.every(id => ordered.has(id));
 }

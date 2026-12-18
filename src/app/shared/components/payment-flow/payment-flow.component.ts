@@ -2,13 +2,14 @@ import { Component, DestroyRef, OnInit, computed, inject, input, output, signal 
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DecimalPipe } from '@angular/common';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
-import { EMPTY, Observable, Subscription, catchError, switchMap, take, timer } from 'rxjs';
+import { EMPTY, Observable, Subscription, catchError, filter, switchMap, take, timer } from 'rxjs';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
 import { PaymentService } from '@core/services/payment.service';
+import { NetworkService } from '@core/services/network.service';
 import { apiErrorMessage } from '@core/interceptors/http.interceptor';
 import { PAYMENT_METHOD_LABELS, Payment, PaymentMethod, PaymentMethodInfo } from '@shared/models/order.model';
 
@@ -57,6 +58,9 @@ type FlowState = 'idle' | 'processing' | 'awaiting' | 'failed' | 'succeeded';
   <div class="pf-body" aria-live="polite">
     @switch (state()) {
       @case ('idle') {
+        @if (error()) {
+          <p class="pf-err" role="alert"><mat-icon aria-hidden="true">error_outline</mat-icon> {{ error() }}</p>
+        }
         @if (needsPhone()) {
           <mat-form-field appearance="outline" class="pf-field">
             <mat-label>Numéro {{ methodLabel() }}</mat-label>
@@ -213,6 +217,7 @@ type FlowState = 'idle' | 'processing' | 'awaiting' | 'failed' | 'succeeded';
 export class PaymentFlowComponent implements OnInit {
     private readonly paymentService = inject(PaymentService);
     private readonly destroyRef = inject(DestroyRef);
+    private readonly network = inject(NetworkService);
 
     readonly orderId = input.required<number>();
     readonly method = input.required<PaymentMethod>();
@@ -274,6 +279,11 @@ export class PaymentFlowComponent implements OnInit {
     }
 
     private run(request: Observable<Payment>): void {
+        if (!this.network.online()) {
+            // Hors ligne : on n'affiche pas de faux « traitement », l'utilisateur relancera au retour du réseau.
+            this.error.set('Vous êtes hors ligne. Reconnectez-vous puis réessayez.');
+            return;
+        }
         this.stopPolling();
         this.state.set('processing');
         this.error.set(null);
@@ -320,6 +330,8 @@ export class PaymentFlowComponent implements OnInit {
             .pipe(
                 take(POLL_MAX_ATTEMPTS),
                 // Erreur ponctuelle (réseau…) : on réessaie au tick suivant.
+                // Hors ligne : on saute le tick plutôt que d'empiler des requêtes vouées à l'échec.
+                filter(() => this.network.online()),
                 switchMap(() => this.paymentService.getPayment(payment.id, { silent: true }).pipe(catchError(() => EMPTY))),
                 takeUntilDestroyed(this.destroyRef)
             )

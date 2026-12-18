@@ -15,11 +15,13 @@ import { PaymentService } from '@core/services/payment.service';
 import { NotificationService } from '@core/services/notification.service';
 import { PaymentMethodInfo, ShippingQuote } from '@shared/models/order.model';
 import { ConfirmDialogComponent, ConfirmDialogData } from '@shared/components/confirm-dialog/confirm-dialog.component';
+import { ThumbDirective } from '@shared/utils/thumb.directive';
 
 @Component({
   selector: 'app-cart',
   standalone: true,
   imports: [
+        ThumbDirective,
     CommonModule,
     RouterLink,
     MatButtonModule,
@@ -76,7 +78,7 @@ import { ConfirmDialogComponent, ConfirmDialogData } from '@shared/components/co
                 <li class="line">
                   <a [routerLink]="['/products', item.productId]" class="thumb" tabindex="-1" aria-hidden="true">
                     @if (item.product?.images?.[0]; as img) {
-                      <img [src]="img" alt="" loading="lazy" width="96" height="96">
+                      <img [appThumb]="img" alt="" loading="lazy" width="96" height="96">
                     } @else {
                       <mat-icon>image_not_supported</mat-icon>
                     }

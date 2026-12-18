@@ -7,7 +7,12 @@ import { catchError, map, of } from 'rxjs';
 
 import { environment } from '@environments/environment';
 import { ProductService } from '@core/services/product.service';
+import { PAYMENT_SHORT_LABELS, PaymentService } from '@core/services/payment.service';
 import { Category } from '@shared/models/category.model';
+
+function upperFirst(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 @Component({
   selector: 'app-footer',
@@ -116,7 +121,7 @@ import { Category } from '@shared/models/category.model';
           <div class="payments">
             <span class="payments-label" id="footer-payments">Paiement&nbsp;:</span>
             <ul aria-labelledby="footer-payments">
-              <li *ngFor="let method of paymentMethods" class="badge">{{ method }}</li>
+              <li *ngFor="let method of paymentMethods()" class="badge">{{ method }}</li>
             </ul>
           </div>
         </div>
@@ -262,7 +267,11 @@ export class FooterComponent {
     ? `https://wa.me/${environment.social.whatsapp.replace(/\D/g, '')}`
     : '';
   readonly currentYear = new Date().getFullYear();
-  readonly paymentMethods = ['Orange Money', 'Moov Money', 'Wave', 'À la livraison'];
+  /** Moyens réellement acceptés (pilote : Wave et espèces à la livraison). */
+  readonly paymentMethods = toSignal(
+    inject(PaymentService).getAcceptedCodes().pipe(map(codes => codes.map(code => upperFirst(PAYMENT_SHORT_LABELS[code])))),
+    { initialValue: [] as string[] }
+  );
 
   /** Cinq premières catégories actives (liens vers le catalogue filtré). */
   readonly categories = toSignal(

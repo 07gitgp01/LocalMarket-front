@@ -31,6 +31,7 @@ import { ErrorStateComponent } from '@shared/components/error-state/error-state.
 import { ConfirmDialogComponent, ConfirmDialogData } from '@shared/components/confirm-dialog/confirm-dialog.component';
 import { PaymentFlowComponent } from '@shared/components/payment-flow/payment-flow.component';
 import { PARCEL_STATUS_LABELS, itemsOfParcel, parcelSteps, parcelSummary } from '../parcels';
+import { ThumbDirective } from '@shared/utils/thumb.directive';
 
 const STEP_DESCRIPTIONS: Partial<Record<OrderStatus, string>> = {
     pending: 'Votre commande a été reçue',
@@ -74,6 +75,7 @@ interface TrackingStep {
   selector: 'app-order-detail',
   standalone: true,
   imports: [
+        ThumbDirective,
     CommonModule, RouterLink, ReactiveFormsModule, MatIconModule, MatFormFieldModule,
     MatInputModule, MatDialogModule,
     ErrorStateComponent, PaymentFlowComponent
@@ -217,7 +219,7 @@ interface TrackingStep {
                     @for (item of parcel.items; track item.id) {
                       <li>
                         <a class="od-thumb" [routerLink]="['/products', item.productId]" tabindex="-1" aria-hidden="true">
-                          @if (item.image) { <img [src]="item.image" alt="" loading="lazy" width="64" height="64"> }
+                          @if (item.image) { <img [appThumb]="item.image" alt="" loading="lazy" width="64" height="64"> }
                           @else { <mat-icon>image_not_supported</mat-icon> }
                         </a>
                         <div class="od-item-body">
@@ -241,7 +243,7 @@ interface TrackingStep {
             @for (item of order.items; track $index) {
               <li>
                 <a class="od-thumb" [routerLink]="['/products', item.productId]" tabindex="-1" aria-hidden="true">
-                  @if (item.image) { <img [src]="item.image" alt="" loading="lazy" width="64" height="64"> }
+                  @if (item.image) { <img [appThumb]="item.image" alt="" loading="lazy" width="64" height="64"> }
                   @else { <mat-icon>image_not_supported</mat-icon> }
                 </a>
                 <div class="od-item-body">

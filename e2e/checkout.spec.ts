@@ -45,7 +45,10 @@ test.describe('Client — commande', () => {
         await goToCheckout(page, product.name);
         await chooseAddressAndDelivery(page);
 
-        // 3. Paiement
+        // 3. Paiement : Wave (pilote) proposé et présélectionné en premier
+        const firstMethod = page.getByRole('radiogroup', { name: 'Moyen de paiement' }).getByRole('radio').first();
+        await expect(firstMethod).toHaveAccessibleName(/Wave/);
+        await expect(firstMethod).toBeChecked();
         await page.getByRole('radio', { name: /Paiement à la livraison/ }).check();
         await expect(page.getByRole('textbox', { name: /^Numéro/ })).toHaveCount(0);
         await visibleButton(page, 'Continuer').click();
@@ -54,6 +57,10 @@ test.describe('Client — commande', () => {
         await expectStep(page, 'Récapitulatif');
         await expect(page.getByRole('heading', { name: 'Vérifiez votre commande' })).toBeVisible();
         await expect(page.getByText('Paiement à la livraison').locator('visible=true').first()).toBeVisible();
+        // Hors ligne, la commande ne peut pas partir (pas de requête perdue ni de doublon).
+        await page.context().setOffline(true);
+        await expect(visibleButton(page, /^Commander · [\d\s  ]+FCFA$/)).toBeDisabled();
+        await page.context().setOffline(false);
         await visibleButton(page, /^Commander · [\d\s  ]+FCFA$/).click();
 
         await expect(page).toHaveURL(/\/checkout\/success\/\d+$/);

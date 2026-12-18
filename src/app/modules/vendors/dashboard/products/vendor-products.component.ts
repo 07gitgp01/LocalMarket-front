@@ -22,6 +22,7 @@ import { Page } from '@shared/models/common.model';
 import { ConfirmDialogComponent, ConfirmDialogData } from '@shared/components/confirm-dialog/confirm-dialog.component';
 import { ErrorStateComponent } from '@shared/components/error-state/error-state.component';
 import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.component';
+import { ThumbDirective } from '@shared/utils/thumb.directive';
 
 /** Seuil de stock faible utilisé par l'API (catalog LOW_STOCK_THRESHOLD). */
 export const LOW_STOCK_THRESHOLD = 5;
@@ -39,6 +40,7 @@ const SORT_OPTIONS: { value: ProductSort; label: string }[] = [
   selector: 'app-vendor-products',
   standalone: true,
   imports: [
+        ThumbDirective,
     CommonModule, RouterLink, ReactiveFormsModule,
     MatButtonModule, MatIconModule, MatPaginatorModule, MatMenuModule,
     MatDialogModule, MatCheckboxModule, MatTooltipModule, MatDividerModule,
@@ -152,7 +154,7 @@ ErrorStateComponent, EmptyStateComponent
                       <td class="bo-td-main">
                         <div class="bo-cell-main">
                           <span class="bo-thumb">
-                            @if (p.images[0]) { <img [src]="p.images[0]" alt="" loading="lazy" width="52" height="52"> }
+                            @if (p.images[0]) { <img [appThumb]="p.images[0]" alt="" loading="lazy" width="52" height="52"> }
                             @else { <mat-icon aria-hidden="true">image</mat-icon> }
                           </span>
                           <span class="bo-cell-text">

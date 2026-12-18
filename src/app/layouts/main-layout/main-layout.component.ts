@@ -3,15 +3,17 @@ import { RouterOutlet } from '@angular/router';
 import { HeaderComponent } from './header/header.component';
 import { FooterComponent } from './footer/footer.component';
 import { BottomNavComponent } from './bottom-nav/bottom-nav.component';
+import { OfflineBannerComponent } from '@shared/components/offline-banner/offline-banner.component';
 
 @Component({
     selector: 'app-main-layout',
     standalone: true,
-    imports: [RouterOutlet, HeaderComponent, FooterComponent, BottomNavComponent],
+    imports: [RouterOutlet, HeaderComponent, FooterComponent, BottomNavComponent, OfflineBannerComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
     <a class="skip-link" href="#contenu">Aller au contenu</a>
     <div class="shell">
+      <app-offline-banner />
       <app-header />
       <main id="contenu" class="shell-main" tabindex="-1">
         <router-outlet />

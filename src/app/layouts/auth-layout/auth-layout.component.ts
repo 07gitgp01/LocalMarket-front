@@ -50,7 +50,7 @@ import { MatIconModule } from '@angular/material/icon';
           <router-outlet></router-outlet>
         </div>
 
-        <p class="legal">© LocalMarket · Paiement Orange Money, Moov Money, Wave ou à la livraison</p>
+        <p class="legal">© LocalMarket · Paiement mobile money ou à la livraison</p>
       </main>
     </div>
 
@@ -221,7 +221,7 @@ import { MatIconModule } from '@angular/material/icon';
 export class AuthLayoutComponent {
   readonly features = [
     { icon: 'verified', text: 'Producteurs et artisans vérifiés' },
-    { icon: 'smartphone', text: 'Orange Money, Moov Money, Wave ou à la livraison' },
+    { icon: 'smartphone', text: 'Paiement mobile money ou en espèces à la livraison' },
     { icon: 'local_shipping', text: 'Livraison suivie dans tout le pays' }
   ];
 }

@@ -71,9 +71,11 @@ import { ErrorStateComponent } from '@shared/components/error-state/error-state.
 import { RatingStarsComponent } from '@shared/components/rating-stars/rating-stars.component';
 import {
   PRODUCT_IMAGE_FALLBACK,
-  ProductCardComponent,
-  useImageFallback
+  ProductCardComponent
 } from '@shared/components/product-card/product-card.component';
+import { ThumbDirective } from '@shared/utils/thumb.directive';
+import { onThumbError, thumbUrl } from '@shared/utils/image';
+import { NetworkService } from '@core/services/network.service';
 
 const REVIEWS_PAGE_SIZE = 5;
 
@@ -84,7 +86,7 @@ const REVIEWS_PAGE_SIZE = 5;
     CommonModule, RouterLink, FormsModule, ReactiveFormsModule,
     MatButtonModule, MatIconModule, MatTabsModule,
     MatSelectModule, MatFormFieldModule, MatInputModule, MatDialogModule,
-    EmptyStateComponent, ErrorStateComponent, RatingStarsComponent, ProductCardComponent
+    EmptyStateComponent, ErrorStateComponent, RatingStarsComponent, ProductCardComponent, ThumbDirective
   ],
   template: `
 <!-- Chargement : squelette de la page -->
@@ -123,7 +125,7 @@ const REVIEWS_PAGE_SIZE = 5;
       <div class="g-main">
         <button type="button" class="g-zoom" (click)="openImageZoom()" [disabled]="!product.images.length"
                 [attr.aria-label]="'Agrandir la photo de ' + product.name">
-          <img [src]="currentImage(product)" [alt]="product.name" (error)="onImageError($event)">
+          <img [src]="displayImage(product)" [alt]="product.name" decoding="async" (error)="onImageError($event)">
         </button>
         <div class="g-badges">
           <span class="badge badge-accent" *ngIf="hasDiscount(product)">-{{ getDiscountPct(product) }} %</span>
@@ -144,7 +146,7 @@ const REVIEWS_PAGE_SIZE = 5;
           <button type="button" class="g-thumb" (click)="selectedImage.set(img)"
                   [attr.aria-label]="'Afficher la photo ' + (i + 1) + ' sur ' + product.images.length"
                   [attr.aria-current]="currentImage(product) === img ? 'true' : null">
-            <img [src]="img" alt="" loading="lazy" (error)="onImageError($event)">
+            <img [appThumb]="img" [thumbFallback]="fallbackImage" alt="" loading="lazy">
           </button>
         </li>
       </ul>
@@ -494,6 +496,7 @@ export class ProductDetailComponent implements OnDestroy {
   private readonly wishlistService = inject(WishlistService);
   private readonly authService = inject(AuthService);
   private readonly notification = inject(NotificationService);
+  private readonly network = inject(NetworkService);
   private readonly seoService = inject(SeoService);
   private readonly dialog = inject(MatDialog);
   private readonly destroyRef = inject(DestroyRef);
@@ -877,7 +880,16 @@ export class ProductDetailComponent implements OnDestroy {
   }
 
   onImageError(event: Event): void {
-    useImageFallback(event);
+    onThumbError(event, PRODUCT_IMAGE_FALLBACK);
+  }
+
+  /**
+   * Photo principale : miniature 400 px quand l'économiseur de données est actif ou
+   * le réseau en 2G ; l'image pleine taille reste accessible via le zoom.
+   */
+  displayImage(product: Product): string {
+    const src = this.currentImage(product);
+    return this.network.constrained() ? thumbUrl(src) : src;
   }
 
   openImageZoom(): void {
