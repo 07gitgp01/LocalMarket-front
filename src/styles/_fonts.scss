@@ -1,0 +1,50 @@
+/* Polices auto-hébergées (voir fonts/LICENSES.md) : aucune requête vers un site tiers,
+   et seules les graisses utilisées par la page sont téléchargées. */
+
+@font-face {
+    font-family: 'Inter';
+    font-style: normal;
+    font-weight: 400 700;
+    font-display: swap;
+    src: url('./fonts/inter-latin-400-700.woff2') format('woff2');
+}
+
+/* Poppins (titres) : un seul fichier, la graisse 700, sert aussi les demandes en 500 et 600
+   (8 Ko par graisse évitée sur le premier chargement). */
+@font-face {
+    font-family: 'Poppins';
+    font-style: normal;
+    font-weight: 500 700;
+    font-display: swap;
+    src: url('./fonts/poppins-latin-700.woff2') format('woff2');
+}
+
+/* Icônes : sous-ensemble généré par scripts/fonts/build_fonts.py.
+   « block » : on n'affiche pas le nom de l'icône en texte pendant le chargement. */
+@font-face {
+    font-family: 'Material Icons';
+    font-style: normal;
+    font-weight: 400;
+    font-display: block;
+    src: url('./fonts/material-icons-subset.woff2') format('woff2');
+}
+
+/* Classe de base, telle que la servait la feuille Google Fonts (taille 24 px par défaut) ;
+   chargée avant les styles de l'application, qui peuvent la surcharger. */
+.material-icons {
+    font-family: 'Material Icons';
+    font-weight: normal;
+    font-style: normal;
+    font-size: 24px;
+    line-height: 1;
+    letter-spacing: normal;
+    text-transform: none;
+    display: inline-block;
+    white-space: nowrap;
+    word-wrap: normal;
+    direction: ltr;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: 'liga';
+}
