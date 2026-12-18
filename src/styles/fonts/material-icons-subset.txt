@@ -42,6 +42,8 @@ circle
 class
 clear
 close
+cloud_done
+cloud_off
 code
 comment
 commit
@@ -250,8 +252,10 @@ upload
 verified
 verified_user
 view_list
+vignette
 visibility
 visibility_off
 warning
+webhook
 window
 wrong_location
