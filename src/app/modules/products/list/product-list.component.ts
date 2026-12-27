@@ -83,62 +83,59 @@ function parseQuery(params: ParamMap): CatalogQuery {
     ErrorStateComponent
   ],
   template: `
-    <div class="container page-content">
-      <header class="page-header catalog-head animate-in">
-        <div>
-          <span class="eyebrow">Produits locaux du Burkina Faso</span>
-          <h1>{{ pageTitle() }}</h1>
-          <p class="page-subtitle" *ngIf="currentCategory()?.description as description; else defaultSub">{{ description }}</p>
-          <ng-template #defaultSub>
-            <p class="page-subtitle">Achetez directement auprès des producteurs, coopératives et artisans.</p>
-          </ng-template>
-        </div>
-      </header>
-
-      <!-- Barre d'outils : recherche, tri, affichage, filtres mobiles -->
-      <div class="toolbar" role="search">
-        <mat-form-field appearance="outline" class="search" subscriptSizing="dynamic">
-          <mat-label>Rechercher un produit</mat-label>
-          <mat-icon matPrefix aria-hidden="true">search</mat-icon>
-          <input matInput type="search" [formControl]="searchControl" placeholder="Nom, description…" enterkeyhint="search">
-          <button *ngIf="searchControl.value" matSuffix mat-icon-button (click)="searchControl.setValue('')" type="button"
-                  aria-label="Effacer la recherche">
-            <mat-icon>close</mat-icon>
-          </button>
-        </mat-form-field>
-        <div class="toolbar-actions">
-          <button type="button" class="btn btn-outline filters-btn" (click)="mobileFiltersOpen.set(true)"
-                  aria-haspopup="dialog" [attr.aria-expanded]="mobileFiltersOpen()">
-            <mat-icon aria-hidden="true">tune</mat-icon>
-            Filtres<span *ngIf="activeFilterCount()" class="count-dot">{{ activeFilterCount() }}</span>
-          </button>
-          <mat-form-field appearance="outline" class="sort" subscriptSizing="dynamic">
-            <mat-label>Trier par</mat-label>
-            <mat-select [value]="query().sort ?? ''" (selectionChange)="setSort($event.value)">
-              <mat-option value="">Pertinence</mat-option>
-              <mat-option *ngFor="let option of sortOptions" [value]="option.value">{{ option.label }}</mat-option>
-            </mat-select>
-          </mat-form-field>
-          <div class="view-toggle" role="group" aria-label="Mode d'affichage">
-            <button type="button" (click)="viewMode.set('grid')" aria-label="Affichage en grille" [attr.aria-pressed]="viewMode() === 'grid'">
-              <mat-icon aria-hidden="true">grid_view</mat-icon>
-            </button>
-            <button type="button" (click)="viewMode.set('list')" aria-label="Affichage en liste" [attr.aria-pressed]="viewMode() === 'list'">
-              <mat-icon aria-hidden="true">view_list</mat-icon>
-            </button>
+    <div class="head">
+      <div class="container">
+        <header class="head-top animate-in">
+          <div class="head-text">
+            <span class="eyebrow">Catalogue local</span>
+            <h1>{{ pageTitle() }}</h1>
+            <p class="page-subtitle">{{ currentCategory()?.description || 'Des récoltes et créations achetées directement auprès des producteurs, coopératives et artisans.' }}</p>
           </div>
-        </div>
-      </div>
+          <ul class="head-trust" aria-label="Nos garanties">
+            <li class="badge badge-primary"><mat-icon aria-hidden="true">verified</mat-icon>Boutiques contrôlées</li>
+            <li class="badge"><mat-icon aria-hidden="true">local_shipping</mat-icon>Livraison suivie</li>
+          </ul>
+        </header>
 
+        <form class="finder" role="search" (submit)="onSearch($event)">
+          <div class="field">
+            <label for="catalog-search" class="sr-only">Rechercher un produit</label>
+            <mat-icon aria-hidden="true">search</mat-icon>
+            <input id="catalog-search" type="search" [formControl]="searchControl" autocomplete="off" enterkeyhint="search"
+                   placeholder="Riz parfumé, karité, fonio…">
+          </div>
+          <div class="field">
+            <label for="catalog-region" class="sr-only">Région</label>
+            <mat-icon aria-hidden="true">place</mat-icon>
+            <select id="catalog-region" (change)="setRegion($event)">
+              <option value="" [selected]="!query().regionId">Tout le Burkina Faso</option>
+              <option *ngFor="let r of regions()" [value]="r.id" [selected]="r.id === query().regionId">{{ r.capital }} ({{ r.name }})</option>
+            </select>
+            <mat-icon class="field-arrow" aria-hidden="true">expand_more</mat-icon>
+          </div>
+          <button type="submit" class="btn btn-accent finder-btn"><mat-icon aria-hidden="true">search</mat-icon>Rechercher</button>
+        </form>
+
+        <nav class="cats" aria-label="Catégories">
+          <a [routerLink]="['/products']" [queryParams]="categoryParams(null)" class="chip"
+             [class.is-active]="!query().category" [attr.aria-current]="!query().category ? 'true' : null">Tout voir</a>
+          <a *ngFor="let cat of categories()" [routerLink]="['/products']" [queryParams]="categoryParams(cat.slug)" class="chip"
+             [class.is-active]="query().category === cat.slug"
+             [attr.aria-current]="query().category === cat.slug ? 'true' : null">{{ cat.name }}</a>
+        </nav>
+      </div>
+    </div>
+
+    <div class="container page-content">
       <div class="catalog">
         <aside class="sidebar card" aria-labelledby="filters-title">
-          <h2 id="filters-title" class="filters-title">Filtres</h2>
+          <h2 id="filters-title" class="filters-title"><mat-icon aria-hidden="true">tune</mat-icon>Filtres</h2>
           <ng-container *ngTemplateOutlet="filtersTpl"></ng-container>
         </aside>
 
         <section class="results" aria-labelledby="results-title">
           <h2 id="results-title" class="sr-only">Résultats</h2>
-          <div class="results-bar">
+          <div class="results-bar card">
             <p class="results-count" aria-live="polite" aria-atomic="true">
               <ng-container *ngIf="loading()">Recherche en cours…</ng-container>
               <ng-container *ngIf="!loading() && !error()">
@@ -146,6 +143,29 @@ function parseQuery(params: ParamMap): CatalogQuery {
                 trouvé{{ total() > 1 ? 's' : '' }}
               </ng-container>
             </p>
+            <button type="button" class="btn btn-outline btn-sm filters-btn" (click)="mobileFiltersOpen.set(true)"
+                    aria-haspopup="dialog" [attr.aria-expanded]="mobileFiltersOpen()">
+              <mat-icon aria-hidden="true">tune</mat-icon>
+              Filtres<span *ngIf="activeFilterCount()" class="count-dot">{{ activeFilterCount() }}</span>
+            </button>
+            <div class="sort">
+              <label for="catalog-sort">Trier par</label>
+              <div class="field">
+                <select id="catalog-sort" aria-label="Trier par" (change)="setSort($event)">
+                  <option value="" [selected]="!query().sort">Pertinence</option>
+                  <option *ngFor="let option of sortOptions" [value]="option.value" [selected]="option.value === query().sort">{{ option.label }}</option>
+                </select>
+                <mat-icon class="field-arrow" aria-hidden="true">expand_more</mat-icon>
+              </div>
+            </div>
+            <div class="view-toggle" role="group" aria-label="Mode d'affichage">
+              <button type="button" (click)="viewMode.set('grid')" aria-label="Affichage en grille" [attr.aria-pressed]="viewMode() === 'grid'">
+                <mat-icon aria-hidden="true">grid_view</mat-icon>
+              </button>
+              <button type="button" (click)="viewMode.set('list')" aria-label="Affichage en liste" [attr.aria-pressed]="viewMode() === 'list'">
+                <mat-icon aria-hidden="true">view_list</mat-icon>
+              </button>
+            </div>
           </div>
 
           <ul class="active-filters" *ngIf="hasActiveFilters()" aria-label="Filtres actifs">
@@ -254,35 +274,6 @@ function parseQuery(params: ParamMap): CatalogQuery {
 
     <!-- Filtres (partagés entre la barre latérale et le panneau mobile) -->
     <ng-template #filtersTpl>
-      <div class="filter-group">
-        <h3 class="filter-label">Catégories</h3>
-        <ul class="cat-list">
-          <li>
-            <a [routerLink]="['/products']" [queryParams]="categoryParams(null)" class="cat-item"
-               [class.active]="!query().category" [attr.aria-current]="!query().category ? 'true' : null"
-               (click)="mobileFiltersOpen.set(false)">Toutes les catégories</a>
-          </li>
-          <li *ngFor="let cat of categories()">
-            <a [routerLink]="['/products']" [queryParams]="categoryParams(cat.slug)" class="cat-item"
-               [class.active]="query().category === cat.slug"
-               [attr.aria-current]="query().category === cat.slug ? 'true' : null"
-               (click)="mobileFiltersOpen.set(false)">
-              <span>{{ cat.name }}</span><span class="cat-count">{{ cat.productCount }}</span>
-            </a>
-          </li>
-        </ul>
-      </div>
-
-      <div class="filter-group">
-        <mat-form-field appearance="outline" subscriptSizing="dynamic">
-          <mat-label>Région</mat-label>
-          <mat-select [value]="query().regionId" (selectionChange)="updateQuery({ regionId: $event.value })">
-            <mat-option [value]="null">Toutes les régions</mat-option>
-            <mat-option *ngFor="let region of regions()" [value]="region.id">{{ region.name }} ({{ region.capital }})</mat-option>
-          </mat-select>
-        </mat-form-field>
-      </div>
-
       <fieldset class="filter-group price-filter">
         <legend class="filter-label">Prix (FCFA)</legend>
         <div class="price-inputs">
@@ -317,13 +308,35 @@ function parseQuery(params: ParamMap): CatalogQuery {
     </ng-template>
   `,
   styles: [`
-    .catalog-head { margin-bottom: var(--space-4); }
-    .catalog-head h1 { margin-top: var(--space-1); }
+    :host { display: block; }
 
-    .toolbar { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; margin-bottom: var(--space-4); }
-    .search { flex: 1 1 100%; }
-    .toolbar-actions { display: flex; gap: var(--space-2); align-items: center; flex: 1 1 100%; }
-    .sort { flex: 1; min-width: 0; }
+    /* --- Bandeau : titre, recherche, catégories --- */
+    .head { padding-block: var(--space-6) var(--space-5); background: var(--surface); border-bottom: 1px solid var(--border); }
+    .head-top { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-6); margin-bottom: var(--space-5); }
+    .head h1 { margin-top: var(--space-1); }
+    .head-trust { display: none; gap: var(--space-2); flex: none; list-style: none; margin: 0; padding: 0; }
+    .head-trust .badge { padding: var(--space-1) var(--space-3); }
+    .head-trust .mat-icon { font-size: 16px; width: 16px; height: 16px; }
+
+    .finder { display: grid; gap: var(--space-2); }
+    .finder-btn { display: none; }
+    .field {
+      display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding-inline: var(--space-3);
+      border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface);
+    }
+    .field:focus-within { border-color: var(--primary); box-shadow: var(--focus-ring); }
+    .field .mat-icon { flex: none; color: var(--primary); pointer-events: none; }
+    .field input, .field select {
+      flex: 1; min-width: 0; width: 100%; height: var(--tap-target); border: 0; outline: none;
+      background: transparent; color: var(--text); font: inherit; font-size: var(--text-base); appearance: none;
+    }
+    .field select { cursor: pointer; margin-right: -32px; padding-right: 32px; text-overflow: ellipsis; }
+
+    .cats { display: flex; gap: var(--space-2); margin: var(--space-4) calc(-1 * var(--gutter)) 0; padding: 2px var(--gutter); overflow-x: auto; scrollbar-width: none; }
+    .cats .chip { flex: none; min-height: var(--tap-target); }
+    .cats .chip.is-active:hover { color: var(--on-primary); }
+
+    .page-content { padding-top: var(--space-6); }
     .filters-btn { flex: none; }
     .count-dot {
       display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px;
@@ -338,11 +351,15 @@ function parseQuery(params: ParamMap): CatalogQuery {
 
     .catalog { display: grid; gap: var(--space-6); align-items: start; }
     .sidebar { display: none; }
-    .filters-title { font-size: var(--text-lg); margin-bottom: var(--space-4); }
+    .filters-title { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); padding-bottom: var(--space-3); border-bottom: 1px solid var(--border); font-size: var(--text-lg); }
+    .filters-title .mat-icon { color: var(--primary); }
 
-    .results-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-3); }
-    .results-count { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
+    .results-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-bottom: var(--space-4); padding: var(--space-3) var(--space-4); }
+    .results-count { flex: 1 1 100%; margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
     .results-count strong { color: var(--text); }
+    .sort { display: flex; flex: 1; align-items: center; gap: var(--space-2); min-width: 0; }
+    .sort label { display: none; flex: none; color: var(--text-secondary); font-size: var(--text-sm); }
+    .sort .field { flex: 1; }
 
     .active-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; padding: 0; margin: 0 0 var(--space-4); }
     .active-filters .chip { background: var(--primary-tint); border-color: var(--primary-border); color: var(--primary-strong); }
@@ -371,15 +388,6 @@ function parseQuery(params: ParamMap): CatalogQuery {
     /* Filtres */
     .filter-group { display: flex; flex-direction: column; gap: var(--space-3); margin: 0 0 var(--space-5); padding: 0; border: 0; }
     .filter-label { margin: 0 0 var(--space-1); padding: 0; font-family: var(--font-body); font-size: var(--text-sm); font-weight: 600; color: var(--text); }
-    .cat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-    .cat-item {
-      display: flex; justify-content: space-between; align-items: center; gap: var(--space-2);
-      min-height: 40px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md);
-      color: var(--text-secondary); font-size: var(--text-sm);
-    }
-    .cat-item:hover { background: var(--surface-muted); color: var(--text); }
-    .cat-item.active { background: var(--primary-tint); color: var(--primary-strong); font-weight: 600; }
-    .cat-count { font-size: var(--text-xs); color: var(--text-muted); }
     .price-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
 
     /* Panneau mobile (bottom sheet) */
@@ -398,14 +406,21 @@ function parseQuery(params: ParamMap): CatalogQuery {
 
     @media (min-width: 640px) {
       .grid { gap: var(--space-5); grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
-      .search { flex: 1 1 320px; }
-      .toolbar-actions { flex: 0 1 auto; }
-      .sort { width: 200px; flex: none; }
+      .results-count { flex: 1; }
+      .sort { flex: none; }
+      .sort label { display: block; }
+      .sort .field { width: 180px; }
       .view-toggle { display: flex; }
+      .finder { grid-template-columns: minmax(0, 1fr) 260px auto; padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); }
+      .finder-btn { display: inline-flex; }
+      .finder .field { border-color: var(--border); }
       .sheet { left: auto; top: 0; width: 380px; max-height: none; border-radius: var(--radius-xl) 0 0 var(--radius-xl); animation-name: drawer-in; }
       @keyframes drawer-in { from { transform: translateX(100%); } }
     }
     @media (min-width: 1024px) {
+      .head { padding-block: var(--space-8) var(--space-6); }
+      .head-trust { display: flex; }
+      .cats { flex-wrap: wrap; margin-inline: 0; padding-inline: 0; }
       .catalog { grid-template-columns: 260px minmax(0, 1fr); }
       .sidebar { display: block; position: sticky; top: calc(var(--header-height) + var(--space-4)); max-height: calc(100dvh - var(--header-height) - var(--space-8)); overflow-y: auto; }
       .filters-btn, .sheet, .sheet-backdrop { display: none; }
@@ -481,7 +496,7 @@ export class ProductListComponent {
     const q = this.query();
     if (q.q) return `Résultats pour « ${q.q} »`;
     if (this.vendorName()) return this.vendorName() as string;
-    return this.currentCategory()?.name ?? 'Notre catalogue';
+    return this.currentCategory()?.name ?? 'Tous nos produits du terroir';
   });
 
   // --- Formulaires -------------------------------------------------------------
@@ -494,10 +509,10 @@ export class ProductListComponent {
   /** Emplacements de squelettes affichés pendant le chargement. */
   readonly skeletons = Array.from({ length: 8 }, (_, i) => i);
 
-  /** Nombre de filtres actifs (pastille du bouton « Filtres » sur mobile). */
+  /** Nombre de filtres actifs dans le panneau (pastille du bouton « Filtres » sur mobile). */
   readonly activeFilterCount = computed(() => {
     const q = this.query();
-    return [q.category, q.vendorId, q.regionId, q.minPrice !== null || q.maxPrice !== null, q.inStock, q.minRating]
+    return [q.minPrice !== null || q.maxPrice !== null, q.inStock, q.minRating]
       .filter(Boolean).length;
   });
 
@@ -605,8 +620,18 @@ export class ProductListComponent {
     };
   }
 
-  setSort(sort: ProductSort | ''): void {
-    this.updateQuery({ sort: sort || null });
+  /** Validation du formulaire : applique la recherche sans attendre la temporisation. */
+  onSearch(event: Event): void {
+    event.preventDefault();
+    this.updateQuery({ q: this.searchControl.value.trim() || null });
+  }
+
+  setRegion(event: Event): void {
+    this.updateQuery({ regionId: (event.target as HTMLSelectElement).value || null });
+  }
+
+  setSort(event: Event): void {
+    this.updateQuery({ sort: (event.target as HTMLSelectElement).value || null });
   }
 
   applyPrice(): void {

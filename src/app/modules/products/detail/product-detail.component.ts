@@ -58,11 +58,13 @@ import { ProductService } from '@core/services/product.service';
 import { VendorService } from '@core/services/vendor.service';
 import { CartService } from '@core/services/cart.service';
 import { WishlistService } from '@core/services/wishlist.service';
+import { RegionService } from '@core/services/region.service';
 import { AuthService } from '@core/services/auth.service';
 import { NotificationService } from '@core/services/notification.service';
 import { SeoService } from '@core/services/seo.service';
 import { apiErrorCode } from '@core/interceptors/http.interceptor';
 import { Product, Vendor } from '@shared/models/product.model';
+import { Region } from '@shared/models/region.model';
 import { Category } from '@shared/models/category.model';
 import { Review, ReviewSort } from '@shared/models/review.model';
 import { Page } from '@shared/models/common.model';
@@ -154,31 +156,35 @@ const REVIEWS_PAGE_SIZE = 5;
 
     <!-- Informations et achat -->
     <div class="pd-info flex flex-col gap-4 min-w-0">
-      <header class="pd-head">
-        <a class="badge badge-primary" *ngIf="categorySlug() as slug; else catText"
-           [routerLink]="['/products']" [queryParams]="{ category: slug }">{{ product.category }}</a>
-        <ng-template #catText><span class="badge badge-primary">{{ product.category }}</span></ng-template>
-        <h1>{{ product.name }}</h1>
-        <a class="pd-rating" href="#avis" (click)="$event.preventDefault(); goToReviews()">
-          <app-rating-stars [rating]="product.rating" [showCount]="false" [size]="18"></app-rating-stars>
-          <strong>{{ product.rating | number:'1.1-1' }}</strong>
-          <span>· {{ product.reviewCount }} avis</span>
-        </a>
-      </header>
-
       <div class="card buy flex flex-col gap-3" id="achat">
+        <header class="pd-head">
+          <p class="m-0 flex flex-wrap gap-2">
+            <span class="badge badge-primary" *ngIf="product.vendor?.location as loc">
+              <mat-icon aria-hidden="true">place</mat-icon><ng-container *ngIf="loc.region">{{ loc.region }} · </ng-container>{{ loc.city }}
+            </span>
+            <span class="badge" [ngClass]="outOfStock() ? 'badge-danger' : (product.stock <= 20 ? 'badge-warning' : '')">
+              <mat-icon aria-hidden="true">{{ outOfStock() ? 'block' : 'inventory_2' }}</mat-icon>
+              {{ outOfStock() ? 'Rupture de stock' : (product.stock <= 20 ? 'Plus que ' + product.stock + ' en stock' : 'En stock') }}
+            </span>
+          </p>
+          <h1>{{ product.name }}</h1>
+          <a class="pd-rating" href="#avis" (click)="$event.preventDefault(); goToReviews()">
+            <app-rating-stars [rating]="product.rating" [showCount]="false" [size]="18"></app-rating-stars>
+            <strong>{{ product.rating | number:'1.1-1' }}</strong>
+            <span class="pd-count">{{ product.reviewCount }} avis</span>
+          </a>
+        </header>
+
         <div class="buy-price">
-          <span class="price">{{ product.price | number:'1.0-0' }}<span class="currency">FCFA</span></span>
-          <span class="muted">/ {{ product.unit }}</span>
+          <p class="m-0">
+            <span class="price">{{ product.price | number:'1.0-0' }}<span class="currency">FCFA</span></span>
+            <span class="muted">/ {{ product.unit }}</span>
+          </p>
+          <p class="m-0 flex flex-wrap items-center gap-2" *ngIf="hasDiscount(product)">
+            <s class="price-compare"><span class="sr-only">Prix initial : </span>{{ product.compareAtPrice | number:'1.0-0' }} FCFA</s>
+            <span class="badge badge-accent">Économisez {{ (product.compareAtPrice ?? 0) - product.price | number:'1.0-0' }} FCFA</span>
+          </p>
         </div>
-        <p class="m-0 flex flex-wrap items-center gap-2" *ngIf="hasDiscount(product)">
-          <s class="price-compare"><span class="sr-only">Prix initial : </span>{{ product.compareAtPrice | number:'1.0-0' }} FCFA</s>
-          <span class="badge badge-accent">Économisez {{ (product.compareAtPrice ?? 0) - product.price | number:'1.0-0' }} FCFA</span>
-        </p>
-        <p class="badge stock m-0" [ngClass]="outOfStock() ? 'badge-danger' : (product.stock <= 20 ? 'badge-warning' : 'badge-success')">
-          <mat-icon aria-hidden="true">{{ outOfStock() ? 'block' : 'inventory_2' }}</mat-icon>
-          {{ outOfStock() ? 'Rupture de stock' : (product.stock <= 20 ? 'Plus que ' + product.stock + ' en stock' : 'En stock') }}
-        </p>
         <p class="muted small" *ngIf="product.minOrder > 1 || product.maxOrder">
           <ng-container *ngIf="product.minOrder > 1">Minimum {{ product.minOrder }} {{ product.unit }}. </ng-container>
           <ng-container *ngIf="product.maxOrder">Maximum {{ product.maxOrder }} {{ product.unit }}.</ng-container>
@@ -200,14 +206,31 @@ const REVIEWS_PAGE_SIZE = 5;
             <mat-icon aria-hidden="true" [class.pop]="isInWishlist()">{{ isInWishlist() ? 'favorite' : 'favorite_border' }}</mat-icon>
           </button>
         </div>
-        <button type="button" class="btn btn-primary btn-lg btn-block" (click)="addToCart()" [disabled]="outOfStock()">
+        <button type="button" class="btn btn-accent btn-lg btn-block" (click)="addToCart()" [disabled]="outOfStock()">
           <mat-icon aria-hidden="true" [class.pop]="justAdded()">{{ justAdded() ? 'check' : 'add_shopping_cart' }}</mat-icon>
           {{ outOfStock() ? 'Indisponible' : (justAdded() ? 'Ajouté au panier' : 'Ajouter au panier') }}
         </button>
+        <p class="buy-total" *ngIf="!outOfStock() && quantity > 1" aria-live="polite">
+          Total pour {{ quantity }} : <strong>{{ product.price * quantity | number:'1.0-0' }} FCFA</strong>
+        </p>
+
+        <div class="ship" *ngIf="regions().length">
+          <mat-icon aria-hidden="true">local_shipping</mat-icon>
+          <div class="ship-text">
+            <label for="ship-region">Frais de livraison</label>
+            <p class="muted small" aria-live="polite">
+              <ng-container *ngIf="shipRegion() as r; else pickRegion"><strong>{{ r.deliveryFee | number:'1.0-0' }} FCFA</strong>, à confirmer à la commande</ng-container>
+              <ng-template #pickRegion>Selon votre région</ng-template>
+            </p>
+          </div>
+          <select id="ship-region" (change)="setShipRegion($event)">
+            <option value="">Votre région</option>
+            <option *ngFor="let r of regions()" [value]="r.id" [selected]="r.id === shipRegion()?.id">{{ r.name }} ({{ r.capital }})</option>
+          </select>
+        </div>
 
         <ul class="trust grid gap-2">
           <li class="flex items-center gap-2"><mat-icon aria-hidden="true">phone_android</mat-icon>Mobile Money ou paiement à la livraison</li>
-          <li class="flex items-center gap-2"><mat-icon aria-hidden="true">local_shipping</mat-icon>Livraison dans votre région</li>
           <li class="flex items-center gap-2"><mat-icon aria-hidden="true">agriculture</mat-icon>Producteur local</li>
         </ul>
       </div>
@@ -231,7 +254,7 @@ const REVIEWS_PAGE_SIZE = 5;
     </div>
 
     <!-- Onglets -->
-    <section class="pd-tabs" id="avis" aria-label="Détails du produit">
+    <section class="pd-tabs card" id="avis" aria-label="Détails du produit">
       <mat-tab-group animationDuration="0ms" [(selectedIndex)]="tabIndex" mat-stretch-tabs="false" mat-align-tabs="start">
         <mat-tab label="Description">
           <div class="tab-body">
@@ -245,7 +268,7 @@ const REVIEWS_PAGE_SIZE = 5;
               <div *ngFor="let attribute of extraAttributes()"><dt>{{ attribute.key }}</dt><dd>{{ attribute.value }}</dd></div>
               <div><dt>Unité</dt><dd>{{ product.unit }}</dd></div>
             </dl>
-            <ul class="tags flex flex-wrap gap-2 mt-4" *ngIf="product.tags.length" aria-label="Mots-clés">
+            <ul class="tags flex flex-wrap gap-2" *ngIf="product.tags.length" aria-label="Mots-clés">
               <li *ngFor="let t of product.tags" class="badge">#{{ t }}</li>
             </ul>
           </div>
@@ -358,7 +381,7 @@ const REVIEWS_PAGE_SIZE = 5;
   <!-- Produits similaires -->
   <section class="section sim" *ngIf="similarLoading() || similarProducts().length > 0" aria-labelledby="sim-title">
     <div class="section-header">
-      <h2 id="sim-title">Produits similaires</h2>
+      <div><span class="eyebrow">Dans la même catégorie</span><h2 id="sim-title">Produits similaires</h2></div>
       <a *ngIf="categorySlug() as slug" routerLink="/products" [queryParams]="{ category: slug }" class="btn btn-ghost">
         Voir tout <mat-icon aria-hidden="true">arrow_forward</mat-icon>
       </a>
@@ -380,7 +403,7 @@ const REVIEWS_PAGE_SIZE = 5;
             [attr.aria-label]="isInWishlist() ? 'Retirer des favoris' : 'Ajouter aux favoris'" [attr.aria-pressed]="isInWishlist()">
       <mat-icon aria-hidden="true" [class.pop]="isInWishlist()">{{ isInWishlist() ? 'favorite' : 'favorite_border' }}</mat-icon>
     </button>
-    <button type="button" class="btn btn-primary" (click)="addToCart()" [disabled]="outOfStock()">
+    <button type="button" class="btn btn-accent" (click)="addToCart()" [disabled]="outOfStock()">
       <mat-icon aria-hidden="true" [class.pop]="justAdded()">{{ justAdded() ? 'check' : 'add_shopping_cart' }}</mat-icon>
       {{ outOfStock() ? 'Indisponible' : (justAdded() ? 'Ajouté' : 'Ajouter') }}<span class="sr-only"> au panier ({{ quantity }})</span>
     </button>
@@ -396,7 +419,7 @@ mat-icon { flex: none; }
 .sk-card { aspect-ratio: 3 / 4; border-radius: var(--radius-lg); }
 
 .crumbs ol { display: flex; flex-wrap: wrap; gap: var(--space-1); list-style: none; padding: 0; margin: 0 0 var(--space-4); font-size: var(--text-sm); color: var(--text-muted); }
-.crumbs li:not(:last-child)::after { content: '/'; margin-left: var(--space-1); }
+.crumbs li:not(:last-child)::after { content: '›'; margin-left: var(--space-1); }
 
 .pd-grid { display: grid; gap: var(--space-6); grid-template-columns: minmax(0, 1fr); }
 
@@ -410,17 +433,25 @@ mat-icon { flex: none; }
   border: 0; border-radius: var(--radius-full); background: var(--surface); color: var(--text); box-shadow: var(--shadow-md); cursor: pointer; }
 .g-prev { left: var(--space-2); } .g-next { right: var(--space-2); }
 .g-thumbs { display: flex; gap: var(--space-2); overflow-x: auto; list-style: none; margin: var(--space-3) 0 0; padding: 2px; scroll-snap-type: x mandatory; }
-.g-thumb { display: block; width: 72px; aspect-ratio: 1; padding: 0; border: 2px solid transparent; border-radius: var(--radius-md); overflow: hidden; background: none; cursor: pointer; scroll-snap-align: start; opacity: .75; }
+.g-thumb { display: block; width: 88px; aspect-ratio: 1; padding: 0; border: 2px solid transparent; border-radius: var(--radius-md); overflow: hidden; background: none; cursor: pointer; scroll-snap-align: start; opacity: .75; }
 .g-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .g-thumb:hover, .g-thumb[aria-current='true'] { opacity: 1; }
 .g-thumb[aria-current='true'] { border-color: var(--primary); }
 
-.pd-head h1 { font-size: var(--text-3xl); margin: var(--space-2) 0; }
+.pd-head h1 { font-size: var(--text-3xl); margin: var(--space-3) 0 var(--space-1); }
+.pd-count { text-decoration: underline; text-underline-offset: 3px; }
 .pd-rating { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--tap-target); color: var(--text-secondary); font-size: var(--text-sm); }
 
-.buy-price .price { font-size: var(--text-3xl); color: var(--primary-strong); margin-right: var(--space-1); }
-.stock { align-self: flex-start; }
-.qty { display: flex; flex: 1; border: 1px solid var(--border-strong); border-radius: var(--radius-md); overflow: hidden; }
+.buy-price { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding-block: var(--space-3); border-block: 1px solid var(--border); }
+.buy-price .price { font-size: var(--text-3xl); color: var(--primary); margin-right: var(--space-1); }
+.buy-price .currency { color: inherit; }
+.buy-total { margin: 0; text-align: center; font-size: var(--text-sm); color: var(--text-secondary); }
+.ship { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--surface-muted); }
+.ship mat-icon { color: var(--primary); }
+.ship label { font-size: var(--text-sm); font-weight: 600; }
+.ship .muted { color: var(--text-secondary); }
+.ship select { grid-column: 1 / -1; min-width: 0; height: var(--tap-target); padding-inline: var(--space-4); border: 1px solid var(--border-strong); border-radius: var(--radius-full); background: var(--surface); color: var(--text); font: inherit; font-size: var(--text-sm); }
+.qty { display: flex; flex: 1; border: 1px solid var(--border-strong); border-radius: var(--radius-full); overflow: hidden; }
 .qty button { width: var(--tap-target); border: 0; background: var(--surface-muted); color: var(--text); cursor: pointer; }
 .qty button:disabled { color: var(--text-muted); }
 .qty input { flex: 1; width: 3rem; min-height: var(--tap-target); border: 0; text-align: center; font-size: var(--text-base); font-weight: 600; background: var(--surface); color: var(--text); -moz-appearance: textfield; }
@@ -437,7 +468,7 @@ mat-icon { flex: none; }
 .seller-link { grid-column: 1 / -1; }
 
 .pd-tabs { min-width: 0; scroll-margin-top: calc(var(--header-height) + var(--space-4)); }
-.tab-body { padding: var(--space-5) 0; }
+.tab-body { padding: var(--space-5) 0 0; }
 .desc { white-space: pre-line; color: var(--text-secondary); max-width: 70ch; }
 .attrs { display: grid; margin: 0; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
 .attrs div { display: grid; grid-template-columns: minmax(110px, 35%) 1fr; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
@@ -445,6 +476,7 @@ mat-icon { flex: none; }
 .attrs dt { color: var(--text-muted); font-size: var(--text-sm); }
 .attrs dd { margin: 0; }
 .tags, .rv-list { list-style: none; padding: 0; margin: 0; }
+.tags { margin-top: var(--space-4); }
 
 .rv-score > strong { font-family: var(--font-heading); font-size: var(--text-4xl); line-height: 1; }
 .rv-filters mat-form-field { flex: 1 1 160px; }
@@ -477,13 +509,10 @@ mat-icon { flex: none; }
 @media (min-width: 1024px) {
   .pd { padding-bottom: var(--space-16); }
   .buybar { display: none; }
-  .pd-grid { grid-template-columns: minmax(0, 7fr) minmax(320px, 5fr); column-gap: var(--space-10); }
+  .pd-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-8); }
   .gallery { grid-column: 1; }
-  .pd-tabs { grid-column: 1; }
-  .pd-info { grid-column: 2; grid-row: 1 / span 2; }
-  .seller { order: 1; }
-  .buy { order: 2; position: sticky; top: calc(var(--header-height) + var(--space-4)); }
-  .g-zoom { aspect-ratio: 1; }
+  .pd-info { grid-column: 2; }
+  .pd-tabs { grid-column: 1 / -1; padding: var(--space-6) var(--space-8); }
 }
   `]
 })
@@ -492,6 +521,7 @@ export class ProductDetailComponent implements OnDestroy {
   private readonly router = inject(Router);
   private readonly productService = inject(ProductService);
   private readonly vendorService = inject(VendorService);
+  private readonly regionService = inject(RegionService);
   private readonly cartService = inject(CartService);
   private readonly wishlistService = inject(WishlistService);
   private readonly authService = inject(AuthService);
@@ -533,6 +563,17 @@ export class ProductDetailComponent implements OnDestroy {
     );
     return category?.slug ?? null;
   });
+
+  // --- Livraison -----------------------------------------------------------------
+  readonly regions = toSignal(
+    this.regionService.getRegions().pipe(
+      map(regions => regions.filter(r => r.isActive)),
+      catchError(() => of([] as Region[]))
+    ),
+    { initialValue: [] as Region[] }
+  );
+  /** Région choisie pour estimer les frais de livraison. */
+  readonly shipRegion = signal<Region | null>(null);
 
   readonly minQuantity = computed(() => Math.max(1, this.product()?.minOrder ?? 1));
   readonly maxQuantity = computed(() => {
@@ -799,6 +840,11 @@ export class ProductDetailComponent implements OnDestroy {
   }
 
   // --- Panier / favoris ----------------------------------------------------------
+  setShipRegion(event: Event): void {
+    const id = Number((event.target as HTMLSelectElement).value);
+    this.shipRegion.set(this.regions().find(r => r.id === id) ?? null);
+  }
+
   incrementQuantity(): void {
     if (this.quantity < this.maxQuantity()) this.quantity++;
   }

@@ -35,4 +35,32 @@ test.describe('Visiteur', () => {
         await expect(page.getByRole('region', { name: 'Articles du panier' }).getByRole('link', { name: productName })).toBeVisible();
         expect(await cartCount(page)).toBe(1);
     });
+
+    test('catalogue : région, catégorie et tri se combinent dans l\'adresse, puis se retirent', async ({ page }) => {
+        await page.goto('/products');
+        const region = page.getByRole('combobox', { name: 'Région' });
+        await region.selectOption({ label: 'Ouagadougou (Kadiogo)' });
+        await expect(page).toHaveURL(/regionId=\d+/);
+        const categories = page.getByRole('navigation', { name: 'Catégories', exact: true });
+        await categories.getByRole('link').nth(1).click();
+        await expect(page).toHaveURL(/category=/);
+        await page.getByRole('combobox', { name: 'Trier par' }).selectOption('price_asc');
+        await expect(page).toHaveURL(/regionId=\d+.*sort=price_asc|sort=price_asc.*regionId=\d+/);
+
+        // Un lien partagé retrouve la région choisie.
+        await page.reload();
+        await expect(region.locator('option:checked')).toHaveText('Ouagadougou (Kadiogo)');
+        await expect(categories.getByRole('link').nth(1)).toHaveAttribute('aria-current', 'true');
+
+        await page.getByRole('list', { name: 'Filtres actifs' }).getByRole('button', { name: 'Tout effacer' }).click();
+        await expect(page).toHaveURL(/\/products$/);
+        await expect(region).toHaveValue('');
+    });
+
+    test('fiche produit : les frais de livraison suivent la région choisie', async ({ page }) => {
+        await page.goto('/products/2');
+        await expect(page.getByText('Selon votre région')).toBeVisible();
+        await page.getByRole('combobox', { name: 'Frais de livraison' }).selectOption({ label: 'Kadiogo (Ouagadougou)' });
+        await expect(page.getByText(/FCFA, à confirmer à la commande/)).toBeVisible();
+    });
 });
