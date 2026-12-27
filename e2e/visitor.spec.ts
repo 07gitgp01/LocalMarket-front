@@ -63,4 +63,18 @@ test.describe('Visiteur', () => {
         await page.getByRole('combobox', { name: 'Frais de livraison' }).selectOption({ label: 'Kadiogo (Ouagadougou)' });
         await expect(page.getByText(/FCFA, à confirmer à la commande/)).toBeVisible();
     });
+
+    test('panier : les articles sont regroupés par boutique', async ({ page }) => {
+        const shops: string[] = [];
+        for (const id of [1, 2]) {
+            await page.goto(`/products/${id}`);
+            shops.push((await page.locator('#seller-title').textContent())!.replace(/verified/, '').trim());
+            await page.getByRole('button', { name: 'Ajouter au panier', exact: true }).first().click();
+        }
+        expect(new Set(shops).size).toBe(2);
+        await page.goto('/cart');
+        const basket = page.getByRole('region', { name: 'Articles du panier' });
+        await expect(basket.getByText('2 articles · 2 boutiques')).toBeVisible();
+        for (const shop of shops) await expect(basket.getByRole('heading', { level: 3 }).filter({ hasText: shop })).toBeVisible();
+    });
 });

@@ -16,6 +16,7 @@ import { ErrorStateComponent } from '@shared/components/error-state/error-state.
 <div class="container page-content sc">
   <section class="sc-hero animate-in" aria-labelledby="sc-title">
     <span class="sc-icon pop" aria-hidden="true"><mat-icon>check</mat-icon></span>
+    <p class="eyebrow">Commande enregistrée</p>
     <h1 id="sc-title">Merci, commande confirmée !</h1>
     <p class="sc-lead">Nos producteurs préparent déjà vos produits. Vous recevrez une notification à chaque étape.</p>
   </section>
@@ -78,7 +79,7 @@ import { ErrorStateComponent } from '@shared/components/error-state/error-state.
   </section>
 
   <div class="sc-actions">
-    <a [routerLink]="order() ? ['/orders', order()!.id] : ['/orders']" class="btn btn-primary btn-lg">
+    <a [routerLink]="order() ? ['/orders', order()!.id] : ['/orders']" class="btn btn-accent btn-lg">
       <mat-icon aria-hidden="true">local_shipping</mat-icon> Suivre ma commande
     </a>
     <a routerLink="/products" class="btn btn-outline btn-lg">
@@ -92,6 +93,7 @@ import { ErrorStateComponent } from '@shared/components/error-state/error-state.
 .sc-hero { text-align: center; padding: var(--space-6) 0 var(--space-8); }
 .sc-icon { display: inline-grid; place-items: center; width: 80px; height: 80px; margin-bottom: var(--space-5); border-radius: 50%; background: var(--primary); color: var(--on-primary); box-shadow: 0 0 0 10px var(--primary-soft); }
 .sc-icon mat-icon { font-size: 44px; width: 44px; height: 44px; }
+.sc-hero .eyebrow { display: flex; justify-content: center; margin: 0 0 var(--space-2); }
 .sc-hero h1 { font-size: var(--text-3xl); }
 .sc-lead { color: var(--text-secondary); max-width: 46ch; margin-inline: auto; }
 
@@ -110,7 +112,8 @@ import { ErrorStateComponent } from '@shared/components/error-state/error-state.
 .sc-pay[data-pay='failed'] { color: var(--danger); }
 .sc-total { padding-top: var(--space-3); border-top: 1px solid var(--border); }
 .sc-total dt { color: var(--text); font-weight: 700; font-size: var(--text-base); }
-.sc-total dd { font-size: var(--text-2xl); }
+.sc-total dd { font-size: var(--text-2xl); color: var(--accent); }
+.sc-total .currency { color: inherit; }
 
 .sc-h2 { font-size: var(--text-xl); margin-bottom: var(--space-4); }
 .sc-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); }

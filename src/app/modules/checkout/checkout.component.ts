@@ -73,9 +73,9 @@ interface StockIssue {
   <header class="page-header co-head">
     <div>
       <a routerLink="/cart" class="co-back"><mat-icon aria-hidden="true">arrow_back</mat-icon> Panier</a>
+      <p class="eyebrow flex m-0">Commande sécurisée</p>
       <h1>Finaliser la commande</h1>
     </div>
-    <p class="co-secure"><mat-icon aria-hidden="true">lock</mat-icon> Paiement sécurisé</p>
   </header>
 
   <!-- Indicateur d'étapes -->
@@ -337,7 +337,7 @@ interface StockIssue {
 
               <div class="co-actions">
                 <button type="button" class="btn btn-outline btn-lg" matStepperPrevious><mat-icon aria-hidden="true">arrow_back</mat-icon> Retour</button>
-                <button type="button" class="btn btn-primary btn-lg co-confirm" (click)="placeOrder()" [disabled]="placing() || !network.online()" [attr.aria-busy]="placing()">
+                <button type="button" class="btn btn-accent btn-lg co-confirm" (click)="placeOrder()" [disabled]="placing() || !network.online()" [attr.aria-busy]="placing()">
                   @if (placing()) { <mat-spinner diameter="20" class="co-spin" aria-hidden="true"></mat-spinner> Traitement… }
                   @else {
                     <mat-icon aria-hidden="true">check_circle</mat-icon>
@@ -370,12 +370,13 @@ interface StockIssue {
 
     <!-- Récapitulatif -->
     <aside class="card co-aside" aria-labelledby="co-aside-title">
+      <span class="eyebrow">Récapitulatif</span>
       <h2 id="co-aside-title" class="co-aside-title">
         {{ placedOrder() ? 'Votre commande' : 'Votre panier (' + cartCount() + ')' }}
       </h2>
 
       @if (placedOrder(); as order) {
-        <ul class="co-items" role="list">
+        <ul class="co-items" role="list" tabindex="0" aria-label="Articles de la commande">
           @for (item of order.items; track $index) {
             <li>
               <span class="co-thumb">
@@ -395,7 +396,7 @@ interface StockIssue {
           <div class="co-grand"><dt>Total à payer</dt><dd class="price">{{ order.total | number:'1.0-0' }}<span class="currency">FCFA</span></dd></div>
         </dl>
       } @else {
-        <ul class="co-items" role="list">
+        <ul class="co-items" role="list" tabindex="0" aria-label="Articles de la commande">
           @for (item of cartItems(); track item.id) {
             <li>
               <span class="co-thumb">
@@ -416,25 +417,25 @@ interface StockIssue {
 
       <ul class="co-trust" role="list">
         <li><mat-icon aria-hidden="true">verified_user</mat-icon> Paiement sécurisé</li>
-        <li><mat-icon aria-hidden="true">support_agent</mat-icon> Support 7j/7</li>
+        <li><mat-icon aria-hidden="true">local_shipping</mat-icon> Livraison suivie</li>
       </ul>
     </aside>
   </div>
 </div>
     `,
     styles: [`
+.co-head h1 { margin: var(--space-1) 0 0; }
 .co-back { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--tap-target); font-size: var(--text-sm); color: var(--text-secondary); }
-.co-secure { display: none; align-items: center; gap: var(--space-1); margin: 0; font-size: var(--text-sm); font-weight: 600; color: var(--success); }
 mat-icon, mat-radio-button { flex-shrink: 0; }
-.co-back mat-icon, .co-secure mat-icon, .co-hint mat-icon, .co-step-num mat-icon, .co-review dt mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.co-back mat-icon, .co-trust mat-icon, .co-soon mat-icon, .co-hint mat-icon, .co-step-num mat-icon, .co-review dt mat-icon { font-size: 18px; width: 18px; height: 18px; }
 
 /* Étapes */
 .co-steps { margin-bottom: var(--space-5); }
-.co-steps ol { list-style: none; margin: 0; padding: 0; display: flex; }
+.co-steps ol { list-style: none; margin: 0; padding: var(--space-3) var(--space-2); display: flex; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .co-steps li { flex: 1; position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--space-1); font-size: var(--text-xs); color: var(--text-muted); text-align: center; }
 .co-steps li + li::before { content: ''; position: absolute; top: 16px; left: calc(-50% + 22px); right: calc(50% + 22px); height: 2px; background: var(--border); }
 .co-steps li.is-done + li::before { background: var(--primary); }
-.co-step-num { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--border-strong); background: var(--surface); font-weight: 700; font-size: var(--text-sm); color: var(--text-secondary); transition: all var(--dur) var(--ease); }
+.co-step-num { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--border-strong); background: var(--surface); font-weight: 700; font-size: var(--text-sm); color: var(--text-secondary); }
 .is-done .co-step-num { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-strong); }
 .is-current { color: var(--text); font-weight: 600; }
 .is-current .co-step-num { background: var(--primary); border-color: var(--primary); color: var(--on-primary); box-shadow: var(--focus-ring); }
@@ -449,17 +450,16 @@ mat-icon, mat-radio-button { flex-shrink: 0; }
 
 .co-card { padding: var(--space-5) var(--space-4); }
 .co-title { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-xl); margin-bottom: var(--space-4); }
-.co-title mat-icon { color: var(--primary); }
-.co-sub { margin: calc(var(--space-3) * -1) 0 var(--space-4); font-size: var(--text-sm); color: var(--text-secondary); }
+.co-title mat-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--primary-soft); color: var(--primary-strong); font-size: 22px; }
+.co-sub { margin: calc(var(--space-2) * -1) 0 var(--space-4); font-size: var(--text-sm); color: var(--text-secondary); }
 
 /* Cartes radio */
 .co-opts { display: grid; gap: var(--space-3); }
-.co-opt { display: flex; align-items: center; gap: var(--space-3); min-height: 64px; padding: var(--space-3) var(--space-4) var(--space-3) var(--space-1); border: 1.5px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); cursor: pointer; transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease); }
+.co-opt { display: flex; align-items: center; gap: var(--space-3); min-height: 64px; padding: var(--space-3) var(--space-4) var(--space-3) var(--space-1); border: 1.5px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); cursor: pointer; }
 .co-opt:hover { border-color: var(--primary-border); }
 .co-opt.is-selected { border-color: var(--primary); background: var(--primary-tint); box-shadow: inset 0 0 0 1px var(--primary); }
 .co-opt:has(input:focus-visible) { box-shadow: var(--focus-ring); }
 .co-soon { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-3) 0 0; font-size: var(--text-sm); color: var(--text-secondary); }
-.co-soon mat-icon { font-size: 18px; width: 18px; height: 18px; }
 .co-opt-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--text-sm); color: var(--text-secondary); overflow-wrap: anywhere; }
 .co-opt-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-base); font-weight: 600; color: var(--text); }
 .co-ic, .op { display: none; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: 50%; background: var(--surface-muted); color: var(--text-secondary); }
@@ -497,7 +497,7 @@ mat-icon, mat-radio-button { flex-shrink: 0; }
 .co-alert-title { display: flex; gap: var(--space-2); margin: 0; font-weight: 700; }
 
 /* Colonne récapitulatif */
-.co-aside-title { font-size: var(--text-lg); margin-bottom: var(--space-4); }
+.co-aside-title { font-size: var(--text-xl); margin: var(--space-1) 0 var(--space-4); padding-bottom: var(--space-3); border-bottom: 1px solid var(--border); }
 .co-items { list-style: none; margin: 0 0 var(--space-4); padding: 6px 0 0; display: grid; gap: var(--space-3); max-height: 280px; overflow-y: auto; }
 .co-items li { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); font-size: var(--text-sm); }
 .co-thumb { position: relative; width: 52px; height: 52px; border-radius: var(--radius-md); background: var(--surface-muted); }
@@ -509,9 +509,10 @@ mat-icon, mat-radio-button { flex-shrink: 0; }
 .co-totals div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); font-size: var(--text-sm); color: var(--text-secondary); }
 .co-totals dd { margin: 0; font-weight: 600; color: var(--text); }
 .co-totals .co-grand { margin-top: var(--space-2); padding-top: var(--space-3); font-weight: 700; color: var(--text); }
-.co-grand dd { font-size: var(--text-2xl); }
-.co-trust { list-style: none; margin: var(--space-4) 0 0; padding: var(--space-4) 0 0; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); font-size: var(--text-xs); color: var(--text-secondary); }
-.co-trust mat-icon { font-size: 16px; width: 16px; height: 16px; vertical-align: -3px; margin-right: var(--space-1); color: var(--primary); }
+.co-totals .co-grand dd { font-size: var(--text-2xl); color: var(--accent); }
+.co-grand .currency { color: inherit; }
+.co-trust { list-style: none; margin: var(--space-4) 0 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); display: grid; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-secondary); }
+.co-trust mat-icon { vertical-align: sub; margin-right: var(--space-1); color: var(--primary); }
 
 @media (min-width: 640px) {
   .co-card { padding: var(--space-6); }
@@ -522,7 +523,6 @@ mat-icon, mat-radio-button { flex-shrink: 0; }
   .co-actions .btn:only-child { margin-left: auto; }
   .co-step-lbl { display: block; }
   .co-step-now { display: none; }
-  .co-secure { display: inline-flex; }
 }
 @media (min-width: 1024px) {
   .co-body { grid-template-columns: minmax(0, 1fr) 360px; gap: var(--space-8); }
