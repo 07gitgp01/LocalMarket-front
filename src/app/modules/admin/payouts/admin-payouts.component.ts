@@ -35,6 +35,7 @@ interface HistoryQuery {
     template: `
         <header class="page-header animate-in">
             <div>
+                <span class="eyebrow">Argent des boutiques</span>
                 <h1>Reversements</h1>
                 <p class="page-subtitle">Ventes livrées et payées à reverser aux boutiques, commission déduite. Les ventes en espèces le deviennent une fois l'argent remis par le livreur.</p>
             </div>
@@ -115,7 +116,7 @@ interface HistoryQuery {
                                                         </td>
                                                         <td data-label="Commandes" class="bo-num">{{ row.ordersCount }}</td>
                                                         <td class="bo-td-actions">
-                                                            <button type="button" class="btn btn-primary btn-sm" (click)="pay(row)"
+                                                            <button type="button" class="btn btn-accent btn-sm" (click)="pay(row)"
                                                                 [disabled]="busyVendorId() === row.vendorId"
                                                                 [attr.aria-label]="'Reverser ' + (row.amount | number:'1.0-0') + ' FCFA à ' + shopLabel(row)">
                                                                 <mat-icon aria-hidden="true">send</mat-icon>

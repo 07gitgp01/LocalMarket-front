@@ -251,7 +251,7 @@ ErrorStateComponent, ImageUploaderComponent
               {{ form.controls.isActive.value ? 'Visible dans le catalogue' : 'Masqué (brouillon)' }}
             </mat-slide-toggle>
             <a class="btn btn-ghost" routerLink="/vendor-dashboard/products">Annuler</a>
-            <button type="submit" class="btn btn-primary" [disabled]="saving() || uploading()"
+            <button type="submit" class="btn btn-accent" [disabled]="saving() || uploading()"
                     [attr.aria-describedby]="uploading() ? 'pf-uploading' : null">
               <mat-icon aria-hidden="true">{{ saving() || uploading() ? 'hourglass_empty' : 'save' }}</mat-icon>
               {{ saving() ? 'Enregistrement…' : uploading() ? 'Envoi des photos…' : (isEdit() ? 'Enregistrer' : 'Créer le produit') }}

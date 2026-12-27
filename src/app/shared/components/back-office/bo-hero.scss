@@ -1,0 +1,73 @@
+/* --- Carte mise en avant : solde à recevoir ---------------------------------- */
+.bo-hero {
+    display: grid;
+    gap: var(--space-5);
+    padding: var(--space-5);
+    border-radius: var(--radius-lg);
+    background: var(--primary-strong);
+    color: var(--on-primary);
+    box-shadow: var(--shadow-sm);
+
+    p { margin: 0; }
+    .eyebrow { color: var(--gold-soft); }
+    .eyebrow::before { background: currentColor; }
+
+    dl {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+        gap: var(--space-3) var(--space-5);
+        margin: 0;
+    }
+    dt { font-size: var(--text-sm); }
+    dd { margin: 0; }
+    dd strong { display: block; font-family: var(--font-heading); font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
+    dd small { font-size: var(--text-xs); }
+
+    @media (min-width: 1024px) {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+        align-items: center;
+        padding: var(--space-6);
+    }
+}
+
+.bo-hero-value {
+    font-family: var(--font-heading);
+    font-size: clamp(1.75rem, 1.4rem + 1.6vw, 2.5rem);
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    line-height: var(--leading-tight);
+}
+
+/* --- « À traiter en priorité » -------------------------------------------------- */
+.bo-todo {
+    padding: var(--space-4);
+    border: 1.5px solid var(--accent);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+
+    .eyebrow { color: var(--accent); }
+    .eyebrow::before { background: currentColor; }
+    h2 { margin: var(--space-1) 0 var(--space-4); font-size: var(--text-xl); }
+
+    ul {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+        gap: var(--space-3);
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    li {
+        display: grid;
+        gap: var(--space-1);
+        padding: var(--space-4);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        background: var(--bg);
+        font-size: var(--text-sm);
+        color: var(--text-secondary);
+    }
+    li strong { color: var(--text); font-family: var(--font-heading); font-size: var(--text-lg); }
+    li .btn { margin-top: var(--space-2); }
+}

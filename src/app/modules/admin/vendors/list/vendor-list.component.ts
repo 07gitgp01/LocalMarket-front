@@ -71,6 +71,7 @@ interface VendorCounts {
   template: `
     <header class="page-header animate-in">
       <div>
+        <span class="eyebrow">Boutiques de la plateforme</span>
         <h1>Vendeurs</h1>
         <p class="page-subtitle">Validez les nouvelles boutiques et supervisez les vendeurs de la plateforme.</p>
       </div>
@@ -218,7 +219,7 @@ interface VendorCounts {
                           <td class="bo-td-actions">
                             <span class="bo-actions">
                               @if (vendor.status === 'pending') {
-                                <button type="button" class="btn btn-primary btn-sm" (click)="approveVendor(vendor)" [disabled]="busyId() === vendor.id"
+                                <button type="button" class="btn btn-accent btn-sm" (click)="approveVendor(vendor)" [disabled]="busyId() === vendor.id"
                                   [attr.aria-label]="'Approuver ' + vendor.shopName">
                                   <mat-icon aria-hidden="true">check</mat-icon> Approuver
                                 </button>

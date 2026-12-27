@@ -84,6 +84,7 @@ type LoadState = { kind: 'loading' } | { kind: 'error' } | { kind: 'loaded'; pag
   template: `
     <header class="page-header animate-in">
       <div>
+        <span class="eyebrow">Comptes et rôles</span>
         <h1>Utilisateurs</h1>
         <p class="page-subtitle">Gérez les comptes, rôles et statuts de la plateforme.</p>
       </div>

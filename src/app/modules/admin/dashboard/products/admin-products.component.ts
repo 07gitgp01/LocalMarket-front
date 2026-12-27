@@ -61,6 +61,7 @@ const SORT_OPTIONS: { value: ProductSort; label: string }[] = [
    template: `
     <header class="page-header animate-in">
       <div>
+        <span class="eyebrow">Catalogue global</span>
         <h1>Produits</h1>
         <p class="page-subtitle">Modération et catalogue des produits de toutes les boutiques.</p>
       </div>

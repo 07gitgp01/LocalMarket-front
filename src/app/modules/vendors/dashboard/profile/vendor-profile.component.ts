@@ -42,6 +42,7 @@ const DAYS: { key: string; label: string }[] = [
   template: `
     <header class="page-header animate-in">
       <div>
+        <span class="eyebrow">Vitrine publique</span>
         <h1>Ma boutique</h1>
         <p class="page-subtitle">Personnalisez le profil public de votre boutique : il apparaît dans l'annuaire et sur chaque produit.</p>
       </div>
@@ -215,9 +216,9 @@ const DAYS: { key: string; label: string }[] = [
               {{ form.dirty ? 'Modifications non enregistrées' : 'Aucune modification en attente' }}
             </p>
             <button type="button" class="btn btn-ghost" (click)="resetForm(v)" [disabled]="saving() || form.pristine">Annuler</button>
-            <button type="submit" class="btn btn-primary" [disabled]="saving() || form.pristine || uploading()">
+            <button type="submit" class="btn btn-accent" [disabled]="saving() || form.pristine || uploading()">
               <mat-icon aria-hidden="true">{{ saving() || uploading() ? 'hourglass_empty' : 'save' }}</mat-icon>
-              {{ saving() ? 'Enregistrement…' : uploading() ? 'Envoi de l'image…' : 'Enregistrer' }}
+              {{ saving() ? 'Enregistrement…' : uploading() ? 'Envoi de la photo…' : 'Enregistrer' }}
             </button>
           </div>
         </form>

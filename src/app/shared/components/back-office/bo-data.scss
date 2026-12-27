@@ -288,6 +288,9 @@
    <figure class="bo-chart"> <div class="bo-bars" aria-hidden="true"> .bo-bar ×n
    + <table class="sr-only"> (données accessibles) */
 .bo-chart {
+    /* Contient le tableau .sr-only, plus large que le téléphone. */
+    position: relative;
+    overflow: hidden;
     margin: 0;
 }
 
@@ -329,19 +332,21 @@
     max-width: 44px;
     height: 100%;
     overflow: hidden;
-    border-radius: var(--radius-sm) var(--radius-sm) 2px 2px;
-    background: var(--surface-muted);
+    border-bottom: 1px solid var(--border);
 }
 
 .bo-bar-fill {
     width: 100%;
     min-height: 3px;
-    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-    background: var(--primary);
+    border: 1px solid var(--primary-border);
+    border-bottom: 0;
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+    background: var(--primary-soft);
     transition: height var(--dur-slow) var(--ease-out);
 
     &.is-current {
-        background: var(--accent);
+        border-color: var(--primary);
+        background: var(--primary);
     }
 }
 
@@ -352,7 +357,7 @@
     white-space: nowrap;
 
     &.is-current {
-        color: var(--accent-hover);
+        color: var(--text);
         font-weight: 700;
     }
 }
@@ -375,11 +380,13 @@
         width: 10px;
         height: 10px;
         border-radius: 3px;
-        background: var(--primary);
+        border: 1px solid var(--primary-border);
+        background: var(--primary-soft);
     }
 
     .is-current i {
-        background: var(--accent);
+        border-color: var(--primary);
+        background: var(--primary);
     }
 }
 

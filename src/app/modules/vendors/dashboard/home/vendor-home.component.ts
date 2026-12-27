@@ -33,7 +33,7 @@ import { VendorShopStore } from '../vendor-shop.store';
         <a class="btn btn-outline" routerLink="/vendor-dashboard/analytics">
           <mat-icon aria-hidden="true">insights</mat-icon> Statistiques
         </a>
-        <a class="btn btn-primary" routerLink="/vendor-dashboard/products/new">
+        <a class="btn btn-accent" routerLink="/vendor-dashboard/products/new">
           <mat-icon aria-hidden="true">add</mat-icon> Nouveau produit
         </a>
       </div>

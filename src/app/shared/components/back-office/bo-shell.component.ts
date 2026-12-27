@@ -48,7 +48,7 @@ const DRAWER_QUERY = '(max-width: 1023.98px)';
   imports: [RouterLink, RouterLinkActive, MatIconModule],
   encapsulation: ViewEncapsulation.None,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styleUrls: ['./bo-shell.scss', './bo-ui.scss', './bo-data.scss', './bo-form.scss'],
+  styleUrls: ['./bo-shell.scss', './bo-ui.scss', './bo-hero.scss', './bo-data.scss', './bo-form.scss'],
   host: {
     class: 'bo',
     '(document:keydown.escape)': 'onEscape()'

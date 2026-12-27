@@ -12,6 +12,7 @@ const SUPPORT_EMAIL = 'support@localmarket.bf';
   template: `
     <header class="page-header animate-in">
       <div>
+        <span class="eyebrow">Besoin d'un coup de main</span>
         <h1>Aide & support</h1>
         <p class="page-subtitle">Les réponses aux questions courantes, et une équipe joignable si besoin.</p>
       </div>
