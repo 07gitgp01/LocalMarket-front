@@ -26,20 +26,21 @@
     --accent-tint: #fff7ed;
     --on-accent: #ffffff;
 
-    --gold: #d97706;             /* étoiles de notation, badges « coup de cœur » */
+    --gold: #b45309;             /* 4.7:1 sur --bg — étoiles de notation, badges « coup de cœur » */
     --gold-soft: #fef3c7;
+    --on-dark-accent: #fde68a;   /* titres bicolores sur fond vert foncé : 7:1 et plus */
 
     /* --- Neutres (légèrement chauds) ------------------------------------ */
-    --bg: #fafaf7;
+    --bg: #faf8f5;
     --surface: #ffffff;
-    --surface-muted: #f4f4f0;
-    --surface-sunken: #ecece6;
-    --border: #e4e4dd;
-    --border-strong: #cfcfc6;
+    --surface-muted: #f4efe9;
+    --surface-sunken: #ebe5dd;
+    --border: #e8e2da;
+    --border-strong: #d3cbc0;
 
     --text: #16181d;             /* 17:1 */
     --text-secondary: #474b53;   /* 8.6:1 */
-    --text-muted: #62666e;       /* 5.9:1 — plus clair interdit pour du texte */
+    --text-muted: #5f636b;       /* 5.7:1 sur --bg — plus clair interdit pour du texte */
     --text-inverse: #ffffff;
 
     /* --- Sémantique ------------------------------------------------------ */

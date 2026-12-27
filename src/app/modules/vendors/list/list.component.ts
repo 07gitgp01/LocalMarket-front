@@ -70,7 +70,7 @@ const PAGE_SIZE = 12;
           <mat-label>Région</mat-label>
           <mat-select [value]="query().regionId" (selectionChange)="patch({ regionId: $event.value })">
             <mat-option [value]="null">Toutes les régions</mat-option>
-            <mat-option *ngFor="let region of regions()" [value]="region.id">{{ region.name }}</mat-option>
+            <mat-option *ngFor="let region of regions()" [value]="region.id">{{ region.name }} ({{ region.capital }})</mat-option>
           </mat-select>
         </mat-form-field>
         <mat-form-field appearance="outline" subscriptSizing="dynamic">

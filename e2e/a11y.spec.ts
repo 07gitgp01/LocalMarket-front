@@ -4,7 +4,7 @@ import { expect, test } from './support/fixtures';
 
 /** Pages auditées et ce qui doit être affiché avant l'audit (contenu chargé). */
 const PAGES: { name: string; path: string; ready: (page: Page) => Promise<void> }[] = [
-    { name: 'accueil', path: '/', ready: p => expect(p.getByRole('region', { name: 'Produits vedettes' }).getByRole('article').first()).toBeVisible() },
+    { name: 'accueil', path: '/', ready: p => expect(p.getByRole('region', { name: 'Produits du moment' }).getByRole('article').first()).toBeVisible() },
     { name: 'catalogue', path: '/products', ready: p => expect(p.getByRole('region', { name: 'Résultats' }).getByRole('article').first()).toBeVisible() },
     { name: 'fiche produit', path: '/products/2', ready: p => expect(p.getByRole('heading', { level: 1 })).toBeVisible() },
     { name: 'connexion', path: '/auth/login', ready: p => expect(p.getByRole('button', { name: /Se connecter/ }).first()).toBeVisible() },

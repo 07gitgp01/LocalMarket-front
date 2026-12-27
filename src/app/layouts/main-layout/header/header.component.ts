@@ -1,21 +1,19 @@
 import { Component, DestroyRef, ElementRef, HostListener, afterNextRender, computed, inject, Injector, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink, RouterLinkActive, Router, NavigationEnd } from '@angular/router';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { catchError, filter, map, of } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { filter } from 'rxjs';
 import { MatIconModule } from '@angular/material/icon';
 
 import { AuthService } from '@core/services/auth.service';
 import { CartService } from '@core/services/cart.service';
 import { WishlistService } from '@core/services/wishlist.service';
 import { InboxService } from '@core/services/inbox.service';
-import { RegionService } from '@core/services/region.service';
-import { Region } from '@shared/models/region.model';
 
 /**
  * En-tête principal.
- * - Barre supérieure collante (logo, recherche desktop, actions) sur fond clair translucide.
- * - Sous-barre non collante : navigation + région (desktop), recherche pleine largeur (mobile).
+ * Une seule barre collante : logo, navigation (ordinateur), panier et compte.
+ * La recherche se fait depuis l'accueil et le catalogue.
  * La navigation mobile principale est assurée par app-bottom-nav : rien n'est dupliqué ici.
  */
 @Component({
@@ -31,23 +29,21 @@ import { Region } from '@shared/models/region.model';
     <header class="topbar" [class.is-scrolled]="isScrolled">
       <div class="container topbar-inner">
         <a routerLink="/" class="brand" aria-label="LocalMarket, accueil">
-          <svg class="brand-mark" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
-            <rect class="mark-bg" width="512" height="512" rx="112"/>
-            <path class="mark-bag" d="M120 214h272l-22 170a32 32 0 0 1-32 28H174a32 32 0 0 1-32-28z"/>
-            <path class="mark-handle" d="M184 214v-28a72 72 0 0 1 144 0v28"/>
-            <path class="mark-star" d="m256 262 13 27 30 4-22 21 5 30-26-14-26 14 5-30-22-21 30-4z"/>
-          </svg>
-          <span class="brand-name">Local<span>Market</span></span>
+          <span class="brand-mark" aria-hidden="true"><mat-icon>storefront</mat-icon></span>
+          <span class="brand-name">LocalMarket</span>
         </a>
 
-        <form class="search search-desktop" role="search" (submit)="onSearch($event)">
-          <label for="header-search" class="sr-only">Rechercher des produits</label>
-          <mat-icon class="search-icon" aria-hidden="true">search</mat-icon>
-          <input id="header-search" name="q" type="search" autocomplete="off"
-                 placeholder="Rechercher un produit, un producteur…"
-                 [value]="searchQuery" (input)="searchQuery = $any($event.target).value">
-          <button type="submit" class="btn btn-primary btn-sm search-submit">Rechercher</button>
-        </form>
+        <nav class="nav" aria-label="Navigation principale">
+          <a *ngFor="let link of navLinks" [routerLink]="link.path" class="nav-link"
+             routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: !!link.exact }"
+             #rla="routerLinkActive" [attr.aria-current]="rla.isActive ? 'page' : null">
+            {{ link.label }}
+          </a>
+          <a *ngIf="!isVendor()" routerLink="/auth/register" [queryParams]="{ role: 'vendor' }" class="nav-link">Vendre</a>
+          <a *ngIf="isVendor()" routerLink="/vendor-dashboard" class="nav-link"
+             routerLinkActive="is-active" #rlaSell="routerLinkActive"
+             [attr.aria-current]="rlaSell.isActive ? 'page' : null">Ma boutique</a>
+        </nav>
 
         <div class="actions">
           <a *ngIf="isAuthenticated()" routerLink="/profile/notifications" class="icon-link"
@@ -58,7 +54,7 @@ import { Region } from '@shared/models/region.model';
             <span class="count" *ngIf="unreadCount() > 0" aria-hidden="true">{{ unreadCount() > 99 ? '99+' : unreadCount() }}</span>
           </a>
 
-          <a routerLink="/profile/wishlist" class="icon-link desktop-only"
+          <a *ngIf="isAuthenticated()" routerLink="/profile/wishlist" class="icon-link desktop-only"
              routerLinkActive="is-active" #rlaWish="routerLinkActive"
              [attr.aria-current]="rlaWish.isActive ? 'page' : null"
              [attr.aria-label]="'Mes favoris, ' + wishlistCount() + ' article(s)'">
@@ -66,11 +62,11 @@ import { Region } from '@shared/models/region.model';
             <span class="count" *ngIf="wishlistCount() > 0" aria-hidden="true">{{ wishlistCount() > 99 ? '99+' : wishlistCount() }}</span>
           </a>
 
-          <a routerLink="/cart" class="icon-link desktop-only"
+          <a routerLink="/cart" class="icon-link cart-link"
              routerLinkActive="is-active" #rlaCart="routerLinkActive"
              [attr.aria-current]="rlaCart.isActive ? 'page' : null"
              [attr.aria-label]="'Mon panier, ' + cartCount() + ' article(s)'">
-            <mat-icon aria-hidden="true">shopping_bag</mat-icon>
+            <mat-icon aria-hidden="true">shopping_cart</mat-icon>
             <span class="count" *ngIf="cartCount() > 0" aria-hidden="true">{{ cartCount() > 99 ? '99+' : cartCount() }}</span>
           </a>
 
@@ -86,7 +82,7 @@ import { Region } from '@shared/models/region.model';
           </ng-container>
 
           <ng-template #guestActions>
-            <a routerLink="/auth/login" class="btn btn-ghost desktop-only">Connexion</a>
+            <a routerLink="/auth/login" class="btn btn-outline btn-login">Connexion</a>
             <a routerLink="/auth/register" class="btn btn-primary desktop-only">Créer un compte</a>
             <button type="button" class="icon-link mobile-only" data-menu-trigger="account" (click)="toggleMenu('account')"
                     aria-controls="account-menu" [attr.aria-expanded]="openMenu() === 'account'" aria-label="Plus d'options">
@@ -100,49 +96,6 @@ import { Region } from '@shared/models/region.model';
         </div>
       </div>
     </header>
-
-    <div class="subbar">
-      <div class="container subbar-inner">
-        <form class="search search-mobile" role="search" (submit)="onSearch($event)">
-          <label for="header-search-mobile" class="sr-only">Rechercher des produits</label>
-          <mat-icon class="search-icon" aria-hidden="true">search</mat-icon>
-          <input id="header-search-mobile" name="q" type="search" autocomplete="off" enterkeyhint="search"
-                 placeholder="Rechercher un produit…"
-                 [value]="searchQuery" (input)="searchQuery = $any($event.target).value">
-        </form>
-
-        <nav class="nav" aria-label="Navigation principale">
-          <a *ngFor="let link of navLinks" [routerLink]="link.path" class="nav-link"
-             routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: !!link.exact }"
-             #rla="routerLinkActive" [attr.aria-current]="rla.isActive ? 'page' : null">
-            {{ link.label }}
-          </a>
-        </nav>
-
-        <div class="menu-anchor region-anchor">
-          <button type="button" class="region-btn" data-menu-trigger="region" (click)="toggleMenu('region')"
-                  aria-controls="region-menu" [attr.aria-expanded]="openMenu() === 'region'"
-                  [attr.aria-label]="'Région : ' + selectedRegionName() + '. Changer de région'">
-            <mat-icon aria-hidden="true">place</mat-icon>
-            <span class="region-text">{{ selectedRegionName() }}</span>
-            <mat-icon class="caret" aria-hidden="true">expand_more</mat-icon>
-          </button>
-          @if (openMenu() === 'region') {
-            <div id="region-menu" class="menu-panel" (click)="closeMenu()">
-              <button class="menu-item" type="button" (click)="selectRegion(null)">
-                <mat-icon aria-hidden="true">public</mat-icon>
-                <span>Toutes les régions</span>
-              </button>
-              <hr class="menu-sep">
-              <button class="menu-item" type="button" *ngFor="let region of regions()" (click)="selectRegion(region)">
-                <mat-icon aria-hidden="true">location_city</mat-icon>
-                <span>{{ region.name }}</span>
-              </button>
-            </div>
-          }
-        </div>
-      </div>
-    </div>
 
     <!-- Menus maison (sans MatMenu ni CDK Overlay : ~30 Ko de moins au premier chargement). -->
     <ng-template #accountMenu>
@@ -179,7 +132,7 @@ import { Region } from '@shared/models/region.model';
       <div class="mobile-only-block">
         <hr class="menu-sep" *ngIf="isAuthenticated()">
         <a class="menu-item" routerLink="/vendors">
-          <mat-icon aria-hidden="true">store</mat-icon><span>Vendeurs</span>
+          <mat-icon aria-hidden="true">store</mat-icon><span>Boutiques</span>
         </a>
         <a class="menu-item" routerLink="/regions">
           <mat-icon aria-hidden="true">map</mat-icon><span>Régions</span>
@@ -238,57 +191,51 @@ import { Region } from '@shared/models/region.model';
       border-radius: var(--radius-sm);
     }
     .brand:hover { color: var(--text); }
-    .brand-mark { width: 36px; height: 36px; flex-shrink: 0; }
-    .mark-bg { fill: var(--primary); }
-    .mark-bag { fill: var(--on-primary); }
-    .mark-handle { fill: none; stroke: var(--on-primary); stroke-width: 28; stroke-linecap: round; }
-    .mark-star { fill: var(--gold); }
+    .brand-mark {
+      display: inline-grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      flex-shrink: 0;
+      border-radius: var(--radius-full);
+      background: var(--primary);
+      color: var(--on-primary);
+    }
+    .brand-mark .mat-icon { font-size: 22px; width: 22px; height: 22px; }
     .brand-name {
       font-family: var(--font-heading);
       font-weight: 700;
       font-size: var(--text-lg);
       letter-spacing: -0.02em;
     }
-    .brand-name span { color: var(--primary); }
 
-    /* --- Recherche --- */
-    .search {
+    /* --- Navigation --- */
+    .nav { display: none; gap: var(--space-1); margin-inline: auto; }
+    .nav-link {
       position: relative;
-      display: flex;
+      display: inline-flex;
       align-items: center;
-      min-width: 0;
-      background: var(--surface-muted);
-      border: 1.5px solid var(--border);
-      border-radius: var(--radius-full);
-      transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+      min-height: var(--header-height);
+      padding: 0 var(--space-3);
+      color: var(--text-secondary);
+      font-weight: 500;
+      font-size: var(--text-sm);
+      white-space: nowrap;
+      transition: color var(--dur) var(--ease);
     }
-    .search:focus-within {
-      background: var(--surface);
-      border-color: var(--primary);
-      box-shadow: var(--focus-ring);
-    }
-    .search-icon {
+    .nav-link:hover { color: var(--primary); }
+    .nav-link::after {
+      content: '';
       position: absolute;
-      left: var(--space-3);
-      color: var(--text-muted);
-      pointer-events: none;
+      inset: auto var(--space-3) 8px;
+      height: 2px;
+      border-radius: var(--radius-full);
+      background: var(--primary);
+      transform: scaleX(0);
+      transition: transform var(--dur) var(--ease);
     }
-    .search input {
-      flex: 1;
-      min-width: 0;
-      height: var(--tap-target);
-      padding: 0 var(--space-3) 0 calc(var(--space-3) + 28px);
-      border: 0;
-      background: transparent;
-      color: var(--text);
-      font-size: var(--text-base);
-      outline: none;
-    }
-    .search input::placeholder { color: var(--text-muted); }
-    .search input::-webkit-search-cancel-button { cursor: pointer; }
-    .search-submit { margin-right: 4px; border-radius: var(--radius-full); }
-
-    .search-desktop { display: none; }
+    .nav-link.is-active { color: var(--primary); font-weight: 600; }
+    .nav-link.is-active::after { transform: none; }
 
     /* --- Actions --- */
     .actions {
@@ -314,6 +261,8 @@ import { Region } from '@shared/models/region.model';
     }
     .icon-link:hover { background: var(--surface-muted); color: var(--text); }
     .icon-link.is-active { color: var(--primary); background: var(--primary-tint); }
+    .cart-link { border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+    .btn-login { padding-inline: var(--space-4); }
 
     .count {
       position: absolute;
@@ -375,68 +324,8 @@ import { Region } from '@shared/models/region.model';
 
     .desktop-only { display: none; }
 
-    /* --- Sous-barre (défile avec la page) --- */
-    .subbar {
-      background: var(--surface);
-      border-bottom: 1px solid var(--border);
-    }
-    .subbar-inner {
-      display: flex;
-      align-items: center;
-      gap: var(--space-4);
-      padding-block: var(--space-2);
-    }
-    .search-mobile { flex: 1; }
-    .nav,
-    .region-btn { display: none; }
-
-    .nav { gap: var(--space-1); margin-right: auto; }
-    .nav-link {
-      position: relative;
-      display: inline-flex;
-      align-items: center;
-      min-height: var(--tap-target);
-      padding: 0 var(--space-3);
-      border-radius: var(--radius-md);
-      color: var(--text-secondary);
-      font-weight: 500;
-      font-size: var(--text-sm);
-      transition: color var(--dur) var(--ease), background-color var(--dur) var(--ease);
-    }
-    .nav-link:hover { color: var(--text); background: var(--surface-muted); }
-    .nav-link.is-active { color: var(--primary); font-weight: 600; }
-    .nav-link.is-active::after {
-      content: '';
-      position: absolute;
-      left: var(--space-3);
-      right: var(--space-3);
-      bottom: 4px;
-      height: 2px;
-      border-radius: var(--radius-full);
-      background: var(--primary);
-    }
-
-    .region-btn {
-      align-items: center;
-      gap: var(--space-1);
-      min-height: var(--tap-target);
-      padding: 0 var(--space-3);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-full);
-      background: var(--surface);
-      color: var(--text-secondary);
-      font-size: var(--text-sm);
-      font-weight: 500;
-      cursor: pointer;
-      transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease);
-    }
-    .region-btn:hover { border-color: var(--primary-border); color: var(--primary); }
-    .region-btn > .mat-icon:first-child { font-size: 18px; width: 18px; height: 18px; color: var(--primary); }
-    .region-text { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
     /* --- Menus --- */
-    .actions,
-    .menu-anchor { position: relative; }
+    .actions { position: relative; }
     .menu-panel {
       position: absolute;
       top: calc(100% + var(--space-1));
@@ -494,26 +383,35 @@ import { Region } from '@shared/models/region.model';
     .menu-danger .mat-icon,
     .menu-danger:hover { color: var(--danger); }
 
+
+    /* Petits téléphones : la barre basse et le menu donnent déjà accès à la connexion. */
+    @media (max-width: 479.98px) {
+      .topbar-inner { gap: var(--space-2); }
+      .brand-name { font-size: var(--text-base); }
+      .btn-login { min-height: 40px; padding-inline: var(--space-3); font-size: var(--text-xs); }
+    }
+    @media (max-width: 379.98px) {
+      .btn-login { display: none; }
+    }
+
+    /* Mobile : « Connexion » est le seul bouton, il prend la couleur principale. */
+    @media (max-width: 767.98px) {
+      .btn-login { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+    }
+
     /* --- Desktop --- */
     @media (min-width: 768px) {
-      .brand { margin-right: 0; }
-      .brand-mark { width: 40px; height: 40px; }
-      .brand-name { font-size: var(--text-xl); }
-      .search-desktop { display: flex; flex: 1; max-width: 640px; margin-inline: auto; }
       .desktop-only { display: inline-flex; }
-      .mobile-only,
-      .mobile-only-block { display: none; }
-      .search-mobile { display: none; }
-      .nav { display: flex; }
-      .region-btn { display: inline-flex; }
-      .subbar-inner { padding-block: 0; }
       .actions { gap: var(--space-2); }
       .account-btn { padding: 0 var(--space-2) 0 var(--space-1); }
     }
 
-    @media (min-width: 768px) and (max-width: 1023.98px) {
-      .search-submit { display: none; }
-      .actions .btn-ghost { display: none; }
+    @media (min-width: 960px) {
+      .brand { margin-right: 0; }
+      .brand-name { font-size: var(--text-xl); }
+      .nav { display: flex; }
+      .mobile-only,
+      .mobile-only-block { display: none; }
     }
   `]
 })
@@ -522,22 +420,20 @@ export class HeaderComponent {
   private readonly cartService = inject(CartService);
   private readonly wishlistService = inject(WishlistService);
   private readonly inboxService = inject(InboxService);
-  private readonly regionService = inject(RegionService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly injector = inject(Injector);
 
-  searchQuery = '';
   /** Menu déroulant ouvert (bouton « disclosure » : aria-expanded + liens tabulables). */
-  readonly openMenu = signal<'account' | 'region' | null>(null);
+  readonly openMenu = signal<'account' | null>(null);
   isScrolled = false;
 
   readonly navLinks = [
     { path: '/', label: 'Accueil', exact: true },
     { path: '/products', label: 'Produits' },
-    { path: '/vendors', label: 'Vendeurs' },
+    { path: '/vendors', label: 'Boutiques' },
     { path: '/regions', label: 'Régions' }
   ];
 
@@ -549,19 +445,6 @@ export class HeaderComponent {
   readonly currentUser = this.authService.currentUser;
   readonly isVendor = this.authService.isVendor;
   readonly isAdmin = this.authService.isAdmin;
-
-  readonly regions = toSignal(
-    this.regionService.getRegions().pipe(
-      map(regions => regions.filter(region => region.isActive)),
-      catchError(() => of([] as Region[]))
-    ),
-    { initialValue: [] as Region[] }
-  );
-  private readonly selectedRegionId = signal<number | null>(null);
-  readonly selectedRegionName = computed(() => {
-    const id = this.selectedRegionId();
-    return (id && this.regions().find(region => region.id === id)?.name) || 'Burkina Faso';
-  });
 
   // Computed helpers
   readonly userName = computed(() => this.currentUser()?.firstName || 'Utilisateur');
@@ -583,15 +466,10 @@ export class HeaderComponent {
         filter((event): event is NavigationEnd => event instanceof NavigationEnd),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe(() => {
-        this.openMenu.set(null);
-        // Région active = celle filtrée dans l'URL du catalogue.
-        const regionId = Number(this.router.parseUrl(this.router.url).queryParamMap.get('regionId'));
-        this.selectedRegionId.set(Number.isInteger(regionId) && regionId > 0 ? regionId : null);
-      });
+      .subscribe(() => this.openMenu.set(null));
   }
 
-  toggleMenu(menu: 'account' | 'region'): void {
+  toggleMenu(menu: 'account'): void {
     const opening = this.openMenu() !== menu;
     this.openMenu.set(opening ? menu : null);
     if (opening) {
@@ -628,20 +506,6 @@ export class HeaderComponent {
   @HostListener('window:scroll')
   onWindowScroll() {
     this.isScrolled = window.scrollY > 8;
-  }
-
-  /** Formulaire natif (sans FormsModule : 11 Ko de moins au premier chargement). */
-  onSearch(event: Event): void {
-    event.preventDefault();
-    const q = this.searchQuery.trim();
-    if (q) {
-      this.router.navigate(['/products'], { queryParams: { q } });
-    }
-  }
-
-  selectRegion(region: Region | null): void {
-    this.selectedRegionId.set(region?.id ?? null);
-    this.router.navigate(['/products'], { queryParams: region ? { regionId: region.id } : {} });
   }
 
   logout(): void {

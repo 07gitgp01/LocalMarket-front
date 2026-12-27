@@ -11,7 +11,6 @@ add_shopping_cart
 admin_panel_settings
 agriculture
 analytics
-anchor
 animation
 announcement
 api
@@ -35,7 +34,6 @@ chat
 check
 check_box
 check_circle
-checkroom
 chevron_left
 chevron_right
 circle
@@ -70,9 +68,7 @@ done_all
 download
 eco
 edit
-egg
 email
-emoji_nature
 error
 error_outline
 event
@@ -88,8 +84,6 @@ filter
 filter_alt_off
 fullscreen
 gradient
-grain
-grass
 grid_view
 group
 groups
@@ -121,10 +115,7 @@ light
 link
 link_off
 list
-local_cafe
-local_fire_department
 local_shipping
-location_city
 location_off
 location_on
 lock
@@ -211,10 +202,10 @@ share
 shop
 shopping_bag
 shopping_basket
+shopping_cart
 smartphone
 sort
 source
-spa
 space_dashboard
 star
 star_border

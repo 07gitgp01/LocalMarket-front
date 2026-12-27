@@ -67,7 +67,7 @@ interface AddressDialogData {
           <mat-form-field appearance="outline">
             <mat-label>Région</mat-label>
             <mat-select formControlName="region">
-              <mat-option *ngFor="let region of regions()" [value]="region.name">{{ region.name }}</mat-option>
+              <mat-option *ngFor="let region of regions()" [value]="region.name">{{ region.name }} ({{ region.capital }})</mat-option>
             </mat-select>
             <mat-hint *ngIf="regionsError()">Impossible de charger les régions</mat-hint>
             <mat-error *ngIf="form.controls.region.hasError('required')">Requis</mat-error>

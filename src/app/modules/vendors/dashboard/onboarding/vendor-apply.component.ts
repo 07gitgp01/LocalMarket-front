@@ -78,7 +78,7 @@ import { VendorShopStore } from '../vendor-shop.store';
             <mat-form-field appearance="outline">
               <mat-label>Région</mat-label>
               <mat-select formControlName="regionId" required>
-                @for (r of regions(); track r.id) { <mat-option [value]="r.id">{{ r.name }}</mat-option> }
+                @for (r of regions(); track r.id) { <mat-option [value]="r.id">{{ r.name }} ({{ r.capital }})</mat-option> }
               </mat-select>
               @if (form.controls.regionId.hasError('required')) { <mat-error>Choisissez une région</mat-error> }
             </mat-form-field>
