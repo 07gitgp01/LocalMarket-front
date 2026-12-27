@@ -16,6 +16,6 @@ export const environment = {
     social: {
         facebook: 'https://facebook.com/localmarket.bf',
         instagram: 'https://instagram.com/localmarket.bf',
-        whatsapp: '+22670000000'
+        whatsapp: '+22664095771'
     }
 };
