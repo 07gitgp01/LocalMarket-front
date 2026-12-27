@@ -29,6 +29,7 @@ type ResetState = 'form' | 'done' | 'invalid';
     template: `
     <header class="auth-head">
       <span class="head-icon" aria-hidden="true"><mat-icon>password</mat-icon></span>
+      <span class="eyebrow">Espace membre</span>
       <h1>Nouveau mot de passe</h1>
       <p>Choisissez un mot de passe d'au moins 8 caractères que vous n'utilisez pas ailleurs.</p>
     </header>
@@ -66,7 +67,7 @@ type ResetState = 'form' | 'done' | 'invalid';
               <p class="form-error" role="alert">{{ errorMessage() }}</p>
             }
 
-            <button type="submit" class="btn btn-primary btn-lg btn-block" [disabled]="isLoading()" [attr.aria-busy]="isLoading()">
+            <button type="submit" class="btn btn-accent btn-lg btn-block" [disabled]="isLoading()" [attr.aria-busy]="isLoading()">
               {{ isLoading() ? 'Enregistrement…' : 'Enregistrer le mot de passe' }}
             </button>
           </form>
@@ -112,7 +113,8 @@ type ResetState = 'form' | 'done' | 'invalid';
       background: var(--primary-tint);
       color: var(--primary);
     }
-    .auth-head h1 { font-size: var(--text-3xl); margin-bottom: var(--space-2); }
+    .auth-head .eyebrow { display: flex; }
+    .auth-head h1 { font-size: var(--text-3xl); margin: var(--space-1) 0 var(--space-2); }
     .auth-head p { margin: 0; color: var(--text-secondary); }
 
     .auth-form { display: flex; flex-direction: column; gap: var(--space-2); }

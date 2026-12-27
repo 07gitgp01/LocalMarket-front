@@ -23,6 +23,7 @@ import { AuthService } from '@core/services/auth.service';
     template: `
     <header class="auth-head">
       <span class="head-icon" aria-hidden="true"><mat-icon>lock_reset</mat-icon></span>
+      <span class="eyebrow">Espace membre</span>
       <h1>Mot de passe oublié&nbsp;?</h1>
       <p>Indiquez l'adresse e-mail de votre compte : nous vous enverrons un lien pour le réinitialiser.</p>
     </header>
@@ -37,7 +38,7 @@ import { AuthService } from '@core/services/auth.service';
           <mat-error *ngIf="forgotForm.controls.email.hasError('email')">Adresse e-mail invalide</mat-error>
         </mat-form-field>
 
-        <button type="submit" class="btn btn-primary btn-lg btn-block" [disabled]="isLoading()" [attr.aria-busy]="isLoading()">
+        <button type="submit" class="btn btn-accent btn-lg btn-block" [disabled]="isLoading()" [attr.aria-busy]="isLoading()">
           {{ isLoading() ? 'Envoi…' : 'Recevoir le lien de réinitialisation' }}
         </button>
       </form>
@@ -72,7 +73,8 @@ import { AuthService } from '@core/services/auth.service';
       background: var(--primary-tint);
       color: var(--primary);
     }
-    .auth-head h1 { font-size: var(--text-3xl); margin-bottom: var(--space-2); }
+    .auth-head .eyebrow { display: flex; }
+    .auth-head h1 { font-size: var(--text-3xl); margin: var(--space-1) 0 var(--space-2); }
     .auth-head p { margin: 0; color: var(--text-secondary); }
 
     .auth-form { display: flex; flex-direction: column; gap: var(--space-2); }

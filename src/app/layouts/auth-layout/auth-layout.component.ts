@@ -1,5 +1,5 @@
 import { Component } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { NgFor } from '@angular/common';
 import { RouterOutlet, RouterLink } from '@angular/router';
 import { MatIconModule } from '@angular/material/icon';
 
@@ -7,73 +7,48 @@ import { MatIconModule } from '@angular/material/icon';
   selector: 'app-auth-layout',
   standalone: true,
   imports: [
-    CommonModule,
+    NgFor,
     RouterOutlet,
     RouterLink,
     MatIconModule
   ],
   template: `
-    <div class="auth">
-      <!-- Panneau de marque (desktop) -->
-      <aside class="brand-panel" aria-label="À propos de LocalMarket">
-        <a routerLink="/" class="brand brand-light" aria-label="LocalMarket, retour à l'accueil">
-          <ng-container *ngTemplateOutlet="mark"></ng-container>
+    <header class="top">
+      <div class="container top-inner">
+        <a routerLink="/" class="brand" aria-label="LocalMarket, retour à l'accueil">
+          <span class="brand-mark" aria-hidden="true"><mat-icon>storefront</mat-icon></span>
           <span>LocalMarket</span>
         </a>
+        <a routerLink="/" class="back-link">
+          <mat-icon aria-hidden="true">arrow_back</mat-icon> Accueil
+        </a>
+      </div>
+    </header>
 
-        <div class="pitch">
-          <p class="pitch-title">Le meilleur du Burkina, direct du producteur.</p>
-          <p class="pitch-text">Céréales, karité, Faso Dan Fani, miel : achetez auprès de producteurs et d'artisans vérifiés.</p>
-        </div>
-
+    <div class="container auth">
+      <!-- Photo et engagements (ordinateur) -->
+      <aside class="brand-panel" aria-label="À propos de LocalMarket">
+        <p class="pitch-title">Du champ et de l'atelier <span>jusqu'à votre porte.</span></p>
+        <p class="pitch-text">Suivez vos commandes, retrouvez vos favoris et gérez votre boutique.</p>
         <ul class="features">
-          <li *ngFor="let f of features">
-            <span class="feature-icon" aria-hidden="true"><mat-icon>{{ f.icon }}</mat-icon></span>
-            <span>{{ f.text }}</span>
-          </li>
+          <li *ngFor="let f of features"><mat-icon aria-hidden="true">{{ f.icon }}</mat-icon>{{ f.text }}</li>
         </ul>
       </aside>
 
       <!-- Formulaire -->
       <main class="form-panel" id="contenu">
-        <div class="mobile-bar">
-          <a routerLink="/" class="brand" aria-label="LocalMarket, retour à l'accueil">
-            <ng-container *ngTemplateOutlet="mark"></ng-container>
-            <span>LocalMarket</span>
-          </a>
-          <a routerLink="/" class="back-link">
-            <mat-icon aria-hidden="true">arrow_back</mat-icon> Accueil
-          </a>
-        </div>
-
         <div class="form-wrap animate-in">
           <router-outlet></router-outlet>
         </div>
-
         <p class="legal">© LocalMarket · Paiement mobile money ou à la livraison</p>
       </main>
     </div>
-
-    <ng-template #mark>
-      <svg class="brand-mark" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
-        <rect class="mark-bg" width="512" height="512" rx="112"/>
-        <path class="mark-bag" d="M120 214h272l-22 170a32 32 0 0 1-32 28H174a32 32 0 0 1-32-28z"/>
-        <path class="mark-handle" d="M184 214v-28a72 72 0 0 1 144 0v28"/>
-        <path class="mark-star" d="m256 262 13 27 30 4-22 21 5 30-26-14-26 14 5-30-22-21 30-4z"/>
-      </svg>
-    </ng-template>
   `,
   styles: [`
-    .auth {
-      display: grid;
-      /* Colonne bornée à l'écran : sans minmax(0, …), le contenu le plus large du formulaire
-         élargissait la colonne (366 px sur un écran de 360 px). */
-      grid-template-columns: minmax(0, 1fr);
-      min-height: 100dvh;
-      background: var(--bg);
-    }
+    :host { display: flex; flex-direction: column; min-height: 100dvh; background: var(--bg); }
 
-    /* --- Logo --- */
+    .top { background: var(--surface); border-bottom: 1px solid var(--border); }
+    .top-inner { display: flex; align-items: center; justify-content: space-between; min-height: var(--header-height); }
     .brand {
       display: inline-flex;
       align-items: center;
@@ -82,40 +57,20 @@ import { MatIconModule } from '@angular/material/icon';
       font-family: var(--font-heading);
       font-weight: 700;
       font-size: var(--text-lg);
+      letter-spacing: -0.02em;
       color: var(--text);
     }
     .brand:hover { color: var(--text); }
-    .brand-mark { width: 36px; height: 36px; flex-shrink: 0; }
-    .mark-bg { fill: var(--primary); }
-    .mark-bag { fill: var(--on-primary); }
-    .mark-handle { fill: none; stroke: var(--on-primary); stroke-width: 28; stroke-linecap: round; }
-    .mark-star { fill: var(--gold); }
-
-    .brand-light,
-    .brand-light:hover { color: var(--text-inverse); font-size: var(--text-xl); }
-    .brand-light .mark-bg { fill: var(--surface); }
-    .brand-light .mark-bag { fill: var(--primary); }
-    .brand-light .mark-handle { stroke: var(--primary); }
-
-    /* --- Panneau de marque --- */
-    .brand-panel { display: none; }
-
-    /* --- Formulaire --- */
-    .form-panel {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: var(--space-6);
-      padding: var(--space-4) var(--gutter) var(--space-8);
-      outline: none;
+    .brand-mark {
+      display: inline-grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      border-radius: var(--radius-full);
+      background: var(--primary);
+      color: var(--on-primary);
     }
-    .mobile-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      width: 100%;
-      max-width: 480px;
-    }
+    .brand-mark .mat-icon { font-size: 22px; width: 22px; height: 22px; }
     .back-link {
       display: inline-flex;
       align-items: center;
@@ -129,86 +84,63 @@ import { MatIconModule } from '@angular/material/icon';
     .back-link:hover { color: var(--primary); }
     .back-link .mat-icon { font-size: 18px; width: 18px; height: 18px; }
 
+    .auth {
+      display: grid;
+      flex: 1;
+      /* Colonne bornée à l'écran : sans minmax(0, …), le contenu le plus large du formulaire
+         élargissait la colonne (366 px sur un écran de 360 px). */
+      grid-template-columns: minmax(0, 1fr);
+      padding-block: var(--space-6) var(--space-8);
+    }
+    .brand-panel { display: none; }
+
+    .form-panel { display: flex; flex-direction: column; align-items: center; gap: var(--space-6); outline: none; }
     .form-wrap {
       width: 100%;
-      max-width: 480px;
+      max-width: 520px;
       padding: var(--space-6) var(--space-5);
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-xl);
-      box-shadow: var(--shadow-sm);
+      box-shadow: var(--shadow-md);
     }
-    .legal {
-      margin: auto 0 0;
-      max-width: 480px;
-      text-align: center;
-      font-size: var(--text-xs);
-      color: var(--text-muted);
-    }
+    .legal { margin: 0; text-align: center; font-size: var(--text-xs); color: var(--text-muted); }
 
     @media (min-width: 640px) {
       .form-wrap { padding: var(--space-8); }
     }
 
     @media (min-width: 1024px) {
-      .auth { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
-
+      .auth { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-12); align-items: center; padding-block: var(--space-10); }
       .brand-panel {
         position: sticky;
-        top: 0;
-        height: 100dvh;
+        top: var(--space-10);
+        align-self: start;
         display: flex;
         flex-direction: column;
-        justify-content: space-between;
-        gap: var(--space-8);
-        padding: var(--space-10) var(--space-12);
+        justify-content: flex-end;
+        min-height: min(620px, calc(100dvh - 160px));
+        padding: var(--space-8);
+        border-radius: var(--radius-xl);
         color: var(--text-inverse);
+        /* Voile sombre : garde le texte lisible sur la photo. Image chargée seulement sur ordinateur. */
         background:
-          linear-gradient(160deg, rgb(0 0 0 / 0.15), rgb(0 0 0 / 0.45)),
-          linear-gradient(135deg, var(--primary-strong), var(--primary));
-        overflow: hidden;
+          linear-gradient(180deg, transparent 25%, rgb(10 40 22 / 0.88) 62%, rgb(10 40 22 / 0.96)),
+          url('/images/home/connexion.webp') center top / cover,
+          var(--primary-strong);
       }
-      .brand-panel > * { position: relative; }
-
       .pitch-title {
+        margin: 0 0 var(--space-3);
         font-family: var(--font-heading);
         font-weight: 700;
-        font-size: var(--text-4xl);
-        line-height: 1.1;
-        max-width: 14ch;
-        margin: 0 0 var(--space-4);
+        font-size: var(--text-3xl);
+        line-height: 1.15;
       }
-      .pitch-text { font-size: var(--text-lg); max-width: 40ch; margin: 0; }
-
-      .features { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
-      .features li {
-        display: flex;
-        align-items: center;
-        gap: var(--space-3);
-        padding: var(--space-3) var(--space-4);
-        border-radius: var(--radius-md);
-        background: rgb(255 255 255 / 0.1);
-        border: 1px solid rgb(255 255 255 / 0.18);
-        font-weight: 500;
-      }
-      .feature-icon {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 36px;
-        height: 36px;
-        flex-shrink: 0;
-        border-radius: var(--radius-full);
-        background: var(--surface);
-        color: var(--primary);
-      }
-      .feature-icon .mat-icon { font-size: 20px; width: 20px; height: 20px; }
-
-      .form-panel { justify-content: center; padding-block: var(--space-10); background: var(--surface); }
-      .mobile-bar { justify-content: flex-end; }
-      .mobile-bar .brand { display: none; }
-      .form-wrap { border: 0; box-shadow: none; background: transparent; padding: 0; }
-      .legal { margin-top: var(--space-4); }
+      .pitch-title span { display: block; color: var(--on-dark-accent); }
+      .pitch-text { margin: 0 0 var(--space-5); }
+      .features { display: grid; gap: var(--space-2); list-style: none; margin: 0; padding: var(--space-4) 0 0; border-top: 1px solid rgb(255 255 255 / 0.25); font-size: var(--text-sm); }
+      .features li { display: flex; align-items: center; gap: var(--space-2); }
+      .features .mat-icon { font-size: 20px; width: 20px; height: 20px; color: var(--on-dark-accent); }
     }
   `]
 })

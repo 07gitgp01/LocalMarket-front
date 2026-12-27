@@ -29,6 +29,7 @@ import { RegisterRequest } from '@shared/models/user.model';
   ],
   template: `
     <header class="auth-head">
+      <span class="eyebrow">Nouveau compte</span>
       <h1>Créer un compte</h1>
       <p>Rejoignez LocalMarket : achetez local ou ouvrez votre boutique.</p>
     </header>
@@ -75,7 +76,7 @@ import { RegisterRequest } from '@shared/models/user.model';
         <span matTextPrefix class="phone-prefix">+226&nbsp;</span>
         <input matInput type="tel" formControlName="phone" autocomplete="tel-national" inputmode="tel"
                placeholder="70 00 00 00" required>
-        <mat-hint>Utilisé pour le suivi de livraison et le mobile money</mat-hint>
+        <mat-hint>Pour la livraison et le mobile money</mat-hint>
         <mat-error *ngIf="registerForm.controls.phone.hasError('required')">Le téléphone est requis</mat-error>
         <mat-error *ngIf="registerForm.controls.phone.hasError('pattern')">Format attendu : 70 00 00 00</mat-error>
       </mat-form-field>
@@ -144,7 +145,7 @@ import { RegisterRequest } from '@shared/models/user.model';
         </div>
       </div>
 
-      <button type="submit" class="btn btn-primary btn-lg btn-block" [disabled]="isLoading()" [attr.aria-busy]="isLoading()">
+      <button type="submit" class="btn btn-accent btn-lg btn-block" [disabled]="isLoading()" [attr.aria-busy]="isLoading()">
         <mat-spinner *ngIf="isLoading()" diameter="20" aria-hidden="true"></mat-spinner>
         {{ isLoading() ? 'Création du compte…' : (isVendorSelected() ? 'Créer mon compte vendeur' : 'Créer mon compte') }}
       </button>
@@ -157,7 +158,8 @@ import { RegisterRequest } from '@shared/models/user.model';
   styles: [`
     :host { display: block; }
     .auth-head { margin-bottom: var(--space-6); }
-    .auth-head h1 { font-size: var(--text-3xl); margin-bottom: var(--space-2); }
+    .auth-head .eyebrow { display: flex; }
+    .auth-head h1 { font-size: var(--text-3xl); margin: var(--space-1) 0 var(--space-2); }
     .auth-head p { margin: 0; color: var(--text-secondary); }
 
     .auth-form { display: flex; flex-direction: column; gap: var(--space-1); }
@@ -263,7 +265,7 @@ import { RegisterRequest } from '@shared/models/user.model';
     .form-alert .mat-icon { font-size: 20px; width: 20px; height: 20px; flex-shrink: 0; }
     .form-alert ul { margin: var(--space-2) 0 0 var(--space-6); padding: 0; }
 
-    .btn mat-spinner { --mat-progress-spinner-active-indicator-color: var(--on-primary); }
+    .btn mat-spinner { --mat-progress-spinner-active-indicator-color: var(--on-accent); }
 
     .text-link {
       display: inline-flex;

@@ -9,12 +9,7 @@ import { MatIconModule } from '@angular/material/icon';
     template: `
     <main class="nf" id="contenu">
       <a routerLink="/" class="brand" aria-label="LocalMarket, accueil">
-        <svg class="brand-mark" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
-          <rect class="mark-bg" width="512" height="512" rx="112"/>
-          <path class="mark-bag" d="M120 214h272l-22 170a32 32 0 0 1-32 28H174a32 32 0 0 1-32-28z"/>
-          <path class="mark-handle" d="M184 214v-28a72 72 0 0 1 144 0v28"/>
-          <path class="mark-star" d="m256 262 13 27 30 4-22 21 5 30-26-14-26 14 5-30-22-21 30-4z"/>
-        </svg>
+        <span class="brand-mark" aria-hidden="true"><mat-icon>storefront</mat-icon></span>
         <span>LocalMarket</span>
       </a>
 
@@ -23,10 +18,11 @@ import { MatIconModule } from '@angular/material/icon';
           <mat-icon>wrong_location</mat-icon>
           <span class="nf-code">404</span>
         </div>
+        <p class="eyebrow">Page introuvable</p>
         <h1>Cette page s'est égarée au marché</h1>
         <p>L'adresse est peut-être erronée, ou la page a été déplacée ou supprimée.</p>
         <div class="nf-actions">
-          <a routerLink="/" class="btn btn-primary btn-lg">
+          <a routerLink="/" class="btn btn-accent btn-lg">
             <mat-icon aria-hidden="true">home</mat-icon> Retour à l'accueil
           </a>
           <a routerLink="/products" class="btn btn-outline btn-lg">
@@ -58,15 +54,18 @@ import { MatIconModule } from '@angular/material/icon';
       color: var(--text);
     }
     .brand:hover { color: var(--text); }
-    .brand-mark { width: 36px; height: 36px; }
-    .mark-bg { fill: var(--primary); }
-    .mark-bag { fill: var(--on-primary); }
-    .mark-handle { fill: none; stroke: var(--on-primary); stroke-width: 28; stroke-linecap: round; }
-    .mark-star { fill: var(--gold); }
+    .brand-mark { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-full); background: var(--primary); color: var(--on-primary); }
+    .brand-mark .mat-icon { font-size: 22px; width: 22px; height: 22px; }
 
     .nf-body {
       margin-block: auto;
-      max-width: 520px;
+      width: 100%;
+      max-width: 640px;
+      padding: var(--space-8) var(--space-5);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface);
+      box-shadow: var(--shadow-md);
       text-align: center;
     }
     .nf-illustration {
@@ -96,8 +95,9 @@ import { MatIconModule } from '@angular/material/icon';
       font-size: var(--text-sm);
       box-shadow: var(--shadow-sm);
     }
+    .eyebrow { display: flex; justify-content: center; margin: 0 0 var(--space-2); }
     h1 { font-size: var(--text-3xl); }
-    p { color: var(--text-secondary); margin-bottom: var(--space-8); }
+    h1 + p { color: var(--text-secondary); margin-bottom: var(--space-8); }
     .nf-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-3); }
     .nf-actions .btn { flex: 1 1 220px; }
 
