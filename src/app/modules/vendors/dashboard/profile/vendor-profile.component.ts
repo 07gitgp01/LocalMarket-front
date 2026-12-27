@@ -150,7 +150,7 @@ const DAYS: { key: string; label: string }[] = [
               <mat-form-field appearance="outline">
                 <mat-label>Région</mat-label>
                 <mat-select formControlName="regionId">
-                  @for (r of regions(); track r.id) { <mat-option [value]="r.id">{{ r.name }}</mat-option> }
+                  @for (r of regions(); track r.id) { <mat-option [value]="r.id">{{ r.name }} ({{ r.capital }})</mat-option> }
                 </mat-select>
               </mat-form-field>
               <mat-form-field appearance="outline">

@@ -58,10 +58,10 @@ html {
         container-color: var(--surface),
     ));
     @include mat.button-overrides((
-        filled-container-shape: var(--radius-md),
-        outlined-container-shape: var(--radius-md),
-        protected-container-shape: var(--radius-md),
-        text-container-shape: var(--radius-md),
+        filled-container-shape: var(--radius-full),
+        outlined-container-shape: var(--radius-full),
+        protected-container-shape: var(--radius-full),
+        text-container-shape: var(--radius-full),
         filled-container-color: var(--primary),
         filled-label-text-color: var(--on-primary),
     ));
@@ -247,7 +247,17 @@ textarea {
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    color: var(--accent);
+    color: var(--primary);
+
+    /* Trait de la marque devant chaque surtitre */
+    &::before {
+        content: '';
+        flex: none;
+        width: 20px;
+        height: 2px;
+        border-radius: var(--radius-full);
+        background: currentColor;
+    }
 }
 
 /* En-tête de page standard */
@@ -301,7 +311,7 @@ textarea {
     min-height: var(--tap-target);
     padding: 0 var(--space-5);
     border: 1.5px solid transparent;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-full);
     font-weight: 600;
     font-size: var(--text-sm);
     line-height: 1;
@@ -473,10 +483,10 @@ textarea {
     gap: var(--space-2);
     min-height: 36px;
     padding: 0 var(--space-4);
-    border: 1px solid var(--border);
+    border: 1px solid transparent;
     border-radius: var(--radius-full);
-    background: var(--surface);
-    color: var(--text-secondary);
+    background: var(--surface-muted);
+    color: var(--text);
     font-size: var(--text-sm);
     font-weight: 500;
     cursor: pointer;

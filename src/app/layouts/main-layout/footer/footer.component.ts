@@ -23,36 +23,34 @@ function upperFirst(text: string): string {
     MatIconModule
   ],
   template: `
-    <footer class="footer">
+    <footer>
       <div class="container">
         <section class="help" aria-labelledby="footer-help-title">
           <div class="help-text">
             <span class="help-icon" aria-hidden="true"><mat-icon>support_agent</mat-icon></span>
             <div>
-              <h2 id="footer-help-title">Une question sur une commande&nbsp;?</h2>
-              <p>Notre équipe vous répond par e-mail ou sur WhatsApp.</p>
+              <h2 id="footer-help-title">Besoin d'aide&nbsp;?</h2>
+              <p>Notre équipe vous accompagne pour commander ou ouvrir votre boutique.</p>
             </div>
           </div>
           <div class="help-actions">
-            <a class="btn btn-outline" [href]="'mailto:' + contactEmail">
+            <a class="btn btn-on-dark" [href]="'mailto:' + contactEmail">
               <mat-icon aria-hidden="true">mail_outline</mat-icon> Nous écrire
             </a>
-            <a *ngIf="whatsappUrl" class="btn btn-primary" [href]="whatsappUrl" target="_blank" rel="noopener">
+            <a *ngIf="whatsappUrl" class="btn btn-accent" [href]="whatsappUrl" target="_blank" rel="noopener">
               <mat-icon aria-hidden="true">chat</mat-icon> WhatsApp
               <span class="sr-only">(nouvelle fenêtre)</span>
             </a>
           </div>
         </section>
+      </div>
 
+      <div class="footer">
+        <div class="container">
         <div class="footer-grid">
           <div class="about">
             <a routerLink="/" class="brand" aria-label="LocalMarket, accueil">
-              <svg class="brand-mark" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
-                <rect class="mark-bg" width="512" height="512" rx="112"/>
-                <path class="mark-bag" d="M120 214h272l-22 170a32 32 0 0 1-32 28H174a32 32 0 0 1-32-28z"/>
-                <path class="mark-handle" d="M184 214v-28a72 72 0 0 1 144 0v28"/>
-                <path class="mark-star" d="m256 262 13 27 30 4-22 21 5 30-26-14-26 14 5-30-22-21 30-4z"/>
-              </svg>
+              <span class="brand-mark" aria-hidden="true"><mat-icon>storefront</mat-icon></span>
               <span>LocalMarket</span>
             </a>
             <p>La marketplace 100&nbsp;% burkinabè qui relie producteurs, coopératives et artisans aux consommateurs.</p>
@@ -79,7 +77,7 @@ function upperFirst(text: string): string {
             <h2 id="footer-discover" class="col-title">Découvrir</h2>
             <ul>
               <li><a routerLink="/products">Tous les produits</a></li>
-              <li><a routerLink="/vendors">Nos vendeurs</a></li>
+              <li><a routerLink="/vendors">Nos boutiques</a></li>
               <li><a routerLink="/regions">Par région</a></li>
               <li><a routerLink="/cart">Mon panier</a></li>
             </ul>
@@ -121,21 +119,23 @@ function upperFirst(text: string): string {
           <div class="payments">
             <span class="payments-label" id="footer-payments">Paiement&nbsp;:</span>
             <ul aria-labelledby="footer-payments">
-              <li *ngFor="let method of paymentMethods()" class="badge">{{ method }}</li>
+              <li *ngFor="let method of paymentMethods()" class="badge badge-primary">{{ method }}</li>
             </ul>
           </div>
+        </div>
         </div>
       </div>
     </footer>
   `,
   styles: [`
+    :host { margin-top: auto; }
     .footer {
-      margin-top: auto;
-      background: var(--surface);
-      border-top: 1px solid var(--border);
-      color: var(--text-secondary);
+      padding-top: var(--space-10);
+      background: var(--primary-strong);
+      color: rgb(255 255 255 / 0.85);
       font-size: var(--text-sm);
     }
+    .footer :focus-visible { outline-color: var(--on-dark-accent); }
 
     /* Bandeau d'aide */
     .help {
@@ -144,26 +144,27 @@ function upperFirst(text: string): string {
       gap: var(--space-4);
       margin-block: var(--space-8);
       padding: var(--space-5);
-      border: 1px solid var(--primary-border);
       border-radius: var(--radius-lg);
-      background: var(--primary-tint);
+      background: var(--primary-strong);
+      color: var(--text-inverse);
     }
-    .help-text { display: flex; align-items: flex-start; gap: var(--space-3); }
+    .help-text { display: flex; align-items: center; gap: var(--space-4); }
     .help-icon {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 44px;
-      height: 44px;
+      width: 48px;
+      height: 48px;
       flex-shrink: 0;
       border-radius: var(--radius-full);
-      background: var(--surface);
-      color: var(--primary);
+      background: var(--primary);
     }
-    .help h2 { font-size: var(--text-lg); margin: 0 0 var(--space-1); }
-    .help p { margin: 0; color: var(--text-secondary); }
+    .help h2 { font-size: var(--text-2xl); margin: 0 0 var(--space-1); color: inherit; }
+    .help p { margin: 0; font-size: var(--text-sm); }
     .help-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
     .help-actions .btn { flex: 1 1 140px; }
+    .btn-on-dark { background: transparent; color: var(--text-inverse); border-color: var(--text-inverse); }
+    .btn-on-dark:hover { background: rgb(255 255 255 / 0.12); color: var(--text-inverse); }
 
     /* Grille */
     .footer-grid {
@@ -183,14 +184,19 @@ function upperFirst(text: string): string {
       font-family: var(--font-heading);
       font-weight: 700;
       font-size: var(--text-lg);
-      color: var(--text);
+      color: var(--text-inverse);
     }
-    .brand:hover { color: var(--text); }
-    .brand-mark { width: 32px; height: 32px; }
-    .mark-bg { fill: var(--primary); }
-    .mark-bag { fill: var(--on-primary); }
-    .mark-handle { fill: none; stroke: var(--on-primary); stroke-width: 28; stroke-linecap: round; }
-    .mark-star { fill: var(--gold); }
+    .brand:hover { color: var(--text-inverse); }
+    .brand-mark {
+      display: inline-grid;
+      place-items: center;
+      width: 36px;
+      height: 36px;
+      border-radius: var(--radius-full);
+      background: var(--primary);
+      color: var(--on-primary);
+    }
+    .brand-mark .mat-icon { font-size: 20px; width: 20px; height: 20px; }
 
     ul { list-style: none; margin: 0; padding: 0; }
 
@@ -201,12 +207,12 @@ function upperFirst(text: string): string {
       justify-content: center;
       width: var(--tap-target);
       height: var(--tap-target);
-      border: 1px solid var(--border);
+      border: 1px solid rgb(255 255 255 / 0.3);
       border-radius: var(--radius-full);
-      color: var(--text-secondary);
+      color: inherit;
       transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease), background-color var(--dur) var(--ease);
     }
-    .social a:hover { color: var(--primary); border-color: var(--primary-border); background: var(--primary-tint); }
+    .social a:hover { color: var(--text-inverse); background: rgb(255 255 255 / 0.12); }
 
     .col-title {
       font-family: var(--font-body);
@@ -214,19 +220,19 @@ function upperFirst(text: string): string {
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.08em;
-      color: var(--text);
+      color: var(--text-inverse);
       margin: 0 0 var(--space-2);
     }
     .col ul a {
       display: inline-flex;
       align-items: center;
       min-height: 36px;
-      color: var(--text-secondary);
+      color: inherit;
     }
-    .col ul a:hover { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+    .col ul a:hover { color: var(--text-inverse); text-decoration: underline; text-underline-offset: 3px; }
 
     .contact li { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; overflow-wrap: anywhere; }
-    .contact .mat-icon { font-size: 18px; width: 18px; height: 18px; color: var(--primary); flex-shrink: 0; }
+    .contact .mat-icon { font-size: 18px; width: 18px; height: 18px; color: var(--on-dark-accent); flex-shrink: 0; }
 
     /* Bas de page */
     .bottom {
@@ -234,11 +240,11 @@ function upperFirst(text: string): string {
       flex-direction: column;
       gap: var(--space-3);
       padding-block: var(--space-5);
-      border-top: 1px solid var(--border);
+      border-top: 1px solid rgb(255 255 255 / 0.2);
     }
-    .copyright { margin: 0; color: var(--text-muted); }
+    .copyright { margin: 0; color: inherit; }
     .payments { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-    .payments-label { color: var(--text-muted); }
+    .payments-label { color: inherit; }
     .payments ul { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
     @media (min-width: 640px) {

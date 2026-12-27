@@ -58,7 +58,7 @@ const rgbString = ([r, g, b]: Rgb): string => `rgb(${Math.round(r)},${Math.round
 <div class="container page-content">
   <header class="page-header animate-in">
     <div>
-      <span class="eyebrow"><mat-icon aria-hidden="true">map</mat-icon>Carte interactive</span>
+      <span class="eyebrow">Territoires du Burkina</span>
       <h1>Les régions productrices</h1>
       <p class="page-subtitle">Choisissez une région sur la carte ou dans la liste pour découvrir ses boutiques et produits.</p>
     </div>
@@ -182,7 +182,6 @@ const rgbString = ([r, g, b]: Rgb): string => `rgb(${Math.round(r)},${Math.round
     styles: [`
 .muted { color: var(--text-muted); font-size: var(--text-sm); margin: 0; }
 .muted mat-icon, .d-meta mat-icon { font-size: 16px; width: 16px; height: 16px; vertical-align: -3px; margin-right: 2px; }
-.eyebrow mat-icon { font-size: 16px; width: 16px; height: 16px; }
 
 .kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-3); list-style: none; margin: 0 0 var(--space-6); padding: 0; }
 .kpis .card { padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; }

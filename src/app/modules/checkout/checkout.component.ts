@@ -162,7 +162,7 @@ interface StockIssue {
                     <mat-label>Région</mat-label>
                     <mat-select formControlName="region" required>
                       @for (region of regions(); track region.name) {
-                        <mat-option [value]="region.name">{{ region.name }}</mat-option>
+                        <mat-option [value]="region.name">{{ region.name }} ({{ region.capital }})</mat-option>
                       }
                     </mat-select>
                   </mat-form-field>

@@ -122,7 +122,7 @@ interface VendorCounts {
         <select id="av-region" class="bo-select" (change)="setRegion($any($event.target).value ? +$any($event.target).value : null)">
           <option value="" [selected]="query().regionId === null">Toutes les régions</option>
           @for (region of regions(); track region.id) {
-            <option [value]="region.id" [selected]="query().regionId === region.id">{{ region.name }}</option>
+            <option [value]="region.id" [selected]="query().regionId === region.id">{{ region.name }} ({{ region.capital }})</option>
           }
         </select>
         <label class="sr-only" for="av-sort">Trier par</label>

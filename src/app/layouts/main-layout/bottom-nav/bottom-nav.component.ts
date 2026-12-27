@@ -114,7 +114,7 @@ export class BottomNavComponent {
         return [
             { label: 'Accueil', icon: 'home', link: '/', exact: true },
             { label: 'Catalogue', icon: 'storefront', link: '/products' },
-            { label: 'Panier', icon: 'shopping_bag', link: '/cart', badge: () => this.cart.itemCount() },
+            { label: 'Panier', icon: 'shopping_cart', link: '/cart', badge: () => this.cart.itemCount() },
             { label: 'Favoris', icon: 'favorite_border', link: '/profile/wishlist', badge: () => this.wishlist.itemCount() },
             account
         ];

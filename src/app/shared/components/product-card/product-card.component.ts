@@ -6,7 +6,6 @@ import { MatIconModule } from '@angular/material/icon';
 import { Product } from '@shared/models/product.model';
 import { CartService } from '@core/services/cart.service';
 import { WishlistService } from '@core/services/wishlist.service';
-import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
 import { onThumbError, thumbUrl } from '@shared/utils/image';
 
 /**
@@ -18,9 +17,9 @@ export const PRODUCT_IMAGE_FALLBACK =
   'data:image/svg+xml;charset=UTF-8,' +
   encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">' +
-      '<rect width="400" height="300" fill="#f4f4f0"/>' +
-      '<path d="M170 120h60l10 15h20v55h-120v-55h20z" fill="none" stroke="#cfcfc6" stroke-width="6" stroke-linejoin="round"/>' +
-      '<circle cx="200" cy="162" r="16" fill="none" stroke="#cfcfc6" stroke-width="6"/>' +
+      '<rect width="400" height="300" fill="#f4efe9"/>' +
+      '<path d="M170 120h60l10 15h20v55h-120v-55h20z" fill="none" stroke="#d3cbc0" stroke-width="6" stroke-linejoin="round"/>' +
+      '<circle cx="200" cy="162" r="16" fill="none" stroke="#d3cbc0" stroke-width="6"/>' +
     '</svg>'
   );
 
@@ -33,7 +32,7 @@ export function useImageFallback(event: Event, fallback = PRODUCT_IMAGE_FALLBACK
 @Component({
     selector: 'app-product-card',
     standalone: true,
-    imports: [CommonModule, RouterLink, MatIconModule, RatingStarsComponent],
+    imports: [CommonModule, RouterLink, MatIconModule],
     template: `
     <article class="pc card-interactive" [class.pc--list]="viewMode === 'list'" [class.is-out]="outOfStock">
       <div class="pc-media">
@@ -55,6 +54,13 @@ export function useImageFallback(event: Event, fallback = PRODUCT_IMAGE_FALLBACK
       </div>
 
       <div class="pc-body">
+        <div class="pc-top">
+          <span *ngIf="regionLabel" class="badge badge-primary"><span class="truncate">{{ regionLabel }}</span></span>
+          <span *ngIf="product.reviewCount" class="pc-rating" role="img"
+                [attr.aria-label]="'Note : ' + (product.rating | number:'1.0-1') + ' sur 5, ' + product.reviewCount + ' avis'">
+            <mat-icon aria-hidden="true">star</mat-icon>{{ product.rating | number:'1.1-1' }}
+          </span>
+        </div>
         <h3 class="pc-title"><a [routerLink]="['/products', product.id]">{{ product.name }}</a></h3>
 
         <p *ngIf="product.vendor as v" class="pc-meta">
@@ -69,15 +75,13 @@ export function useImageFallback(event: Event, fallback = PRODUCT_IMAGE_FALLBACK
 
         <p *ngIf="viewMode === 'list' && product.description" class="pc-desc">{{ product.description }}</p>
 
-        <app-rating-stars *ngIf="product.reviewCount" [rating]="product.rating || 0" [count]="product.reviewCount" [size]="14"></app-rating-stars>
-
         <div class="pc-foot">
           <div class="pc-prices">
             <span class="price">{{ product.price | number:'1.0-0' }}<span class="currency">FCFA</span></span>
             <span class="pc-unit">/ {{ product.unit }}</span>
             <s *ngIf="hasDiscount" class="price-compare"><span class="sr-only">Prix initial : </span>{{ product.compareAtPrice | number:'1.0-0' }} FCFA</s>
           </div>
-          <button type="button" class="btn btn-primary pc-add" (click)="addToCart($event)" [disabled]="outOfStock"
+          <button type="button" class="btn btn-accent pc-add" (click)="addToCart($event)" [disabled]="outOfStock"
                   [attr.aria-label]="outOfStock ? product.name + ' : rupture de stock' : 'Ajouter ' + product.name + ' au panier'">
             <mat-icon aria-hidden="true" [class.pop]="added">{{ added ? 'check' : 'add_shopping_cart' }}</mat-icon>
             <span>{{ outOfStock ? 'Indisponible' : (added ? 'Ajouté' : 'Ajouter') }}</span>
@@ -103,6 +107,8 @@ export function useImageFallback(event: Event, fallback = PRODUCT_IMAGE_FALLBACK
       display: flex; flex-wrap: wrap; gap: var(--space-1); pointer-events: none;
     }
     .pc-badges .badge { box-shadow: var(--shadow-xs); max-width: 100%; min-width: 0; }
+    .pc-rating { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; font-size: var(--text-xs); font-weight: 600; }
+    .pc-rating mat-icon { font-size: 14px; width: 14px; height: 14px; color: var(--gold); }
     .pc-heart { background: var(--gold-soft); color: var(--status-pending); }
     .pc-heart mat-icon { font-size: 13px; width: 13px; height: 13px; }
     .pc-wish {
@@ -116,6 +122,8 @@ export function useImageFallback(event: Event, fallback = PRODUCT_IMAGE_FALLBACK
     }
     .pc-wish:hover, .pc-wish[aria-pressed='true'] { color: var(--accent); }
     .pc-body { display: flex; flex-direction: column; gap: var(--space-1); flex: 1; padding: var(--space-3); min-width: 0; }
+    .pc-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+    .pc-top .badge { min-width: 0; }
     .pc-title { margin: 0; font-size: var(--text-sm); font-weight: 600; line-height: 1.35; }
     .pc-title a { color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .pc-title a::after { content: ''; position: absolute; inset: 0; }
@@ -134,12 +142,16 @@ export function useImageFallback(event: Event, fallback = PRODUCT_IMAGE_FALLBACK
       margin: var(--space-1) 0; font-size: var(--text-sm); color: var(--text-secondary);
       display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
     }
-    .pc-foot { margin-top: auto; padding-top: var(--space-2); display: flex; flex-direction: column; gap: var(--space-2); }
+    .pc-foot { margin-top: auto; padding-top: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); }
     .pc-prices { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); }
-    .pc-prices .price { font-size: var(--text-lg); color: var(--primary-strong); }
+    .pc-prices .price { font-size: var(--text-lg); color: var(--primary); }
     .pc-unit { font-size: var(--text-xs); color: var(--text-muted); }
     .pc-prices .price-compare { font-size: var(--text-xs); }
     .pc-add { position: relative; z-index: 1; width: 100%; padding: 0 var(--space-3); }
+    /* Cartes étroites : le cœur seul, le texte reste lu par les lecteurs d'écran. */
+    @media (max-width: 639.98px) {
+      .pc-heart .truncate { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+    }
     @media (min-width: 640px) {
       .pc-body { padding: var(--space-4); gap: var(--space-2); }
       .pc-title { font-size: var(--text-base); }
@@ -174,6 +186,11 @@ export class ProductCardComponent {
     /** Origine affichée : attribut « origin » du produit, sinon région de la boutique. */
     get originLabel(): string {
         return this.product.attributes?.['origin'] || this.product.vendor?.location?.region || '';
+    }
+
+    /** Région de la boutique (pastille). */
+    get regionLabel(): string {
+        return this.product.vendor?.location?.region || '';
     }
 
     /** Localité affichée : ville de la boutique, sinon origine du produit. */

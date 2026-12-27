@@ -99,7 +99,7 @@ export class Api {
             phone: '+226 70 11 22 33',
             street: 'Secteur 15, rue des tests',
             city: 'Ouagadougou',
-            region: 'Centre',
+            region: 'Kadiogo',
             postalCode: '',
             country: 'Burkina Faso',
             isDefault: true
@@ -140,7 +140,7 @@ export class Api {
                 phone: '+226 70 11 22 33',
                 street: 'Secteur 15, rue des tests',
                 city: 'Ouagadougou',
-                region: 'Centre'
+                region: 'Kadiogo'
             },
             paymentMethod,
             deliveryMethod: 'standard'
