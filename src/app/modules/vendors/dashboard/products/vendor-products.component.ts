@@ -49,6 +49,7 @@ ErrorStateComponent, EmptyStateComponent
   template: `
     <header class="page-header animate-in">
       <div>
+        <span class="eyebrow">Catalogue de la boutique</span>
         <h1>Mes produits</h1>
         <p class="page-subtitle">{{ total() }} produit(s) dans votre catalogue</p>
       </div>
@@ -56,7 +57,7 @@ ErrorStateComponent, EmptyStateComponent
         <button type="button" class="btn btn-outline" (click)="exportProducts()" [disabled]="products().length === 0">
           <mat-icon aria-hidden="true">file_download</mat-icon> Exporter CSV
         </button>
-        <a class="btn btn-primary" routerLink="/vendor-dashboard/products/new">
+        <a class="btn btn-accent" routerLink="/vendor-dashboard/products/new">
           <mat-icon aria-hidden="true">add</mat-icon> Nouveau produit
         </a>
       </div>
@@ -149,7 +150,7 @@ ErrorStateComponent, EmptyStateComponent
                     <tr [class.is-selected]="selectedIds().has(p.id)" [class.is-warn]="p.stock <= lowStock">
                       <td class="bo-td-check">
                         <mat-checkbox (change)="toggleRow(p)" [checked]="selectedIds().has(p.id)"
-                          [attr.aria-label]="'Sélectionner ' + p.name"></mat-checkbox>
+                          [aria-label]="'Sélectionner ' + p.name"></mat-checkbox>
                       </td>
                       <td class="bo-td-main">
                         <div class="bo-cell-main">

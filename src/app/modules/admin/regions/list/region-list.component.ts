@@ -37,6 +37,7 @@ interface RegionRow extends Region {
   template: `
     <header class="page-header animate-in">
       <div>
+        <span class="eyebrow">Territoires du Burkina</span>
         <h1>Régions</h1>
         <p class="page-subtitle">Régions de livraison et de rattachement des boutiques.</p>
       </div>
@@ -44,7 +45,7 @@ interface RegionRow extends Region {
         <a class="btn btn-outline" routerLink="/regions">
           <mat-icon aria-hidden="true">map</mat-icon> Carte publique
         </a>
-        <button type="button" class="btn btn-primary" (click)="openForm(null)">
+        <button type="button" class="btn btn-accent" (click)="openForm(null)">
           <mat-icon aria-hidden="true">add</mat-icon> Ajouter une région
         </button>
       </div>

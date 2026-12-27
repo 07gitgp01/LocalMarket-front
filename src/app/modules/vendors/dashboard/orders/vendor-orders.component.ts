@@ -61,6 +61,7 @@ ErrorStateComponent, EmptyStateComponent
   template: `
     <header class="page-header animate-in">
       <div>
+        <span class="eyebrow">Suivi des colis</span>
         <h1>Commandes</h1>
         <p class="page-subtitle">{{ total() }} commande(s){{ status() ? ' · ' + statusLabels[status()!] : '' }}</p>
       </div>
@@ -195,7 +196,7 @@ ErrorStateComponent, EmptyStateComponent
                       <label class="sr-only" [for]="'vo-note-' + order.id">Note pour la commande {{ order.orderNumber }}</label>
                       <input class="bo-input" [id]="'vo-note-' + order.id" type="text" maxlength="500" placeholder="Note (optionnelle)"
                         [ngModel]="notes[order.id] || ''" (ngModelChange)="notes[order.id] = $event">
-                      <button type="button" class="btn btn-primary" (click)="advance(order, next.status)"
+                      <button type="button" class="btn" [class.btn-accent]="order.status === 'pending'" [class.btn-primary]="order.status !== 'pending'" (click)="advance(order, next.status)"
                         [disabled]="processingId() === order.id">
                         @if (processingId() === order.id) {
                           <mat-progress-spinner diameter="18" mode="indeterminate" aria-label="Mise à jour…"></mat-progress-spinner>

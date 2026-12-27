@@ -19,6 +19,7 @@ import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.
   template: `
     <header class="page-header animate-in">
       <div>
+        <span class="eyebrow">Argent de la boutique</span>
         <h1>Revenus</h1>
         <p class="page-subtitle">Votre solde et les reversements effectués par LocalMarket.</p>
       </div>
@@ -39,40 +40,27 @@ import { EmptyStateComponent } from '@shared/components/empty-state/empty-state.
         } @else if (earningsError()) {
           <app-error-state message="Impossible de charger votre solde." (retry)="load()"></app-error-state>
         } @else if (earnings(); as e) {
-          <ul class="bo-kpis stagger" aria-label="Solde de la boutique">
-            <li class="bo-kpi">
-              <span class="bo-kpi-icon" data-tone="info" aria-hidden="true"><mat-icon>hourglass_top</mat-icon></span>
-              <div class="bo-kpi-body">
-                <span class="bo-kpi-label">En cours</span>
-                <span class="bo-kpi-value">{{ e.pending | number:'1.0-0' }} <small>FCFA</small></span>
-                <span class="bo-kpi-meta">Commandes pas encore livrées ou payées</span>
+          <div class="bo-hero">
+            <div>
+              <p class="eyebrow">Disponible au reversement</p>
+              <p class="bo-hero-value">{{ e.available | number:'1.0-0' }} FCFA</p>
+              <p>{{ e.availableOrders }} commande(s) livrée(s) et payée(s)</p>
+            </div>
+            <dl>
+              <div>
+                <dt>En cours</dt>
+                <dd><strong>{{ e.pending | number:'1.0-0' }} FCFA</strong><small>Pas encore livré ou payé</small></dd>
               </div>
-            </li>
-            <li class="bo-kpi">
-              <span class="bo-kpi-icon" data-tone="success" aria-hidden="true"><mat-icon>account_balance_wallet</mat-icon></span>
-              <div class="bo-kpi-body">
-                <span class="bo-kpi-label">Disponible au reversement</span>
-                <span class="bo-kpi-value">{{ e.available | number:'1.0-0' }} <small>FCFA</small></span>
-                <span class="bo-kpi-meta">{{ e.availableOrders }} commande(s) livrée(s) et payée(s)</span>
+              <div>
+                <dt>Déjà reversé</dt>
+                <dd><strong>{{ e.paidOut | number:'1.0-0' }} FCFA</strong><small>{{ total() }} reversement(s)</small></dd>
               </div>
-            </li>
-            <li class="bo-kpi">
-              <span class="bo-kpi-icon" aria-hidden="true"><mat-icon>savings</mat-icon></span>
-              <div class="bo-kpi-body">
-                <span class="bo-kpi-label">Déjà reversé</span>
-                <span class="bo-kpi-value">{{ e.paidOut | number:'1.0-0' }} <small>FCFA</small></span>
-                <span class="bo-kpi-meta">{{ total() }} reversement(s)</span>
+              <div>
+                <dt>Commissions LocalMarket</dt>
+                <dd><strong>{{ e.totalCommission | number:'1.0-0' }} FCFA</strong><small>Taux : {{ e.commissionRate | percent:'1.0-1' }} des ventes livrées</small></dd>
               </div>
-            </li>
-            <li class="bo-kpi">
-              <span class="bo-kpi-icon" data-tone="neutral" aria-hidden="true"><mat-icon>percent</mat-icon></span>
-              <div class="bo-kpi-body">
-                <span class="bo-kpi-label">Commissions LocalMarket</span>
-                <span class="bo-kpi-value">{{ e.totalCommission | number:'1.0-0' }} <small>FCFA</small></span>
-                <span class="bo-kpi-meta">Taux : {{ e.commissionRate | percent:'1.0-1' }} des ventes livrées</span>
-              </div>
-            </li>
-          </ul>
+            </dl>
+          </div>
         }
       </section>
 

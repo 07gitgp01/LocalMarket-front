@@ -1,15 +1,16 @@
 /* ==========================================================================
-   Back-office — coque (barre latérale foncée + barre de contexte + contenu)
+   Back-office — coque (barre latérale claire + barre de contexte + contenu)
    Inspirée du shell Mam-buudu ; mobile d'abord : tiroir < 1024 px.
    ========================================================================== */
 
 .bo {
-    --bo-side: color-mix(in srgb, var(--primary-strong) 85%, black);
-    --bo-side-text: color-mix(in srgb, var(--text-inverse) 80%, transparent);
-    --bo-side-dim: color-mix(in srgb, var(--text-inverse) 64%, transparent);
-    --bo-side-hover: color-mix(in srgb, var(--text-inverse) 8%, transparent);
-    --bo-side-active: color-mix(in srgb, var(--text-inverse) 14%, transparent);
-    --bo-side-line: color-mix(in srgb, var(--text-inverse) 10%, transparent);
+    --bo-side: var(--surface);
+    --bo-side-text: var(--text-secondary);
+    --bo-side-strong: var(--text);
+    --bo-side-dim: var(--text-muted);
+    --bo-side-hover: var(--surface-muted);
+    --bo-side-active: var(--primary-soft);
+    --bo-side-line: var(--border);
     --bo-side-w: 264px;
 
     display: grid;
@@ -40,9 +41,6 @@
         transition: transform var(--dur-slow) var(--ease-out);
     }
 
-    :focus-visible {
-        outline-color: var(--primary-border);
-    }
 }
 
 .bo-sidebar-inner {
@@ -59,7 +57,7 @@
     align-items: center;
     gap: var(--space-3);
     padding: var(--space-1) var(--space-2) var(--space-5);
-    color: var(--text-inverse);
+    color: var(--bo-side-strong);
 }
 
 .bo-brand-mark {
@@ -68,7 +66,7 @@
     width: 40px;
     height: 40px;
     flex-shrink: 0;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-full);
     background: var(--primary);
     color: var(--on-primary);
 }
@@ -115,7 +113,7 @@
 
 .bo-sidebar .bo-icon-btn:hover {
     background: var(--bo-side-hover);
-    color: var(--text-inverse);
+    color: var(--bo-side-strong);
 }
 
 .bo-nav {
@@ -145,7 +143,7 @@
     gap: var(--space-3);
     min-height: var(--tap-target);
     padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-full);
     color: var(--bo-side-text);
     font-size: var(--text-sm);
     font-weight: 500;
@@ -153,19 +151,13 @@
 
     &:hover {
         background: var(--bo-side-hover);
-        color: var(--text-inverse);
+        color: var(--bo-side-strong);
     }
 
     &.is-active {
         background: var(--bo-side-active);
-        color: var(--text-inverse);
+        color: var(--primary-strong);
         font-weight: 600;
-        box-shadow: inset 3px 0 0 var(--primary-border);
-
-        .bo-nav-icon {
-            background: var(--primary);
-            color: var(--on-primary);
-        }
     }
 }
 
@@ -176,8 +168,6 @@
     height: 36px;
     flex-shrink: 0;
     border-radius: var(--radius-sm);
-    transition: background-color var(--dur) var(--ease);
-
     .mat-icon {
         font-size: 20px;
         width: 20px;
@@ -232,7 +222,7 @@
     }
 
     strong {
-        color: var(--text-inverse);
+        color: var(--bo-side-strong);
         font-size: var(--text-sm);
     }
 
@@ -361,12 +351,13 @@
         grid-template-columns: var(--bo-side-w) minmax(0, 1fr);
     }
 
-    /* La colonne foncée occupe toute la hauteur ; son contenu reste collé sous l'en-tête. */
+    /* La colonne latérale occupe toute la hauteur ; son contenu reste collé sous l'en-tête. */
     .bo-sidebar {
         position: static;
         z-index: auto;
         width: auto;
         box-shadow: none;
+        border-right: 1px solid var(--border);
         transform: none;
         visibility: visible;
         transition: none;

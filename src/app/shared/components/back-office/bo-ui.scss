@@ -287,8 +287,8 @@ a.bo-kpi-meta:hover {
 }
 
 .chip[aria-pressed='true'] .bo-chip-count {
-    background: color-mix(in srgb, var(--on-primary) 22%, transparent);
-    color: var(--on-primary);
+    background: var(--on-primary);
+    color: var(--primary-strong);
 }
 
 /* --- Alertes / bandeaux ------------------------------------------------------ */

@@ -37,11 +37,12 @@ ErrorStateComponent, EmptyStateComponent
   template: `
     <header class="page-header animate-in">
       <div>
+        <span class="eyebrow">Évolution des ventes</span>
         <h1>Statistiques</h1>
         <p class="page-subtitle">Ventes des 6 derniers mois (commandes confirmées, hors annulations).</p>
       </div>
       <div class="bo-page-actions">
-        <a class="btn btn-primary" routerLink="/vendor-dashboard/products/new">
+        <a class="btn btn-accent" routerLink="/vendor-dashboard/products/new">
           <mat-icon aria-hidden="true">add</mat-icon> Nouveau produit
         </a>
       </div>

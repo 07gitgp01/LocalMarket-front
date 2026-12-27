@@ -4,6 +4,9 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { MatIconModule } from '@angular/material/icon';
 
+import { catchError, map, of } from 'rxjs';
+
+import { OrderService } from '@core/services/order.service';
 import { StatisticsService } from '@core/services/statistics.service';
 import { AdminStats } from '@shared/models/stats.model';
 import {
@@ -62,6 +65,7 @@ const CHART_GAP = 16;
   template: `
     <header class="page-header animate-in">
       <div>
+        <span class="eyebrow">Pilotage</span>
         <h1>Tableau de bord</h1>
         <p class="page-subtitle">Vue d'ensemble de la plateforme LocalMarket.bf</p>
       </div>
@@ -69,7 +73,7 @@ const CHART_GAP = 16;
         <button type="button" class="btn btn-outline" (click)="exportData()" [disabled]="!stats()">
           <mat-icon aria-hidden="true">file_download</mat-icon> Exporter CSV
         </button>
-        <button type="button" class="btn btn-primary" (click)="loadAnalytics()" [disabled]="isLoading()">
+        <button type="button" class="btn btn-outline" (click)="loadAnalytics()" [disabled]="isLoading()">
           <mat-icon aria-hidden="true">refresh</mat-icon> Actualiser
         </button>
       </div>
@@ -84,6 +88,38 @@ const CHART_GAP = 16;
       <app-error-state message="Impossible de charger les statistiques." (retry)="loadAnalytics()"></app-error-state>
     } @else if (stats(); as s) {
       <div class="bo-stack">
+        @if (pendingVendors() || payoutsDue().shops || s.ordersByStatus['pending']) {
+          <section class="bo-todo" aria-labelledby="aa-todo">
+            <span class="eyebrow">À traiter en priorité</span>
+            <h2 id="aa-todo">Demandes en attente d'action</h2>
+            <ul>
+              @if (pendingVendors(); as n) {
+                <li>
+                  <span>Boutiques à vérifier</span>
+                  <strong>{{ n | number }} demande{{ n > 1 ? 's' : '' }}</strong>
+                  <a class="btn btn-accent" routerLink="/admin/vendors" [queryParams]="{ status: 'pending' }">Vérifier les boutiques</a>
+                </li>
+              }
+              @if (payoutsDue(); as due) {
+                @if (due.shops) {
+                  <li>
+                    <span>Reversements dus à {{ due.shops }} boutique{{ due.shops > 1 ? 's' : '' }}</span>
+                    <strong>{{ due.amount | number:'1.0-0' }} FCFA</strong>
+                    <a class="btn btn-outline" routerLink="/admin/payouts">Gérer les reversements</a>
+                  </li>
+                }
+              }
+              @if (s.ordersByStatus['pending']; as n) {
+                <li>
+                  <span>Commandes en attente</span>
+                  <strong>{{ n | number }} commande{{ n > 1 ? 's' : '' }}</strong>
+                  <a class="btn btn-outline" routerLink="/admin/orders" [queryParams]="{ status: 'pending' }">Voir les commandes</a>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+
         <ul class="bo-kpis stagger" aria-label="Indicateurs clés">
           <li class="bo-kpi">
             <span class="bo-kpi-icon" data-tone="info" aria-hidden="true"><mat-icon>group</mat-icon></span>
@@ -338,11 +374,15 @@ const CHART_GAP = 16;
 })
 export class AdminAnalyticsComponent implements OnInit {
   private readonly statisticsService = inject(StatisticsService);
+  private readonly orderService = inject(OrderService);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly isLoading = signal(true);
   readonly hasError = signal(false);
   readonly stats = signal<AdminStats | null>(null);
+
+  /** Montant à reverser aux boutiques ; vide si l'appel échoue (le reste de la page n'en dépend pas). */
+  readonly payoutsDue = signal({ shops: 0, amount: 0 });
 
   readonly chartHeight = CHART_HEIGHT;
   readonly barWidth = CHART_BAR_WIDTH;
@@ -388,6 +428,13 @@ export class AdminAnalyticsComponent implements OnInit {
   }
 
   loadAnalytics(): void {
+    this.orderService.getPayoutsDue()
+      .pipe(
+        map(rows => ({ shops: rows.length, amount: rows.reduce((sum, row) => sum + row.amount, 0) })),
+        catchError(() => of({ shops: 0, amount: 0 })),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(due => this.payoutsDue.set(due));
     this.isLoading.set(true);
     this.hasError.set(false);
     this.statisticsService.getAdminStats()

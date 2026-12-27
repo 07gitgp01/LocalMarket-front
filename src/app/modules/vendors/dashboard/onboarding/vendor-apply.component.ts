@@ -122,7 +122,7 @@ import { VendorShopStore } from '../vendor-shop.store';
 
         <div class="bo-savebar">
           <p class="bo-savebar-info">Votre demande sera examinée sous peu.</p>
-          <button type="submit" class="btn btn-primary" [disabled]="saving()">
+          <button type="submit" class="btn btn-accent" [disabled]="saving()">
             <mat-icon aria-hidden="true">{{ saving() ? 'hourglass_empty' : 'send' }}</mat-icon>
             {{ saving() ? 'Envoi…' : 'Envoyer ma demande' }}
           </button>

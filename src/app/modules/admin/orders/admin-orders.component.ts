@@ -65,6 +65,7 @@ type LoadState = { kind: 'loading' } | { kind: 'error' } | { kind: 'loaded'; pag
     template: `
         <header class="page-header animate-in">
             <div>
+                <span class="eyebrow">Suivi de la plateforme</span>
                 <h1>Commandes</h1>
                 <p class="page-subtitle">{{ total() | number }} commande(s){{ query().status ? ' · ' + $any(statusLabels)[query().status] : '' }}</p>
             </div>
