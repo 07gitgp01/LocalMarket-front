@@ -14,8 +14,16 @@ import { OrderService } from '@core/services/order.service';
 import { PaymentService } from '@core/services/payment.service';
 import { NotificationService } from '@core/services/notification.service';
 import { PaymentMethodInfo, ShippingQuote } from '@shared/models/order.model';
+import { CartItem } from '@shared/models/cart.model';
 import { ConfirmDialogComponent, ConfirmDialogData } from '@shared/components/confirm-dialog/confirm-dialog.component';
 import { ThumbDirective } from '@shared/utils/thumb.directive';
+
+interface CartShop {
+  id: number;
+  name: string;
+  place: string;
+  items: CartItem[];
+}
 
 @Component({
   selector: 'app-cart',
@@ -31,23 +39,16 @@ import { ThumbDirective } from '@shared/utils/thumb.directive';
   ],
   template: `
     <div class="container page-content cart-page" [class.has-bar]="cartCount() > 0">
-      <nav class="breadcrumb" aria-label="Fil d'Ariane">
-        <a routerLink="/">Accueil</a>
-        <mat-icon aria-hidden="true">chevron_right</mat-icon>
-        <span aria-current="page">Panier</span>
-      </nav>
-
-      <header class="page-header">
+      <header class="page-header cart-head">
         <div>
+          <span class="eyebrow">Commande sécurisée</span>
           <h1>Mon panier</h1>
-          <p class="page-subtitle" aria-live="polite">{{ cartCount() }} article{{ cartCount() > 1 ? 's' : '' }}</p>
         </div>
-        @if (cartCount() > 0) {
-          <button type="button" class="btn btn-ghost btn-sm" (click)="clearCart()">
-            <mat-icon aria-hidden="true">delete_outline</mat-icon>
-            Vider le panier
-          </button>
-        }
+        <ol class="steps" aria-label="Étapes de l'achat">
+          <li aria-current="step"><span class="num">1</span>Panier</li>
+          <li><span class="num">2</span>Livraison</li>
+          <li><span class="num">3</span>Paiement</li>
+        </ol>
       </header>
 
       @if (loading() && cartCount() === 0) {
@@ -71,10 +72,22 @@ import { ThumbDirective } from '@shared/utils/thumb.directive';
         </section>
       } @else {
         <div class="cart-layout">
-          <section aria-labelledby="cart-lines-title">
-            <h2 id="cart-lines-title" class="sr-only">Articles du panier</h2>
-            <ul class="lines card stagger" role="list">
-              @for (item of cartItems(); track item.id) {
+          <section class="card basket" aria-labelledby="cart-lines-title">
+            <header class="basket-head">
+              <h2 id="cart-lines-title">Articles du panier</h2>
+              <p class="basket-count" aria-live="polite">
+                {{ cartCount() }} article{{ cartCount() > 1 ? 's' : '' }} · {{ shops().length }} boutique{{ shops().length > 1 ? 's' : '' }}
+              </p>
+            </header>
+            @for (shop of shops(); track shop.id) {
+            <div class="shop">
+              <h3 class="shop-head">
+                <mat-icon aria-hidden="true">storefront</mat-icon>
+                <span class="shop-name">{{ shop.name }}</span>
+                @if (shop.place) { <span class="badge badge-primary">{{ shop.place }}</span> }
+              </h3>
+            <ul class="lines" role="list">
+              @for (item of shop.items; track item.id) {
                 <li class="line">
                   <a [routerLink]="['/products', item.productId]" class="thumb" tabindex="-1" aria-hidden="true">
                     @if (item.product?.images?.[0]; as img) {
@@ -112,14 +125,23 @@ import { ThumbDirective } from '@shared/utils/thumb.directive';
                 </li>
               }
             </ul>
-            <a routerLink="/products" class="btn btn-ghost continue">
-              <mat-icon aria-hidden="true">arrow_back</mat-icon>
-              Continuer mes achats
-            </a>
+            </div>
+            }
+            <div class="basket-foot">
+              <a routerLink="/products" class="btn btn-ghost btn-sm">
+                <mat-icon aria-hidden="true">arrow_back</mat-icon>
+                Continuer mes achats
+              </a>
+              <button type="button" class="btn btn-ghost btn-sm" (click)="clearCart()">
+                <mat-icon aria-hidden="true">delete_outline</mat-icon>
+                Vider le panier
+              </button>
+            </div>
           </section>
 
           <aside class="summary card" aria-labelledby="summary-title">
-            <h2 id="summary-title">Récapitulatif</h2>
+            <span class="eyebrow">Récapitulatif</span>
+            <h2 id="summary-title">Total de la commande</h2>
 
             @if (quote()) {
               <div class="free-ship" aria-live="polite">
@@ -151,12 +173,17 @@ import { ThumbDirective } from '@shared/utils/thumb.directive';
             </dl>
             <p class="note">Le montant définitif est calculé à la validation.</p>
 
-            <button type="button" class="btn btn-primary btn-lg btn-block" (click)="checkout()">
+            <button type="button" class="btn btn-accent btn-lg btn-block" (click)="checkout()">
               Commander
               <mat-icon aria-hidden="true">arrow_forward</mat-icon>
             </button>
 
             @if (paymentMethods().length) {
+              <ul class="trust">
+                <li><mat-icon aria-hidden="true">payments</mat-icon>Paiement mobile ou en espèces</li>
+                <li><mat-icon aria-hidden="true">local_shipping</mat-icon>Livraison suivie étape par étape</li>
+                <li><mat-icon aria-hidden="true">eco</mat-icon>Producteurs et artisans locaux</li>
+              </ul>
               <div class="pay">
                 <p><mat-icon aria-hidden="true">lock</mat-icon> Paiement sécurisé</p>
                 <ul role="list">
@@ -184,7 +211,7 @@ import { ThumbDirective } from '@shared/utils/thumb.directive';
             <span class="mb-label">Total estimé</span>
             <span class="price">{{ total() | number:'1.0-0' }}<span class="currency">FCFA</span></span>
           </div>
-          <button type="button" class="btn btn-primary" (click)="checkout()">
+          <button type="button" class="btn btn-accent" (click)="checkout()">
             Commander <mat-icon aria-hidden="true">arrow_forward</mat-icon>
           </button>
         </div>
@@ -192,11 +219,12 @@ import { ThumbDirective } from '@shared/utils/thumb.directive';
     </div>
   `,
   styles: [`
-    .breadcrumb { display: flex; align-items: center; gap: var(--space-1); margin-bottom: var(--space-4); font-size: var(--text-sm); color: var(--text-muted); }
-    .breadcrumb a { color: var(--text-muted); }
-    .breadcrumb a:hover { color: var(--primary); }
-    .breadcrumb mat-icon { font-size: 18px; width: 18px; height: 18px; }
-    .breadcrumb [aria-current] { color: var(--text); font-weight: 600; }
+    .cart-head h1 { margin: var(--space-1) 0 0; }
+    .steps { display: none; align-items: center; gap: var(--space-5); list-style: none; margin: 0; padding: var(--space-2) var(--space-5) var(--space-2) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface); font-size: var(--text-sm); color: var(--text-secondary); }
+    .steps li { display: flex; align-items: center; gap: var(--space-2); }
+    .steps [aria-current] { color: var(--text); font-weight: 600; }
+    .num { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--surface-muted); font-size: var(--text-xs); font-weight: 700; }
+    [aria-current] .num { background: var(--primary); color: var(--on-primary); }
 
     .cart-page.has-bar { padding-bottom: calc(var(--space-16) + 72px); }
 
@@ -208,8 +236,18 @@ import { ThumbDirective } from '@shared/utils/thumb.directive';
 
     .cart-layout { display: grid; gap: var(--space-6); align-items: start; }
 
-    .lines { list-style: none; margin: 0; padding: 0; overflow: hidden; }
-    .line { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: var(--space-3); padding: var(--space-4); align-items: start; }
+    .basket { min-width: 0; padding: var(--space-4); }
+    .basket-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--border); }
+    .basket-head h2 { margin: 0; font-size: var(--text-xl); }
+    .basket-count { margin: 0; font-size: var(--text-sm); color: var(--text-secondary); }
+    .shop { margin-top: var(--space-4); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); }
+    .shop-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; padding-bottom: var(--space-3); border-bottom: 1px solid var(--border); font-size: var(--text-base); }
+    .shop-head .mat-icon { font-size: 20px; width: 20px; height: 20px; color: var(--primary); }
+    .shop-name { overflow-wrap: anywhere; }
+    .basket-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-3); }
+
+    .lines { list-style: none; margin: 0; padding: 0; }
+    .line { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: var(--space-3); padding-block: var(--space-4); align-items: start; }
     .line + .line { border-top: 1px solid var(--border); }
     .thumb { width: 72px; height: 72px; border-radius: var(--radius-md); overflow: hidden; background: var(--surface-muted); display: grid; place-items: center; color: var(--text-muted); }
     .thumb img { width: 100%; height: 100%; object-fit: cover; }
@@ -233,9 +271,7 @@ import { ThumbDirective } from '@shared/utils/thumb.directive';
     .stepper input { width: 3ch; min-width: 36px; border: 0; background: none; text-align: center; font-size: var(--text-base); font-weight: 600; color: var(--text); -moz-appearance: textfield; appearance: textfield; }
     .stepper input::-webkit-inner-spin-button, .stepper input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 
-    .continue { margin-top: var(--space-3); }
-
-    .summary h2 { font-size: var(--text-xl); margin-bottom: var(--space-4); }
+    .summary h2 { font-size: var(--text-xl); margin: var(--space-1) 0 var(--space-4); padding-bottom: var(--space-3); border-bottom: 1px solid var(--border); }
     .free-ship { margin-bottom: var(--space-4); padding: var(--space-3); border-radius: var(--radius-md); background: var(--primary-tint); font-size: var(--text-sm); color: var(--primary-strong); }
     .free-ship p { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-2); }
     .free-ship mat-icon { font-size: 20px; width: 20px; height: 20px; flex-shrink: 0; }
@@ -248,10 +284,14 @@ import { ThumbDirective } from '@shared/utils/thumb.directive';
     .rows dd.free { color: var(--success); }
     .rows .total { padding-top: var(--space-3); border-top: 1px solid var(--border); align-items: baseline; }
     .rows .total dt { color: var(--text); font-weight: 700; font-size: var(--text-base); }
-    .rows .total dd { font-size: var(--text-2xl); }
+    .rows .total dd { font-size: var(--text-2xl); color: var(--accent); }
+    .rows .total .currency { color: inherit; }
     .note { font-size: var(--text-xs); color: var(--text-muted); margin: var(--space-2) 0 var(--space-4); }
 
-    .pay { margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--border); text-align: center; }
+    .trust { display: grid; gap: var(--space-2); list-style: none; margin: var(--space-4) 0 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); font-size: var(--text-sm); color: var(--text-secondary); }
+    .trust li { display: flex; align-items: center; gap: var(--space-2); }
+    .trust .mat-icon { font-size: 18px; width: 18px; height: 18px; color: var(--primary); }
+    .pay { margin-top: var(--space-4); text-align: center; }
     .pay p { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-xs); color: var(--text-muted); margin-bottom: var(--space-3); }
     .pay p mat-icon { font-size: 16px; width: 16px; height: 16px; }
     .pay ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
@@ -274,7 +314,9 @@ import { ThumbDirective } from '@shared/utils/thumb.directive';
     .mobile-bar .price { font-size: var(--text-xl); }
 
     @media (min-width: 640px) {
-      .line { grid-template-columns: 96px minmax(0, 1fr) auto; padding: var(--space-5); gap: var(--space-4); }
+      .basket { padding: var(--space-5); }
+      .steps { display: flex; }
+      .line { grid-template-columns: 96px minmax(0, 1fr) auto; gap: var(--space-4); }
       .thumb { width: 96px; height: 96px; }
     }
     @media (min-width: 768px) {
@@ -300,6 +342,27 @@ export class CartComponent {
   readonly cartItems = this.cartService.cartItems;
   readonly cartCount = this.cartService.itemCount;
   readonly loading = this.cartService.loading;
+
+  /** Articles regroupés par boutique : chaque boutique prépare son propre colis. */
+  readonly shops = computed<CartShop[]>(() => {
+    const shops = new Map<number, CartShop>();
+    for (const item of this.cartItems()) {
+      const vendor = item.product?.vendor;
+      const id = item.product?.vendorId ?? 0;
+      let shop = shops.get(id);
+      if (!shop) {
+        shop = {
+          id,
+          name: vendor?.shopName ?? 'Boutique',
+          place: [vendor?.location.region, vendor?.location.city].filter(Boolean).join(' · '),
+          items: []
+        };
+        shops.set(id, shop);
+      }
+      shop.items.push(item);
+    }
+    return [...shops.values()];
+  });
   readonly subtotal = this.cartService.totalAmount;
 
   /** Région de l'adresse par défaut de l'utilisateur connecté (sinon tarif national). */
