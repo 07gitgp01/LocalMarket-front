@@ -24,7 +24,8 @@ import { AuthService } from '@core/services/auth.service';
 
         <nav class="acct-nav" aria-label="Mon compte">
           @for (link of links; track link.path) {
-            <a [routerLink]="link.path" routerLinkActive="is-active" #rla="routerLinkActive"
+            <a [routerLink]="link.path" routerLinkActive="is-active" #rla="routerLinkActive" #tab
+               (isActiveChange)="showTab($event, tab)"
                [attr.aria-current]="rla.isActive ? 'page' : null">
               <mat-icon aria-hidden="true">{{ link.icon }}</mat-icon>
               <span>{{ link.label }}</span>
@@ -66,7 +67,8 @@ import { AuthService } from '@core/services/auth.service';
     @media (min-width: 1024px) {
       .acct { grid-template-columns: 260px minmax(0, 1fr); gap: var(--space-8); }
       .acct-side { position: sticky; top: calc(var(--header-height) + var(--space-4)); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-xs); overflow: hidden; }
-      .acct-user { margin: 0; padding: var(--space-5); background: var(--primary-tint); border-bottom: 1px solid var(--border); }
+      .acct-user { margin: 0; padding: var(--space-5); background: var(--primary-strong); color: var(--on-primary); }
+      .acct-user .acct-id small { color: inherit; }
       .acct-nav { flex-direction: column; gap: 2px; margin: 0; padding: var(--space-2); overflow: visible; border: 0; }
       .acct-nav a, .acct-nav button { width: 100%; border: 0; border-radius: var(--radius-md); background: none; }
       .acct-nav a:hover, .acct-nav button:hover { background: var(--surface-muted); color: var(--text); }
@@ -88,6 +90,13 @@ export class ProfileComponent {
         { path: 'reviews', label: 'Mes avis', icon: 'star' },
         { path: 'notifications', label: 'Notifications', icon: 'notifications' }
     ];
+
+    /** Mobile : ramène l'onglet actif dans la partie visible de la barre défilante. */
+    showTab(active: boolean, tab: HTMLElement): void {
+        const bar = tab.parentElement;
+        if (!active || !bar || bar.scrollWidth <= bar.clientWidth) return;
+        bar.scrollTo({ left: tab.offsetLeft - bar.offsetLeft - (bar.clientWidth - tab.offsetWidth) / 2 });
+    }
 
     logout(): void {
         this.authService.logout();

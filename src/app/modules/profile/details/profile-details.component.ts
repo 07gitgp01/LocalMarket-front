@@ -146,6 +146,7 @@ export class ChangePasswordDialogComponent {
     template: `
     <header class="page-header">
       <div>
+        <span class="eyebrow">Espace client</span>
         <h1>Mon profil</h1>
         <p class="page-subtitle">Vos informations personnelles et la sécurité du compte.</p>
       </div>
@@ -193,7 +194,7 @@ export class ChangePasswordDialogComponent {
         @if (isEditing()) {
           <div class="pd-actions animate-in">
             <button type="button" class="btn btn-ghost" (click)="cancelEdit()" [disabled]="isLoading()">Annuler</button>
-            <button type="submit" class="btn btn-primary" [disabled]="profileForm.invalid || isLoading()" [attr.aria-busy]="isLoading()">
+            <button type="submit" class="btn btn-accent" [disabled]="profileForm.invalid || isLoading()" [attr.aria-busy]="isLoading()">
               @if (isLoading()) { <mat-spinner diameter="18" class="pd-spin" aria-hidden="true"></mat-spinner> Enregistrement… }
               @else { Enregistrer }
             </button>
@@ -240,11 +241,12 @@ export class ChangePasswordDialogComponent {
   `,
     styles: [`
     .pd-card { margin-bottom: var(--space-5); }
-    .pd-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-4); }
-    .pd-h2 { font-size: var(--text-lg); margin: 0 0 var(--space-4); }
+    .pd-head { padding-bottom: var(--space-3); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-4); }
+    .pd-h2 { font-size: var(--text-xl); margin: 0 0 var(--space-4); }
     .pd-head .pd-h2 { margin: 0; }
     .pd-grid { display: grid; gap: 0 var(--space-4); }
     .pd-grid mat-form-field { width: 100%; }
+    @media (max-width: 639px) { .pd-grid { row-gap: var(--space-3); } }
     .pd-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
     .pd-spin { --mat-progress-spinner-active-indicator-color: var(--on-primary); }
     .pd-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-5); margin: var(--space-4) 0 0; padding-top: var(--space-4); border-top: 1px solid var(--border); font-size: var(--text-sm); color: var(--text-muted); }

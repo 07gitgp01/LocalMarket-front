@@ -4,8 +4,6 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatSelectModule } from '@angular/material/select';
 import { catchError, distinctUntilChanged, filter, map, of, switchMap, tap } from 'rxjs';
 
 import { VendorService } from '@core/services/vendor.service';
@@ -41,8 +39,6 @@ const DAY_ORDER = Object.keys(DAY_LABELS);
         RouterLink,
         MatButtonModule,
         MatIconModule,
-        MatFormFieldModule,
-        MatSelectModule,
         ProductCardComponent,
         EmptyStateComponent,
         ErrorStateComponent,
@@ -66,6 +62,7 @@ const DAY_ORDER = Object.keys(DAY_LABELS);
     <div class="container page-content animate-in" *ngIf="!loading() && vendor() as vendor">
       <nav class="crumbs" aria-label="Fil d'Ariane">
         <ol>
+          <li><a routerLink="/">Accueil</a></li>
           <li><a routerLink="/vendors">Boutiques</a></li>
           <li><span aria-current="page">{{ vendor.shopName }}</span></li>
         </ol>
@@ -94,7 +91,7 @@ const DAY_ORDER = Object.keys(DAY_LABELS);
             </div>
           </div>
           <div class="actions">
-            <a *ngIf="vendor.contact.phone" class="btn btn-primary" [href]="'tel:' + vendor.contact.phone"
+            <a *ngIf="vendor.contact.phone" class="btn btn-accent" [href]="'tel:' + vendor.contact.phone"
                [attr.aria-label]="'Appeler ' + vendor.shopName + ' au ' + vendor.contact.phone">
               <mat-icon aria-hidden="true">call</mat-icon> Appeler
             </a>
@@ -113,17 +110,15 @@ const DAY_ORDER = Object.keys(DAY_LABELS);
       <div class="layout">
         <section class="products" aria-labelledby="shop-products-title">
           <div class="products-head">
-            <h2 id="shop-products-title">Produits <span class="count" *ngIf="!productsLoading() && !productsError()">({{ total() }})</span></h2>
-            <mat-form-field appearance="outline" class="sort" subscriptSizing="dynamic">
-              <mat-label>Trier par</mat-label>
-              <mat-select [value]="sort()" (selectionChange)="setSort($event.value)">
-                <mat-option value="popularity">Populaires</mat-option>
-                <mat-option value="newest">Plus récents</mat-option>
-                <mat-option value="price_asc">Prix croissant</mat-option>
-                <mat-option value="price_desc">Prix décroissant</mat-option>
-                <mat-option value="rating">Meilleures notes</mat-option>
-              </mat-select>
-            </mat-form-field>
+            <div><span class="eyebrow">Catalogue de la boutique</span><h2 id="shop-products-title">Produits <span class="count" *ngIf="!productsLoading() && !productsError()">({{ total() }})</span></h2></div>
+            <div class="search-field sort">
+              <label for="shop-products-sort" class="sr-only">Trier par</label>
+              <mat-icon aria-hidden="true">sort</mat-icon>
+              <select id="shop-products-sort" (change)="setSort($event)">
+                <option *ngFor="let o of sortOptions" [value]="o.value" [selected]="o.value === sort()">{{ o.label }}</option>
+              </select>
+              <mat-icon aria-hidden="true">expand_more</mat-icon>
+            </div>
           </div>
 
           <div class="grid" *ngIf="productsLoading()" aria-hidden="true">
@@ -157,12 +152,14 @@ const DAY_ORDER = Object.keys(DAY_LABELS);
 
         <aside class="info" aria-label="Informations sur la boutique">
           <section class="card" *ngIf="vendor.description">
-            <h2>À propos</h2>
+            <span class="eyebrow">À propos</span>
+            <h2>La boutique</h2>
             <p class="desc">{{ vendor.description }}</p>
           </section>
 
           <section class="card">
-            <h2>Contact</h2>
+            <span class="eyebrow">Contact</span>
+            <h2>Joindre la boutique</h2>
             <ul class="info-list">
               <li *ngIf="address() as address">
                 <mat-icon aria-hidden="true">place</mat-icon>
@@ -175,7 +172,8 @@ const DAY_ORDER = Object.keys(DAY_LABELS);
           </section>
 
           <section class="card" *ngIf="hours().length">
-            <h2>Horaires</h2>
+            <span class="eyebrow">Horaires</span>
+            <h2>Heures d'ouverture</h2>
             <dl class="hours">
               <div *ngFor="let entry of hours()"><dt>{{ entry.day }}</dt><dd [class.closed]="entry.value === 'Fermé'">{{ entry.value }}</dd></div>
             </dl>
@@ -186,15 +184,16 @@ const DAY_ORDER = Object.keys(DAY_LABELS);
     `,
     styles: [`
     .crumbs ol { display: flex; flex-wrap: wrap; gap: var(--space-1); list-style: none; padding: 0; margin: 0 0 var(--space-3); font-size: var(--text-sm); color: var(--text-muted); }
-    .crumbs li:not(:last-child)::after { content: '/'; margin-left: var(--space-1); }
+    .crumbs li:not(:last-child)::after { content: '›'; margin-left: var(--space-1); }
 
     .shop-head { margin-bottom: var(--space-8); }
     .banner { aspect-ratio: 3 / 1; max-height: 280px; width: 100%; border-radius: var(--radius-lg); overflow: hidden;
       background: linear-gradient(135deg, var(--primary-strong), var(--primary)); }
     .banner img { display: block; width: 100%; height: 100%; object-fit: cover; }
-    .head-body { display: grid; gap: var(--space-3) var(--space-5); padding: 0 var(--space-2); }
-    .logo { display: grid; place-items: center; width: 96px; height: 96px; margin-top: -48px; position: relative;
-      border: 4px solid var(--surface); border-radius: var(--radius-full); overflow: hidden; box-shadow: var(--shadow-md);
+    .head-body { position: relative; display: grid; gap: var(--space-3) var(--space-5); margin: -40px var(--space-3) 0; padding: var(--space-4);
+      border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-md); }
+    .logo { display: grid; place-items: center; width: 80px; height: 80px;
+      border: 1px solid var(--border); border-radius: var(--radius-full); overflow: hidden;
       background: var(--primary-soft); color: var(--primary-strong); font-family: var(--font-heading); font-size: var(--text-3xl); font-weight: 700; }
     .logo img { width: 100%; height: 100%; object-fit: cover; }
     .identity h1 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-3xl); margin: 0 0 var(--space-1); }
@@ -220,7 +219,7 @@ const DAY_ORDER = Object.keys(DAY_LABELS);
     .pager { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--space-3); margin-top: var(--space-8); font-size: var(--text-sm); color: var(--text-secondary); }
 
     .info { display: flex; flex-direction: column; gap: var(--space-4); }
-    .info h2 { font-size: var(--text-lg); margin-bottom: var(--space-3); }
+    .info h2 { font-size: var(--text-lg); margin: var(--space-1) 0 var(--space-3); }
     .desc { white-space: pre-line; color: var(--text-secondary); margin: 0; }
     .info-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); font-size: var(--text-sm); }
     .info-list li { display: flex; gap: var(--space-2); align-items: flex-start; overflow-wrap: anywhere; }
@@ -238,8 +237,8 @@ const DAY_ORDER = Object.keys(DAY_LABELS);
       .sort { width: 200px; }
     }
     @media (min-width: 768px) {
-      .head-body { grid-template-columns: auto 1fr; align-items: end; padding: 0 var(--space-5); }
-      .logo { width: 120px; height: 120px; margin-top: -60px; }
+      .head-body { grid-template-columns: auto 1fr; align-items: center; margin: -56px var(--space-6) 0; padding: var(--space-5) var(--space-6); }
+      .logo { width: 96px; height: 96px; }
       .actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; }
     }
     @media (min-width: 1024px) {
@@ -312,6 +311,13 @@ export class VendorShopComponent {
     readonly pages = signal(0);
     readonly page = signal(1);
     readonly sort = signal<ProductSort>('popularity');
+    readonly sortOptions: { value: ProductSort; label: string }[] = [
+        { value: 'popularity', label: 'Populaires' },
+        { value: 'newest', label: 'Plus récents' },
+        { value: 'price_asc', label: 'Prix croissant' },
+        { value: 'price_desc', label: 'Prix décroissant' },
+        { value: 'rating', label: 'Meilleures notes' }
+    ];
     readonly productsLoading = signal(true);
     readonly productsError = signal(false);
     private readonly reloadProductsTick = signal(0);
@@ -421,8 +427,8 @@ export class VendorShopComponent {
         this.router.navigate(['/vendors']);
     }
 
-    setSort(sort: ProductSort): void {
-        this.sort.set(sort);
+    setSort(event: Event): void {
+        this.sort.set((event.target as HTMLSelectElement).value as ProductSort);
         this.page.set(1);
     }
 

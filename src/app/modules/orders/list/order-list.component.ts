@@ -34,6 +34,7 @@ import { ThumbDirective } from '@shared/utils/thumb.directive';
 <div class="container page-content ol-page">
   <header class="page-header">
     <div>
+      <span class="eyebrow">Espace client</span>
       <h1>Mes commandes</h1>
       <p class="page-subtitle">Suivez vos achats et retrouvez votre historique.</p>
     </div>
@@ -114,7 +115,7 @@ import { ThumbDirective } from '@shared/utils/thumb.directive';
         <ul class="ol-list stagger" role="list">
           @for (order of result.items; track order.id) {
             <li>
-              <a class="card card-interactive ol-card" [routerLink]="['/orders', order.id]"
+              <a class="card card-interactive ol-card" [class.is-open]="isOpen(order)" [routerLink]="['/orders', order.id]"
                  [attr.aria-label]="ariaLabel(order, (order.total | number:'1.0-0') ?? '')">
                 <div class="ol-top">
                   <span class="ol-num">{{ order.orderNumber }}</span>
@@ -147,7 +148,8 @@ import { ThumbDirective } from '@shared/utils/thumb.directive';
                     <span class="ol-pay" [attr.data-pay]="order.paymentStatus">{{ paymentStatusLabels[order.paymentStatus] }}</span>
                   </span>
                   <span class="price ol-total">{{ order.total | number:'1.0-0' }}<span class="currency">FCFA</span></span>
-                  <mat-icon class="ol-chev" aria-hidden="true">chevron_right</mat-icon>
+                  @if (isOpen(order)) { <span class="btn btn-accent btn-sm" aria-hidden="true">Suivre <mat-icon>arrow_forward</mat-icon></span> }
+                  @else { <mat-icon class="ol-chev" aria-hidden="true">chevron_right</mat-icon> }
                 </div>
               </a>
             </li>
@@ -198,6 +200,7 @@ import { ThumbDirective } from '@shared/utils/thumb.directive';
 .ol-list { list-style: none; margin: 0 0 var(--space-5); padding: 0; display: grid; gap: var(--space-3); }
 .ol-card { display: block; padding: var(--space-4); color: var(--text); }
 .ol-card:hover { color: var(--text); }
+.ol-card.is-open { border: 1.5px solid var(--primary); }
 .ol-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
 .ol-num { font-family: var(--font-heading); font-weight: 700; letter-spacing: 0.01em; }
 .ol-date { margin: var(--space-1) 0 var(--space-3); font-size: var(--text-sm); color: var(--text-muted); }
@@ -206,13 +209,14 @@ import { ThumbDirective } from '@shared/utils/thumb.directive';
 .ol-th img { width: 100%; height: 100%; object-fit: cover; }
 .ol-th mat-icon { font-size: 20px; width: 20px; height: 20px; }
 .ol-more { font-size: var(--text-sm); font-weight: 600; color: var(--text-secondary); }
-.ol-foot { display: flex; align-items: center; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--border); }
-.ol-meta { flex: 1; min-width: 0; font-size: var(--text-sm); color: var(--text-secondary); }
+.ol-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.ol-meta { flex: 1 1 100%; min-width: 0; font-size: var(--text-sm); color: var(--text-secondary); }
 .ol-pay { display: inline-block; margin-left: var(--space-1); font-weight: 600; }
 .ol-pay[data-pay='paid'] { color: var(--success); }
 .ol-pay[data-pay='pending'] { color: var(--warning); }
 .ol-pay[data-pay='failed'] { color: var(--danger); }
-.ol-total { font-size: var(--text-lg); white-space: nowrap; }
+.ol-total { margin-right: auto; font-size: var(--text-xl); white-space: nowrap; color: var(--accent); }
+.ol-total .currency { color: inherit; }
 .ol-chev { color: var(--text-muted); transition: transform var(--dur) var(--ease); }
 .ol-card:hover .ol-chev { transform: translateX(3px); color: var(--primary); }
 
@@ -226,6 +230,8 @@ import { ThumbDirective } from '@shared/utils/thumb.directive';
 .ol-paginator { padding: 0; overflow: hidden; }
 
 @media (min-width: 768px) {
+  .ol-meta { flex: 1; }
+  .ol-total { margin-right: 0; }
   .ol-filters { grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); align-items: center; }
   .ol-chips { margin: 0; padding: 2px; flex-wrap: wrap; overflow: visible; }
   .ol-card { padding: var(--space-5); }
@@ -357,6 +363,11 @@ export class OrderListComponent implements OnInit {
         if (summary) parts.push(summary);
         parts.push(`${total} FCFA`);
         return parts.join(', ');
+    }
+
+    /** Commande encore en cours : mise en avant dans la liste. */
+    isOpen(order: Order): boolean {
+        return ['pending', 'confirmed', 'processing', 'shipped'].includes(order.status);
     }
 
     trackById(_: number, order: Order): number {

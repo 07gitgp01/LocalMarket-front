@@ -156,10 +156,11 @@ export class AddressFormDialogComponent {
     template: `
     <header class="page-header">
       <div>
+        <span class="eyebrow">Espace client</span>
         <h1>Mes adresses</h1>
         <p class="page-subtitle">Gérez vos adresses de livraison.</p>
       </div>
-      <button type="button" class="btn btn-primary" (click)="addAddress()" [disabled]="saving()">
+      <button type="button" class="btn btn-accent" (click)="addAddress()" [disabled]="saving()">
         <mat-icon aria-hidden="true">add</mat-icon> Ajouter
       </button>
     </header>

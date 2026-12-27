@@ -55,22 +55,22 @@ const rgbString = ([r, g, b]: Rgb): string => `rgb(${Math.round(r)},${Math.round
     standalone: true,
     imports: [CommonModule, RouterLink, MatIconModule, ErrorStateComponent],
     template: `
-<div class="container page-content">
-  <header class="page-header animate-in">
-    <div>
+<div class="page-band">
+  <div class="container band">
+    <header class="animate-in">
       <span class="eyebrow">Territoires du Burkina</span>
-      <h1>Les régions productrices</h1>
-      <p class="page-subtitle">Choisissez une région sur la carte ou dans la liste pour découvrir ses boutiques et produits.</p>
-    </div>
-  </header>
+      <h1>Explorez les {{ stats().totalRegions || '' }} régions du Burkina Faso</h1>
+      <p class="page-subtitle">Choisissez une région sur la carte ou dans la liste pour découvrir ses boutiques, ses produits et ses frais de livraison.</p>
+    </header>
+    <ul class="kpis" aria-label="Chiffres clés">
+      <li><strong>{{ stats().totalVendors }}</strong><span>Boutiques</span></li>
+      <li><strong>{{ stats().totalProducts }}</strong><span>Produits</span></li>
+      <li><strong>{{ stats().activeRegions }}</strong><span>Zones livrées</span></li>
+    </ul>
+  </div>
+</div>
 
-  <ul class="kpis" aria-label="Chiffres clés">
-    <li class="card"><strong>{{ stats().totalRegions }}</strong><span>Régions</span></li>
-    <li class="card"><strong>{{ stats().totalVendors }}</strong><span>Boutiques</span></li>
-    <li class="card"><strong>{{ stats().totalProducts }}</strong><span>Produits</span></li>
-    <li class="card"><strong>{{ stats().activeRegions }}</strong><span>Zones livrées</span></li>
-  </ul>
-
+<div class="container page-content">
   <div class="explorer">
     <div class="map-wrap">
       <div #mapEl class="map" role="application" aria-label="Carte des régions du Burkina Faso. Utilisez la liste des régions pour une navigation au clavier."></div>
@@ -94,8 +94,8 @@ const rgbString = ([r, g, b]: Rgb): string => `rgb(${Math.round(r)},${Math.round
           <div class="d-head">
             <span class="swatch lg" [style.background]="getRegionColor(reg)" aria-hidden="true"></span>
             <div>
+              <span class="eyebrow">{{ reg.capital }}</span>
               <h2 id="region-title" #regionTitle tabindex="-1">{{ reg.name }}</h2>
-              <p class="muted"><mat-icon aria-hidden="true">place</mat-icon>Chef-lieu : {{ reg.capital }}</p>
             </div>
             <button type="button" class="btn btn-ghost btn-icon" (click)="clearSelection()" aria-label="Fermer le détail de la région">
               <mat-icon aria-hidden="true">close</mat-icon>
@@ -145,7 +145,7 @@ const rgbString = ([r, g, b]: Rgb): string => `rgb(${Math.round(r)},${Math.round
               </ul>
             }
           </div>
-          <a class="btn btn-primary btn-block" [routerLink]="['/products']" [queryParams]="{ regionId: reg.id }">
+          <a class="btn btn-accent btn-block" [routerLink]="['/products']" [queryParams]="{ regionId: reg.id }">
             <mat-icon aria-hidden="true">storefront</mat-icon> Voir les produits de la région
           </a>
         </section>
@@ -183,9 +183,11 @@ const rgbString = ([r, g, b]: Rgb): string => `rgb(${Math.round(r)},${Math.round
 .muted { color: var(--text-muted); font-size: var(--text-sm); margin: 0; }
 .muted mat-icon, .d-meta mat-icon { font-size: 16px; width: 16px; height: 16px; vertical-align: -3px; margin-right: 2px; }
 
-.kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-3); list-style: none; margin: 0 0 var(--space-6); padding: 0; }
-.kpis .card { padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; }
-.kpis strong { font-family: var(--font-heading); font-size: var(--text-2xl); color: var(--primary-strong); line-height: 1.2; }
+.page-content { padding-top: var(--space-6); }
+.band { display: grid; gap: var(--space-5); }
+.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
+.kpis li { display: flex; flex-direction: column; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); }
+.kpis strong { font-family: var(--font-heading); font-size: var(--text-2xl); color: var(--primary); line-height: 1.2; }
 .kpis span { font-size: var(--text-sm); color: var(--text-secondary); }
 
 .explorer { display: grid; gap: var(--space-5); grid-template-columns: minmax(0, 1fr); }
@@ -251,10 +253,8 @@ const rgbString = ([r, g, b]: Rgb): string => `rgb(${Math.round(r)},${Math.round
   transform: rotate(-45deg); background: var(--accent); box-shadow: var(--shadow-md); }
 :host ::ng-deep .lm-pin b { transform: rotate(45deg); color: var(--on-accent); font: 700 var(--text-sm) var(--font-heading); }
 
-@media (min-width: 640px) {
-  .kpis { grid-template-columns: repeat(4, 1fr); }
-}
 @media (min-width: 1024px) {
+  .band { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
   .explorer { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
   .map-wrap { position: sticky; top: calc(var(--header-height) + var(--space-4)); }
   .map { height: calc(100dvh - var(--header-height) - var(--space-8)); min-height: 480px; max-height: 720px; }
@@ -537,7 +537,7 @@ export class RegionsComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     private addLegend(leafletMap: L.Map, maxProd: number): void {
-        const ctrl = new L.Control({ position: 'bottomleft' });
+        const ctrl = new L.Control({ position: 'topleft' });
         ctrl.onAdd = () => {
             const div = L.DomUtil.create('div', 'lm-legend');
             div.innerHTML = `Intensité de production<i></i>Faible → ${escapeHtml(maxProd)} produits`;

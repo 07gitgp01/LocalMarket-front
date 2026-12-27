@@ -31,6 +31,7 @@ const PAGE_SIZE = 10;
     template: `
     <header class="page-header">
       <div>
+        <span class="eyebrow">Espace client</span>
         <h1>Mes avis</h1>
         <p class="page-subtitle">Les avis que vous avez publiés sur les produits.</p>
       </div>

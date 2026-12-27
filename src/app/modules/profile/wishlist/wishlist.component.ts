@@ -22,6 +22,7 @@ import { ThumbDirective } from '@shared/utils/thumb.directive';
     template: `
     <header class="page-header">
       <div>
+        <span class="eyebrow">Espace client</span>
         <h1>Mes favoris</h1>
         <p class="page-subtitle" aria-live="polite">{{ wishlistService.itemCount() }} produit{{ wishlistService.itemCount() > 1 ? 's' : '' }}</p>
       </div>
@@ -55,7 +56,7 @@ import { ThumbDirective } from '@shared/utils/thumb.directive';
                 <a [routerLink]="['/products', product.id]" class="wl-name">{{ product.name }}</a>
                 <p class="wl-date">Ajouté le {{ item.addedAt | date:'dd/MM/yyyy' }}</p>
                 <p class="price wl-price">{{ product.price | number:'1.0-0' }}<span class="currency">FCFA</span></p>
-                <button type="button" class="btn btn-primary btn-block" (click)="addToCart(product)">
+                <button type="button" class="btn btn-accent btn-block" (click)="addToCart(product)">
                   <mat-icon aria-hidden="true">add_shopping_cart</mat-icon> Ajouter au panier
                 </button>
               </div>
@@ -74,7 +75,7 @@ import { ThumbDirective } from '@shared/utils/thumb.directive';
     }
   `,
     styles: [`
-    .wl-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
+    .wl-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); }
     .wl-card { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
     .wl-media { position: relative; aspect-ratio: 4 / 3; display: grid; place-items: center; background: var(--surface-muted); color: var(--text-muted); }
     .wl-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -84,8 +85,10 @@ import { ThumbDirective } from '@shared/utils/thumb.directive';
     .wl-name { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .wl-name:hover { color: var(--primary); }
     .wl-date { margin: 0; font-size: var(--text-xs); color: var(--text-muted); }
-    .wl-price { margin: var(--space-1) 0 var(--space-3); font-size: var(--text-xl); }
+    .wl-price { color: var(--primary); margin: var(--space-1) 0 var(--space-3); font-size: var(--text-xl); }
     .wl-body .btn { margin-top: auto; }
+    @media (min-width: 640px) { .wl-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); } }
+    @media (max-width: 639px) { .wl-body { padding: var(--space-3); } .wl-body .btn { padding-inline: var(--space-2); font-size: var(--text-sm); } .wl-body .btn .mat-icon { display: none; } }
     .wl-gone { margin: 0; color: var(--text-secondary); }
   `]
 })

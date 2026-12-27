@@ -26,6 +26,7 @@ const PAGE_SIZE = 20;
     template: `
     <header class="page-header">
       <div>
+        <span class="eyebrow">Espace client</span>
         <h1>Notifications</h1>
         <p class="page-subtitle">Suivi de vos commandes, paiements et avis.</p>
       </div>

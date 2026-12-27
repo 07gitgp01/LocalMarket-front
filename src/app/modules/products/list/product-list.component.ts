@@ -83,7 +83,7 @@ function parseQuery(params: ParamMap): CatalogQuery {
     ErrorStateComponent
   ],
   template: `
-    <div class="head">
+    <div class="page-band">
       <div class="container">
         <header class="head-top animate-in">
           <div class="head-text">
@@ -98,20 +98,20 @@ function parseQuery(params: ParamMap): CatalogQuery {
         </header>
 
         <form class="finder" role="search" (submit)="onSearch($event)">
-          <div class="field">
+          <div class="search-field">
             <label for="catalog-search" class="sr-only">Rechercher un produit</label>
             <mat-icon aria-hidden="true">search</mat-icon>
             <input id="catalog-search" type="search" [formControl]="searchControl" autocomplete="off" enterkeyhint="search"
                    placeholder="Riz parfumé, karité, fonio…">
           </div>
-          <div class="field">
+          <div class="search-field">
             <label for="catalog-region" class="sr-only">Région</label>
             <mat-icon aria-hidden="true">place</mat-icon>
             <select id="catalog-region" (change)="setRegion($event)">
               <option value="" [selected]="!query().regionId">Tout le Burkina Faso</option>
               <option *ngFor="let r of regions()" [value]="r.id" [selected]="r.id === query().regionId">{{ r.capital }} ({{ r.name }})</option>
             </select>
-            <mat-icon class="field-arrow" aria-hidden="true">expand_more</mat-icon>
+            <mat-icon aria-hidden="true">expand_more</mat-icon>
           </div>
           <button type="submit" class="btn btn-accent finder-btn"><mat-icon aria-hidden="true">search</mat-icon>Rechercher</button>
         </form>
@@ -150,12 +150,12 @@ function parseQuery(params: ParamMap): CatalogQuery {
             </button>
             <div class="sort">
               <label for="catalog-sort">Trier par</label>
-              <div class="field">
+              <div class="search-field">
                 <select id="catalog-sort" aria-label="Trier par" (change)="setSort($event)">
                   <option value="" [selected]="!query().sort">Pertinence</option>
                   <option *ngFor="let option of sortOptions" [value]="option.value" [selected]="option.value === query().sort">{{ option.label }}</option>
                 </select>
-                <mat-icon class="field-arrow" aria-hidden="true">expand_more</mat-icon>
+                <mat-icon aria-hidden="true">expand_more</mat-icon>
               </div>
             </div>
             <div class="view-toggle" role="group" aria-label="Mode d'affichage">
@@ -311,27 +311,13 @@ function parseQuery(params: ParamMap): CatalogQuery {
     :host { display: block; }
 
     /* --- Bandeau : titre, recherche, catégories --- */
-    .head { padding-block: var(--space-6) var(--space-5); background: var(--surface); border-bottom: 1px solid var(--border); }
     .head-top { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-6); margin-bottom: var(--space-5); }
-    .head h1 { margin-top: var(--space-1); }
     .head-trust { display: none; gap: var(--space-2); flex: none; list-style: none; margin: 0; padding: 0; }
     .head-trust .badge { padding: var(--space-1) var(--space-3); }
     .head-trust .mat-icon { font-size: 16px; width: 16px; height: 16px; }
 
     .finder { display: grid; gap: var(--space-2); }
     .finder-btn { display: none; }
-    .field {
-      display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding-inline: var(--space-3);
-      border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface);
-    }
-    .field:focus-within { border-color: var(--primary); box-shadow: var(--focus-ring); }
-    .field .mat-icon { flex: none; color: var(--primary); pointer-events: none; }
-    .field input, .field select {
-      flex: 1; min-width: 0; width: 100%; height: var(--tap-target); border: 0; outline: none;
-      background: transparent; color: var(--text); font: inherit; font-size: var(--text-base); appearance: none;
-    }
-    .field select { cursor: pointer; margin-right: -32px; padding-right: 32px; text-overflow: ellipsis; }
-
     .cats { display: flex; gap: var(--space-2); margin: var(--space-4) calc(-1 * var(--gutter)) 0; padding: 2px var(--gutter); overflow-x: auto; scrollbar-width: none; }
     .cats .chip { flex: none; min-height: var(--tap-target); }
     .cats .chip.is-active:hover { color: var(--on-primary); }
@@ -359,7 +345,7 @@ function parseQuery(params: ParamMap): CatalogQuery {
     .results-count strong { color: var(--text); }
     .sort { display: flex; flex: 1; align-items: center; gap: var(--space-2); min-width: 0; }
     .sort label { display: none; flex: none; color: var(--text-secondary); font-size: var(--text-sm); }
-    .sort .field { flex: 1; }
+    .sort .search-field { flex: 1; }
 
     .active-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; padding: 0; margin: 0 0 var(--space-4); }
     .active-filters .chip { background: var(--primary-tint); border-color: var(--primary-border); color: var(--primary-strong); }
@@ -409,16 +395,15 @@ function parseQuery(params: ParamMap): CatalogQuery {
       .results-count { flex: 1; }
       .sort { flex: none; }
       .sort label { display: block; }
-      .sort .field { width: 180px; }
+      .sort .search-field { width: 180px; }
       .view-toggle { display: flex; }
       .finder { grid-template-columns: minmax(0, 1fr) 260px auto; padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); }
       .finder-btn { display: inline-flex; }
-      .finder .field { border-color: var(--border); }
+      .finder .search-field { border-color: var(--border); }
       .sheet { left: auto; top: 0; width: 380px; max-height: none; border-radius: var(--radius-xl) 0 0 var(--radius-xl); animation-name: drawer-in; }
       @keyframes drawer-in { from { transform: translateX(100%); } }
     }
     @media (min-width: 1024px) {
-      .head { padding-block: var(--space-8) var(--space-6); }
       .head-trust { display: flex; }
       .cats { flex-wrap: wrap; margin-inline: 0; padding-inline: 0; }
       .catalog { grid-template-columns: 260px minmax(0, 1fr); }
