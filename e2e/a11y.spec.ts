@@ -8,6 +8,8 @@ const PAGES: { name: string; path: string; ready: (page: Page) => Promise<void> 
     { name: 'catalogue', path: '/products', ready: p => expect(p.getByRole('region', { name: 'Résultats' }).getByRole('article').first()).toBeVisible() },
     { name: 'fiche produit', path: '/products/2', ready: p => expect(p.getByRole('heading', { level: 1 })).toBeVisible() },
     { name: 'connexion', path: '/auth/login', ready: p => expect(p.getByRole('button', { name: /Se connecter/ }).first()).toBeVisible() },
+    { name: 'inscription', path: '/auth/register', ready: p => expect(p.getByRole('heading', { level: 1, name: 'Créer un compte' })).toBeVisible() },
+    { name: 'page introuvable', path: '/page-inexistante', ready: p => expect(p.getByRole('heading', { level: 1 })).toBeVisible() },
     { name: 'panier', path: '/cart', ready: p => expect(p.getByRole('heading', { level: 1, name: 'Mon panier' })).toBeVisible() }
 ];
 
